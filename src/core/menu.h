@@ -80,6 +80,6 @@ static ID3D11Texture2D* MenuPicture() {
     if (m_fresh.exchange(false)) { EnterCriticalSection(&m_cs); if (!m_pix.empty()) g_ctx->UpdateSubresource(m_tex.Get(), 0, nullptr, m_pix.data(), MenuW * 4, 0); LeaveCriticalSection(&m_cs); } return m_tex.Get();
 }
 static void MenuDot(ID3D11RenderTargetView* v, int w, int h) {
-    int d = m_dot; if (d < 0) return; float x = (d & 0xFFFF) * (w / 1200.f), y = (d >> 16) * (h / 900.f);
+    int d = m_dot; if (d < 0) return; float x = g_off + (d & 0xFFFF) * (w / 1200.f), y = g_off + (d >> 16) * (h / 900.f);
     for (int ring = 0; ring < 2; ring++) { float r = (ring ? 8 : 11) * MenuK; const float c[2][4] = {{0, 0, 0, 1}, {.25f, .7f, 1, 1}}; D3D11_RECT l[32]; int n = 0; for (float t = -r; t < r && n < 32; t += 1.5f) { float s = sqrtf(max(0.f, r * r - t * t)); l[n++] = {(LONG)(x - s), (LONG)(y + t), (LONG)(x + s), (LONG)(y + t + 1.5f)}; } g_ctx1->ClearView(v, c[ring], l, n); }
 }

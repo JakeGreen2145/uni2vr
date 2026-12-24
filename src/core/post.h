@@ -7,7 +7,7 @@ static ComPtr<ID3D11PixelShader> p_copy, p_fxaa, p_sharp, p_edge, p_weight, p_bl
 struct Tmp { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11RenderTargetView> rtv, rtvS; ComPtr<ID3D11ShaderResourceView> srv, srvS; };   // S = sRGB view
 static ComPtr<ID3D11PixelShader> p_down, p_taa, p_merge, p_panel, p_probe, p_icon, p_tone, p_mirror; static ComPtr<ID3D11VertexShader> v_icon; static ComPtr<ID3D11Buffer> g_cb2; static ComPtr<ID3D11BlendState> b_over;
 struct Hist { Tmp t[2]; int at = 0, w = 0, h = 0; bool valid = false; float q[4], p[3]; }; static Hist g_hist[2];
-static Tmp g_ui; static int g_uiW, g_uiH; static bool g_uiOk; static float g_hole, g_holeX, g_holeY;   // the panel with its true transparency; half size of the middle part that is shown in the world (1 = panel height)
+static Tmp g_ui; static int g_uiW, g_uiH; static bool g_uiOk, g_uiMip; static float g_hole, g_holeX, g_holeY;   // the panel with its true transparency; half size of the middle part that is shown in the world (1 = panel height)
 static Tmp g_tmp[4]; static int g_tmpW, g_tmpH;   // 0, 1 colour, 2 edges, 3 weights
 
 static const char* kPost =
@@ -48,7 +48,7 @@ static const char* kPost =
 "float4 panel(V i):SV_Target{float2 c=abs(i.u-.5-M.xy)*float2(K.w,1);if(max(c.x,c.y)<K.z)return 0;return t0.SampleLevel(LS,float2(i.u.x,1-i.u.y),0);}\n"
 "float4 probe(V i):SV_Target{float m=0;float2 q=floor(i.p.xy);[loop]for(int y=0;y<8;y++)[loop]for(int x=0;x<8;x++){float2 o=((q+(float2(x,y)+.5)/8)/32-.5)*.5;m=max(m,t0.SampleLevel(LS,.5+o/float2(K.w,1),0).a);}return m;}\n"
 "V vicon(uint i:SV_VertexID){V o;float2 q=float2((i==1||i==2||i==4)?1:-1,(i==2||i==4||i==5)?1:-1);o.p=C+X*q.x*A.x+Y*q.y*A.x;o.p.z=o.p.w*.5;o.u=.5+A.zw+q*A.x/float2(A.y,1);return o;}\n"
-"float4 icon(V i):SV_Target{return t0.SampleLevel(LS,i.u,0);}\n";
+"float4 icon(V i):SV_Target{return t0.Sample(LS,i.u);}\n";
 static const char* kSmaaHead =
 "#define SMAA_CUSTOM_SL\n#define SMAA_RT_METRICS M\n#define SMAA_PRESET_ULTRA\n#define SMAA_AREATEX_SELECT(s) s.rg\n#define SMAA_SEARCHTEX_SELECT(s) s.r\n"
 "cbuffer C:register(b0){float4 M;float4 K;} SamplerState LS:register(s0); SamplerState PS:register(s1); Texture2D t0:register(t0); Texture2D t1:register(t1); Texture2D t2:register(t2);\n"
@@ -88,14 +88,14 @@ static bool MakeTmp(int w, int h) {
 }
 static void Pass(ID3D11PixelShader* ps, std::initializer_list<ID3D11ShaderResourceView*> in, ID3D11RenderTargetView* out, int w, int h, bool clear = false) {
     ID3D11ShaderResourceView* sr[3] = {}; ID3D11RenderTargetView* none = nullptr; int n = 0; g_ctx->OMSetRenderTargets(1, &none, nullptr); g_ctx->PSSetShaderResources(0, 3, sr); for (auto x : in) sr[n++] = x;
-    float z[4] = {}; if (clear) g_ctx->ClearRenderTargetView(out, z); D3D11_VIEWPORT vp = {0, 0, (float)w, (float)h, 0, 1}; ID3D11SamplerState* sm[2] = {g_smp.Get(), s_point.Get()};
+    float z[4] = {}; if (clear) g_ctx->ClearRenderTargetView(out, z); D3D11_VIEWPORT vp = {(float)g_off, (float)g_off, (float)w, (float)h, 0, 1}; ID3D11SamplerState* sm[2] = {g_smp.Get(), s_point.Get()};
     g_ctx->OMSetRenderTargets(1, &out, nullptr); g_ctx->OMSetBlendState(nullptr, nullptr, ~0u); g_ctx->OMSetDepthStencilState(nullptr, 0); g_ctx->RSSetState(g_rs.Get()); g_ctx->RSSetViewports(1, &vp); g_ctx->IASetInputLayout(nullptr); g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     g_ctx->VSSetShader(v_plain.Get(), 0, 0); g_ctx->PSSetShader(ps, 0, 0); g_ctx->PSSetSamplers(0, 2, sm); { ID3D11Buffer* cb[2] = {g_cb.Get(), g_cb2.Get()}; g_ctx->PSSetConstantBuffers(0, 2, cb); } g_ctx->PSSetShaderResources(0, 3, sr); g_ctx->Draw(3, 0);
     ID3D11ShaderResourceView* nul[3] = {}; g_ctx->PSSetShaderResources(0, 3, nul); g_ctx->OMSetRenderTargets(1, &none, nullptr);
 }
-static bool MakeTex(Tmp& t, int w, int h, DXGI_FORMAT tex, DXGI_FORMAT view, DXGI_FORMAT srgb = DXGI_FORMAT_UNKNOWN) {
-    t = Tmp(); CD3D11_TEXTURE2D_DESC d(tex, w, h, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE); if (FAILED(g_dev->CreateTexture2D(&d, 0, &t.t))) return false;
-    for (int s = 0; s < (srgb ? 2 : 1); s++) { DXGI_FORMAT f = s ? srgb : view; CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, f); CD3D11_SHADER_RESOURCE_VIEW_DESC vd(D3D11_SRV_DIMENSION_TEXTURE2D, f, 0, 1); if (FAILED(g_dev->CreateRenderTargetView(t.t.Get(), &rd, s ? &t.rtvS : &t.rtv)) || FAILED(g_dev->CreateShaderResourceView(t.t.Get(), &vd, s ? &t.srvS : &t.srv))) return false; }
+static bool MakeTex(Tmp& t, int w, int h, DXGI_FORMAT tex, DXGI_FORMAT view, DXGI_FORMAT srgb = DXGI_FORMAT_UNKNOWN, int mips = 1) {
+    t = Tmp(); CD3D11_TEXTURE2D_DESC d(tex, w, h, 1, mips, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE); if (mips > 1) d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS; if (FAILED(g_dev->CreateTexture2D(&d, 0, &t.t))) return false;
+    for (int s = 0; s < (srgb ? 2 : 1); s++) { DXGI_FORMAT f = s ? srgb : view; CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, f); CD3D11_SHADER_RESOURCE_VIEW_DESC vd(D3D11_SRV_DIMENSION_TEXTURE2D, f, 0, mips); if (FAILED(g_dev->CreateRenderTargetView(t.t.Get(), &rd, s ? &t.rtvS : &t.rtv)) || FAILED(g_dev->CreateShaderResourceView(t.t.Get(), &vd, s ? &t.srvS : &t.srv))) return false; }
     return true;
 }
 static ComPtr<ID3D11ShaderResourceView> ViewOf(ID3D11Texture2D* src, bool& gamma) {
@@ -105,9 +105,9 @@ static ComPtr<ID3D11ShaderResourceView> ViewOf(ID3D11Texture2D* src, bool& gamma
 // Black and white picture of the panel -> colour and real transparency
 // g: what the old GUI (OnGUI) drew. Its colours carry their transparency already, and the transparency itself is squared there; laid over the usual way soft writing came out far too dark.
 static bool MergeUi(ID3D11Texture2D* b, ID3D11Texture2D* w, ID3D11Texture2D* g) {
-    g_uiOk = false; if (!b || g_postState != 2) return false; D3D11_TEXTURE2D_DESC d; b->GetDesc(&d); if (g_uiW != (int)d.Width || g_uiH != (int)d.Height || !g_ui.t) { g_uiW = d.Width; g_uiH = d.Height; if (!MakeTex(g_ui, g_uiW, g_uiH, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)) { g_uiW = 0; return false; } }
+    g_uiOk = false; if (!b || g_postState != 2) return false; D3D11_TEXTURE2D_DESC d; b->GetDesc(&d); if (g_uiW != (int)d.Width || g_uiH != (int)d.Height || !g_ui.t) { g_uiW = d.Width; g_uiH = d.Height; if (!MakeTex(g_ui, g_uiW, g_uiH, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, 5)) { g_uiW = 0; return false; } }
     bool gm, g2; auto vb = ViewOf(b, gm); ComPtr<ID3D11ShaderResourceView> vw; if (w) vw = ViewOf(w, g2); ComPtr<ID3D11ShaderResourceView> vg; if (g) vg = ViewOf(g, g2); if (!vb) return false; float cb[8] = {1.f / g_uiW, 1.f / g_uiH, (float)g_uiW, (float)g_uiH, gm ? 1.f : 0.f, vw ? 1.f : 0.f, vg ? 1.f : 0.f, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0);
-    Pass(p_merge.Get(), {vb.Get(), vw.Get(), vg.Get()}, g_ui.rtvS.Get(), g_uiW, g_uiH); return g_uiOk = true;
+    Pass(p_merge.Get(), {vb.Get(), vw.Get(), vg.Get()}, g_ui.rtvS.Get(), g_uiW, g_uiH); g_uiMip = true; return g_uiOk = true;
 }
 static void DrawMirror(ID3D11Texture2D* to, ID3D11Texture2D* eye, bool ui) {
     if (!to || !eye || g_postState != 2) return; D3D11_TEXTURE2D_DESC d, e; to->GetDesc(&d); eye->GetDesc(&e); DXGI_FORMAT f = d.Format; bool enc = f == DXGI_FORMAT_R8G8B8A8_UNORM || f == DXGI_FORMAT_B8G8R8A8_UNORM, gm; if (f == DXGI_FORMAT_R8G8B8A8_TYPELESS) f = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; else if (f == DXGI_FORMAT_B8G8R8A8_TYPELESS) f = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
@@ -128,7 +128,7 @@ static void FindIcon(bool want) {
 static void DrawPanel(ID3D11RenderTargetView* dst, int W, int H) { float cb[8] = {g_holeX, g_holeY, 0, 0, 0, 0, g_hole, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Pass(p_panel.Get(), {g_ui.srvS.Get()}, dst, W, H, true); }
 // c: middle of the panel, x and y: one panel height to the right and up, all as clip coordinates of this eye
 static void DrawIcon(ID3D11RenderTargetView* dst, int W, int H, const float* c) {
-    if (g_hole <= 0 || !g_uiOk) return; float cb[32] = {}; cb[16] = g_hole; cb[17] = (float)g_uiW / g_uiH; cb[18] = g_holeX; cb[19] = -g_holeY; memcpy(cb + 20, c, 48); g_ctx->UpdateSubresource(g_cb2.Get(), 0, nullptr, cb, 0, 0);
+    if (g_hole <= 0 || !g_uiOk) return; if (g_uiMip) { g_uiMip = false; g_ctx->GenerateMips(g_ui.srvS.Get()); } float cb[32] = {}; cb[16] = g_hole; cb[17] = (float)g_uiW / g_uiH; cb[18] = g_holeX; cb[19] = -g_holeY; memcpy(cb + 20, c, 48); g_ctx->UpdateSubresource(g_cb2.Get(), 0, nullptr, cb, 0, 0);
     D3D11_VIEWPORT vp = {0, 0, (float)W, (float)H, 0, 1}; g_ctx->OMSetRenderTargets(1, &dst, nullptr); g_ctx->OMSetBlendState(b_over.Get(), nullptr, ~0u); g_ctx->OMSetDepthStencilState(nullptr, 0); g_ctx->RSSetState(g_rs.Get()); g_ctx->RSSetViewports(1, &vp); g_ctx->IASetInputLayout(nullptr); g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     g_ctx->VSSetConstantBuffers(1, 1, g_cb2.GetAddressOf()); g_ctx->VSSetShader(v_icon.Get(), 0, 0); g_ctx->PSSetShader(p_icon.Get(), 0, 0); g_ctx->PSSetSamplers(0, 1, g_smp.GetAddressOf()); g_ctx->PSSetShaderResources(0, 1, g_ui.srvS.GetAddressOf()); g_ctx->Draw(6, 0);
     ID3D11ShaderResourceView* nul = nullptr; ID3D11RenderTargetView* none = nullptr; g_ctx->PSSetShaderResources(0, 1, &nul); g_ctx->OMSetRenderTargets(1, &none, nullptr); g_ctx->OMSetBlendState(nullptr, nullptr, ~0u);

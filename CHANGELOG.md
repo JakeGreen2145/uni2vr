@@ -28,6 +28,7 @@
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
+- The in-game menu and the HUD panel have smooth lines and outlines instead of jagged ones (mipmaps, clear edge).
 - The HUD follows the head in real time.
 - The menu appears at eye level.
 - The pointer beam is short and fades out, only the dot marks the target.
