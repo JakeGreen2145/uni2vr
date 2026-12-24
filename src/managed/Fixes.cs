@@ -39,6 +39,7 @@ namespace GUVR
         PauseByRect,         // the flat cameras rest by an empty picture area instead of being switched off
         PictureWorld,        // a world that arrives as a finished picture is drawn by its own camera again
         PinCanvas,           // signs in the world made of overlay canvases stay in their place
+        PinDistance,         // a menu right in front of the game's 3D camera stands at arm's length for the eyes, and the pointer stays on it (Aerodangle)
         SameEyes,            // both eyes with the same shadows and effects
         ShaderRescue,        // materials whose shader does not work here get one that does
         SharedHdr,           // several HDR cameras draw into one picture
