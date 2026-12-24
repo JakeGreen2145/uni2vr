@@ -36,7 +36,7 @@ namespace GUVR
             foreach (Pin p in pins)
             {
                 if (!p.live || p.c == null || p.cam == null || !p.c.enabled || p.c.renderMode != RenderMode.ScreenSpaceCamera || p.c.worldCamera != p.cam) continue; Transform t = p.c.transform; Vector3 at = t.position, s = t.localScale; Quaternion q = t.rotation;
-                p.c.renderMode = RenderMode.WorldSpace; p.on = true; t.position = p.to + p.turn * (at - p.from) * p.f; t.rotation = p.turn * q; t.localScale = s * (p.k * p.f);
+                p.c.renderMode = RenderMode.WorldSpace; p.on = true; t.position = p.to + p.turn * (at - p.from) * p.f; t.rotation = p.turn * q; t.localScale = s * (HudHide.Active ? 1e-6f : p.k * p.f);
             }
         }
         public static void Off() { foreach (Pin p in pins) if (p.on) { p.on = false; if (p.c != null) { p.c.renderMode = RenderMode.ScreenSpaceCamera; p.c.worldCamera = p.cam; } } }

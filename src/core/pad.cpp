@@ -3,6 +3,7 @@
 //  2. UnityEngine.Input (old input manager): axes, buttons, joystick key codes, joystick names
 #include <windows.h>
 #include <xinput.h>
+#include <hidsdi.h>
 #include <string>
 #include <map>
 #include <vector>
@@ -156,6 +157,70 @@ API int guvr_pad_arrive() {
     EnumWindows([](HWND h, LPARAM l) -> BOOL { ((std::vector<HWND>*)l)->push_back(h); return TRUE; }, (LPARAM)&w); for (HWND h = nullptr; (h = FindWindowExW(HWND_MESSAGE, h, nullptr, nullptr)) != nullptr;) w.push_back(h);
     int n = 0; DWORD_PTR r; for (HWND h : w) { GetWindowThreadProcessId(h, &p); if (p != me) continue; wchar_t c[64] = L""; GetClassNameW(h, c, 64); SendMessageTimeoutW(h, WM_DEVICECHANGE, 0x8000, (LPARAM)&d, SMTO_ABORTIFHUNG, 200, &r); SendMessageTimeoutW(h, WM_DEVICECHANGE, 7, 0, SMTO_ABORTIFHUNG, 200, &r); n++; Log("  told window %ls", c); } return n;
 }
+// Input libraries that count the devices Windows lists (raw input) ask XInput only once such a list holds a gamepad. Ours is in no list, so it is added to the one this game gets.
+static XINPUT_GAMEPAD g_rawLast; static HANDLE const g_rawPad = (HANDLE)(INT_PTR)0x0E1BE17; static const wchar_t g_rawName[] = L"\\\\?\\HID#VID_045E&PID_028E&IG_00#1&0&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+static UINT(WINAPI* o_rlist)(PRAWINPUTDEVICELIST, PUINT, UINT); static UINT(WINAPI* o_rinfoW)(HANDLE, UINT, LPVOID, PUINT); static UINT(WINAPI* o_rinfoA)(HANDLE, UINT, LPVOID, PUINT);
+static UINT WINAPI h_rlist(PRAWINPUTDEVICELIST l, PUINT n, UINT size) {
+    if (!n || size != sizeof(RAWINPUTDEVICELIST)) return o_rlist(l, n, size); if (!l) { UINT r = o_rlist(l, n, size); if (r != (UINT)-1) ++*n; return r; }
+    UINT real = 0; if (o_rlist(nullptr, &real, size) == (UINT)-1) return (UINT)-1; if (*n < real + 1) { *n = real + 1; SetLastError(ERROR_INSUFFICIENT_BUFFER); return (UINT)-1; }
+    UINT room = *n - 1, r = o_rlist(l, &room, size); if (r == (UINT)-1) { *n = room + 1; return r; } l[r].hDevice = g_rawPad; l[r].dwType = RIM_TYPEHID; return r + 1;
+}
+static UINT RawInfo(bool wide, UINT what, void* d, PUINT n) {
+    static volatile LONG said; if (!(InterlockedOr(&said, 1 << (what & 7)) & (1 << (what & 7)))) Log("raw input: asked for %s of the added gamepad", what == RIDI_DEVICENAME ? "the name" : what == RIDI_DEVICEINFO ? "the kind" : "the reports");
+    if (!n) return (UINT)-1; UINT need = what == RIDI_DEVICENAME ? _countof(g_rawName) : what == RIDI_DEVICEINFO ? sizeof(RID_DEVICE_INFO) : 0; if (!d) { *n = need; return 0; } if (!need) { *n = 0; return 0; } if (*n < need) { *n = need; SetLastError(ERROR_INSUFFICIENT_BUFFER); return (UINT)-1; }
+    if (what == RIDI_DEVICENAME) for (UINT i = 0; i < need; i++) if (wide) ((wchar_t*)d)[i] = g_rawName[i]; else ((char*)d)[i] = (char)g_rawName[i];
+    if (what == RIDI_DEVICEINFO) { auto* k = (RID_DEVICE_INFO*)d; ZeroMemory(k, sizeof *k); k->cbSize = sizeof *k; k->dwType = RIM_TYPEHID; k->hid.dwVendorId = 0x045E; k->hid.dwProductId = 0x028E; k->hid.dwVersionNumber = 0x0114; k->hid.usUsagePage = 1; k->hid.usUsage = 5; } return need;
+}
+static UINT WINAPI h_rinfoW(HANDLE h, UINT w, LPVOID d, PUINT n) { return h == g_rawPad ? RawInfo(true, w, d, n) : o_rinfoW(h, w, d, n); }
+static UINT WINAPI h_rinfoA(HANDLE h, UINT w, LPVOID d, PUINT n) { return h == g_rawPad ? RawInfo(false, w, d, n) : o_rinfoA(h, w, d, n); }
+// The overlay of Steam takes any gamepad of that name for its own and reports "Steam Controller": the library would have no layout for it. So maker, product and name are answered here.
+static decltype(&HidD_GetAttributes) o_hattr; static decltype(&HidD_GetProductString) o_hname; static decltype(&GetRawInputData) o_rdata; static HWND g_rawWnd; static PHIDP_PREPARSED_DATA g_rawPre; static HIDP_CAPS g_rawCaps; static HMODULE g_hid;
+static BOOLEAN WINAPI h_hattr(HANDLE h, PHIDD_ATTRIBUTES a) { if (h != g_rawPad || !a) return o_hattr(h, a); a->VendorID = 0x045E; a->ProductID = 0x028E; a->VersionNumber = 0x0114; return TRUE; }
+static BOOLEAN WINAPI h_hname(HANDLE h, PVOID b, ULONG n) { static const wchar_t s[] = L"Controller (XBOX 360 For Windows)"; if (h != g_rawPad || !b || n < sizeof s) return o_hname(h, b, n); memcpy(b, s, sizeof s); return TRUE; }
+// Its state goes out as the reports a real one would send.
+static const int RAWS = 64; static BYTE g_rawRep[RAWS][256]; static volatile LONG g_rawAt; static const UINT_PTR RAWH = 0x0E1BE100;
+static UINT WINAPI h_rdata(HRAWINPUT h, UINT cmd, LPVOID d, PUINT n, UINT head) {
+    UINT_PTR k = (UINT_PTR)h; if (k < RAWH || k >= RAWH + RAWS || !n) return o_rdata(h, cmd, d, n, head); UINT len = g_rawCaps.InputReportByteLength, all = (UINT)(offsetof(RAWINPUT, data.hid.bRawData) + len), need = cmd == RID_HEADER ? sizeof(RAWINPUTHEADER) : all; if (!d) { *n = need; return 0; } if (*n < need) { SetLastError(ERROR_INSUFFICIENT_BUFFER); return (UINT)-1; }
+    auto* r = (RAWINPUT*)d; ZeroMemory(r, need); r->header.dwType = RIM_TYPEHID; r->header.dwSize = all; r->header.hDevice = g_rawPad; r->header.wParam = RIM_INPUT; if (cmd != RID_HEADER) { r->data.hid.dwSizeHid = len; r->data.hid.dwCount = 1; memcpy(r->data.hid.bRawData, g_rawRep[k - RAWH], len); if (InterlockedExchange(&g_seen, 1) == 0) Log("game reads the gamepad through raw input"); } return need;
+}
+// The overlay also answers whatever is read out of a report, always with sticks at rest. So a report of ours carries a mark and the plain state, and is read here.
+static const DWORD RAWMARK = 0x52563255; static HIDP_VALUE_CAPS g_rawV[32]; static USHORT g_rawNv; static HIDP_BUTTON_CAPS g_rawB[8]; static USHORT g_rawNb;
+static bool RawMine(const char* b, ULONG n, XINPUT_GAMEPAD& p) { DWORD m; if (!b || n < 2 || n > 256) return false; memcpy(&m, b + 1, n >= 6 ? 4 : 0); if (n < 6 || m != RAWMARK) return false; int at = (BYTE)b[5] % RAWS; memcpy(&p, g_rawRep[at] + 200, sizeof p); return true; }
+static bool RawValue(const XINPUT_GAMEPAD& p, const HIDP_VALUE_CAPS& v, USAGE u, ULONG& o) {
+    double lo = v.LogicalMin, hi = v.LogicalMax, x; if (hi <= lo) hi = lo + pow(2, v.BitSize) - 1; static bool two; if (u == 0x35) two = true;
+    if (u == 0x39) { int dx = !!(p.wButtons & 8) - !!(p.wButtons & 4), dy = !!(p.wButtons & 1) - !!(p.wButtons & 2); static const int way[3][3] = {{5, 4, 3}, {6, -1, 2}, {7, 0, 1}}; int w = way[dy + 1][dx + 1]; o = w < 0 ? (ULONG)(lo > 0 ? lo - 1 : hi + 1) : (ULONG)(lo + w); return true; }
+    auto s = [](int a) { return (a + 32768) / 65535.; }; for (int i = 0; i < g_rawNv; i++) if (!g_rawV[i].IsRange && g_rawV[i].NotRange.Usage == 0x35) two = true;
+    switch (u) { case 0x30: x = s(p.sThumbLX); break; case 0x31: x = 1 - s(p.sThumbLY); break; case 0x33: x = s(p.sThumbRX); break; case 0x34: x = 1 - s(p.sThumbRY); break; case 0x32: x = two ? p.bLeftTrigger / 255. : .5 + (p.bLeftTrigger - p.bRightTrigger) / 510.; break; case 0x35: x = p.bRightTrigger / 255.; break; default: return false; }
+    o = (ULONG)(LONG)floor(lo + x * (hi - lo)); return true;
+}
+static int RawButtons(const XINPUT_GAMEPAD& p, USAGE* on) { static const WORD m[10] = {0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, 0x20, 0x10, 0x40, 0x80}; int c = 0; for (USAGE i = 0; i < 10; i++) if (p.wButtons & m[i]) on[c++] = i + 1; return c; }
+static decltype(&HidP_GetData) o_hdata; static decltype(&HidP_GetUsageValue) o_hvalue; static decltype(&HidP_GetUsages) o_huse;
+static NTSTATUS WINAPI h_hdata(HIDP_REPORT_TYPE t, PHIDP_DATA d, PULONG n, PHIDP_PREPARSED_DATA k, PCHAR b, ULONG len) {
+    XINPUT_GAMEPAD p; if (t != HidP_Input || !d || !n || !RawMine(b, len, p)) return o_hdata(t, d, n, k, b, len); ULONG c = 0; auto add = [&](USHORT i, ULONG v, bool on) { if (c < *n) { ZeroMemory(d + c, sizeof *d); d[c].DataIndex = i; if (on) d[c].On = TRUE; else d[c].RawValue = v; } c++; };
+    for (int i = 0; i < g_rawNv; i++) { auto& v = g_rawV[i]; USAGE u = v.IsRange ? v.Range.UsageMin : v.NotRange.Usage, e = v.IsRange ? v.Range.UsageMax : u; USHORT x = v.IsRange ? v.Range.DataIndexMin : v.NotRange.DataIndex; for (; u <= e; u++, x++) { ULONG o; if (RawValue(p, v, u, o)) add(x, o, false); } }
+    USAGE on[10]; int m = RawButtons(p, on); for (int j = 0; j < m; j++) for (int i = 0; i < g_rawNb; i++) { auto& q = g_rawB[i]; if (q.UsagePage != 9) continue; if (q.IsRange ? on[j] >= q.Range.UsageMin && on[j] <= q.Range.UsageMax : on[j] == q.NotRange.Usage) { add(q.IsRange ? q.Range.DataIndexMin + on[j] - q.Range.UsageMin : q.NotRange.DataIndex, 0, true); break; } }
+    bool full = c > *n; *n = c; return full ? HIDP_STATUS_BUFFER_TOO_SMALL : HIDP_STATUS_SUCCESS;
+}
+static NTSTATUS WINAPI h_hvalue(HIDP_REPORT_TYPE t, USAGE page, USHORT col, USAGE u, PULONG o, PHIDP_PREPARSED_DATA k, PCHAR b, ULONG len) {
+    XINPUT_GAMEPAD p; if (t == HidP_Input && o && RawMine(b, len, p)) for (int i = 0; i < g_rawNv; i++) { auto& v = g_rawV[i]; if (v.UsagePage == page && (v.IsRange ? u >= v.Range.UsageMin && u <= v.Range.UsageMax : u == v.NotRange.Usage) && RawValue(p, v, u, *o)) return HIDP_STATUS_SUCCESS; } return o_hvalue(t, page, col, u, o, k, b, len);
+}
+static NTSTATUS WINAPI h_huse(HIDP_REPORT_TYPE t, USAGE page, USHORT col, PUSAGE l, PULONG n, PHIDP_PREPARSED_DATA k, PCHAR b, ULONG len) {
+    XINPUT_GAMEPAD p; if (t != HidP_Input || page != 9 || !l || !n || !RawMine(b, len, p)) return o_huse(t, page, col, l, n, k, b, len); USAGE on[10]; ULONG c = RawButtons(p, on); bool full = c > *n; if (!full) memcpy(l, on, c * sizeof(USAGE)); *n = c; return full ? HIDP_STATUS_BUFFER_TOO_SMALL : HIDP_STATUS_SUCCESS;
+}
+static void RawReport(const XINPUT_GAMEPAD& p) {
+    LONG at = (InterlockedIncrement(&g_rawAt) & 0x7fffffff) % RAWS; BYTE* b = g_rawRep[at]; ZeroMemory(b, 200); b[0] = g_rawV[0].ReportID; memcpy(b + 1, &RAWMARK, 4); b[5] = (BYTE)at; memcpy(b + 200, &p, sizeof p); PostMessageW(g_rawWnd, WM_INPUT, RIM_INPUT, (LPARAM)(RAWH + at));
+}
+// The library's own window gets the reports. 1: the gamepad is listed
+API int guvr_pad_raw() {
+    static int r = -1; if (r >= 0) return r; HMODULE u = GetModuleHandleW(L"user32.dll"); g_hid = LoadLibraryW(L"hid.dll"); auto at = [](HMODULE m, const char* n) { return (void*)GetProcAddress(m, n); }; if (!g_hid) return r = 0;
+    return r = Hook(at(g_hid, "HidP_GetData"), (void*)h_hdata, (void**)&o_hdata) && Hook(at(g_hid, "HidP_GetUsageValue"), (void*)h_hvalue, (void**)&o_hvalue) && Hook(at(g_hid, "HidP_GetUsages"), (void*)h_huse, (void**)&o_huse) && Hook(at(g_hid, "HidD_GetAttributes"), (void*)h_hattr, (void**)&o_hattr) && Hook(at(g_hid, "HidD_GetProductString"), (void*)h_hname, (void**)&o_hname) && Hook(at(u, "GetRawInputData"), (void*)h_rdata, (void**)&o_rdata) && Hook(at(u, "GetRawInputDeviceInfoW"), (void*)h_rinfoW, (void**)&o_rinfoW) && Hook(at(u, "GetRawInputDeviceInfoA"), (void*)h_rinfoA, (void**)&o_rinfoA) && Hook(at(u, "GetRawInputDeviceList"), (void*)h_rlist, (void**)&o_rlist);
+}
+// Once the library has taken the gamepad: the reports begin. 0: nobody describes them (no overlay of Steam)
+API int guvr_pad_raw_start(const wchar_t* cls) {
+    HWND h = nullptr; DWORD p; for (HWND parent : {(HWND)HWND_MESSAGE, (HWND)nullptr}) for (HWND w = nullptr; !h && (w = FindWindowExW(parent, w, cls, nullptr)) != nullptr;) { GetWindowThreadProcessId(w, &p); if (p == GetCurrentProcessId()) h = w; } if (!h) return 0;
+    auto pre = (decltype(&HidD_GetPreparsedData))GetProcAddress(g_hid, "HidD_GetPreparsedData"); auto caps = (decltype(&HidP_GetCaps))GetProcAddress(g_hid, "HidP_GetCaps"); if (!pre(g_rawPad, &g_rawPre) || !g_rawPre || caps(g_rawPre, &g_rawCaps) != HIDP_STATUS_SUCCESS || !g_rawCaps.InputReportByteLength || g_rawCaps.InputReportByteLength > 200 || g_rawCaps.InputReportByteLength < 6) return 0;
+    g_rawNv = 32; g_rawNb = 8; auto vc = (decltype(&HidP_GetValueCaps))GetProcAddress(g_hid, "HidP_GetValueCaps"); auto bc = (decltype(&HidP_GetButtonCaps))GetProcAddress(g_hid, "HidP_GetButtonCaps"); if (vc(HidP_Input, g_rawV, &g_rawNv, g_rawPre) != HIDP_STATUS_SUCCESS || !g_rawNv) { g_rawNv = 0; return 0; } if (bc(HidP_Input, g_rawB, &g_rawNb, g_rawPre) != HIDP_STATUS_SUCCESS) g_rawNb = 0; g_rawWnd = h; RawReport(g_rawLast); /* the first one: whoever reads it knows gamepads */ return 1;
+}
 static int g_maxBtn = -1; API int guvr_pad_known() { return g_seen || g_asked > 3 ? 1 : g_maxBtn > 3 ? 2 : 0; }   // 2: only the table says so
 API void guvr_axis(const char* name, const char* pos, const char* neg, const char* apos, const char* aneg, float dead, float sens, int invert, int type, int axis, int joy) { bool debug = !strncmp(name, "Debug ", 6) || !strncmp(name, "Enable Debug", 12); /* render pipelines add these to every game */ if (!debug) { for (auto n : {pos, neg, apos, aneg}) g_maxBtn = max(g_maxBtn, NameToBtn(n)); if (type == 2 && axis >= 2) g_maxBtn = max(g_maxBtn, 4); } g_axes.emplace(name, Axis{pos, neg, apos, aneg, dead, sens, invert != 0, type, axis, joy}); }
 // ---- Unity's new Input System (NewInput.cs) ----
@@ -221,5 +286,5 @@ API void guvr_pad(int on, int buttons, float lt, float rt, float lx, float ly, f
     if (on) { p.wButtons = (WORD)buttons; p.bLeftTrigger = (BYTE)(lt * 255); p.bRightTrigger = (BYTE)(rt * 255); p.sThumbLX = ax(lx); p.sThumbLY = ax(ly); p.sThumbRX = ax(rx); p.sThumbRY = ax(ry); }
     if (g_walk && ++g_wold > 3) guvr_walk(0, 0, 0, 0, 1);
     g_frame++; if (!g_keyAsk[19]) for (int i = 0; i < 10; i++) if (g_keyAsk[i]) Want(i); memset(g_keyAsk, 0, sizeof g_keyAsk);
-    EnterCriticalSection(&g_cs); g_prev = g_pad; if (memcmp(&p, &g_pad, sizeof p)) g_packet++; g_pad = p; g_on = on != 0; if (!on) g_rumble[0] = g_rumble[1] = 0; LeaveCriticalSection(&g_cs);
+    EnterCriticalSection(&g_cs); g_prev = g_pad; if (memcmp(&p, &g_pad, sizeof p)) g_packet++; bool news = memcmp(&p, &g_rawLast, sizeof p) != 0; g_rawLast = p; g_pad = p; g_on = on != 0; if (!on) g_rumble[0] = g_rumble[1] = 0; LeaveCriticalSection(&g_cs); if (g_rawWnd && news) { if (g_block) ZeroMemory(&p, sizeof p); RawReport(p); }
 }

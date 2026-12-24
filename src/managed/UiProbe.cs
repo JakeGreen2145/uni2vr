@@ -200,6 +200,7 @@ namespace GUVR
         public static bool Visible { get { return Cursor.visible; } }
         static void Lock(bool on) { Cursor.lockState = on ? CursorLockMode.Locked : CursorLockMode.None; }
 #endif
+        public static bool FreedByGame { get { return !freed && !Locked; } }
         // a locked cursor cannot point at anything
         public static void Free() { if ((freed && hooked) || !Locked) return; if (Native.guvr_cursor_free(1) == 0) Lock(false); else hooked = true; if (!told) Native.guvr_log("mouse unlocked for the pointer"); told = freed = true; }
         static bool toldBack; public static void Restore() { if (!freed) return; freed = false; if (!toldBack) { toldBack = true; Native.guvr_log("mouse given back to the game"); } if (hooked) Native.guvr_cursor_free(0); else if (!Visible) Lock(true); }

@@ -24,6 +24,7 @@ namespace GUVR
         FullTrees,           // trees do not turn into flat pictures close by
         HandAimThird,        // third person: the left trigger lets the hand aim
         HandsBack,           // after a real gamepad or mouse the VR pointer comes back as soon as the hand points somewhere (The Inquisitor)
+        HdrpLayers,          // HDRP: a camera that keeps the picture before it does not hide the world, and draws only once (REVEIL, looking at things)
         HeadEars,            // hearing follows the head
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
@@ -35,6 +36,7 @@ namespace GUVR
         HudCenter,           // marks the game draws in the middle of the picture lie in the middle of the view
         Insets,              // a map or mirror drawn as a small picture lies on the panel
         KeepAnimated,        // a hidden or unseen body goes on animating, so it still walks and shoots (Sable)
+        KeepHdCamera,        // HDRP: our camera for menus and HUD is not built anew twice per picture (REVEIL: a halt every two seconds)
         KeyGame,             // games that know only the sticks of a gamepad and read everything else from the keyboard: auto takes the keyboard (Sunkenland)
         KeepDepth,           // the old post processing stack asks for the depth picture only while one of its effects needs it: switching that effect off took it from the game's fog and glass too (Waking)
         LedView,             // the game drives or turns the player by itself: the view goes along instead of staying behind (Those Who Remain, car ride)
@@ -53,6 +55,7 @@ namespace GUVR
         PictureWorld,        // a world that arrives as a finished picture is drawn by its own camera again
         PinCanvas,           // signs in the world made of overlay canvases stay in their place
         PinDistance,         // a menu right in front of the game's 3D camera stands at arm's length for the eyes, and the pointer stays on it (Aerodangle)
+        RawPad,              // Rewired reading raw input: our gamepad is added to the list of devices, else it never asks XInput (REVEIL)
         SameEyes,            // both eyes with the same shadows and effects
         ShaderRescue,        // materials whose shader does not work here get one that does
         SharedHdr,           // several HDR cameras draw into one picture

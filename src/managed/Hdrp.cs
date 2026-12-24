@@ -19,8 +19,16 @@ namespace GUVR
         {
             Component d = c.GetComponent(data); if (d == null) { d = c.gameObject.AddComponent(data); if (d == null) return; }
             if (dressed != c) { dressed = c; try { Plain(d); Rig.Log("HDRP: the UI is drawn without sky and effects"); } catch (Exception e) { Rig.Log("HDRP, effects of the UI camera: " + e); } }
-            mode.SetValue(d, Ty.Enum(mode.FieldType, 1)); back.SetValue(d, ground);
+            Keep(c, d, Fixes.On(Fix.KeepHdCamera)); mode.SetValue(d, Ty.Enum(mode.FieldType, 1)); back.SetValue(d, ground);
         }
+        // HDRP throws away what it has built for a camera as soon as it finds that camera switched off, and ours is off between two pictures: all was built anew, twice in every picture. That cost time and so much memory that the game stood still every two seconds to clean up.
+        static FieldInfo stays; static bool askedStays; static Camera kept; static bool keptOn;
+        static void Keep(Camera c, Component d, bool on)
+        {
+            if (!askedStays) { askedStays = true; stays = data.GetField("hasPersistentHistory", All); if (stays == null) Rig.Log("HDRP: cameras cannot be kept"); } if (stays == null || kept == c && keptOn == on) return; kept = c; keptOn = on; stays.SetValue(d, on); Rig.Log("HDRP: the camera of the panel is " + (on ? "kept" : "built anew every time"));
+        }
+        // a second camera that draws over the picture of the first one, an object looked at from all sides for example
+        public static bool Keeps(Camera c) { if (!Used) return false; Component d = c.GetComponent(data); return d != null && (int)GUVR.Plain.Number(mode.GetValue(d)) == 2; }
         static void Plain(Component d)
         {
             Set(d, "clearDepth", true); Set(d, "customRenderingSettings", true); FieldInfo set = data.GetField("m_RenderingPathCustomFrameSettings", All), over = data.GetField("renderingPathCustomFrameSettingsOverrideMask", All); Type field = Rig.FindType("UnityEngine.Rendering.HighDefinition.FrameSettingsField"); if (set == null || over == null || field == null) return;

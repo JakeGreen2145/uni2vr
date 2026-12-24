@@ -15,6 +15,7 @@
 - Clicks in menus register reliably with trigger and A.
 - If a game ignores the gamepad, Uni2VR announces it again or switches to keyboard and mouse.
 - Gamepad works in games whose new input system never saw it (e.g. Schedule I). Games with hardly any gamepad buttons get keyboard and mouse automatically (e.g. Sunkenland).
+- Gamepad works in more games that use the Rewired input library (e.g. REVEIL).
 - The crosshair follows the hand directly, without lagging or bouncing.
 - The game camera no longer gets stuck after a film sequence.
 - The pointer no longer hangs at the top or bottom after "invert mouse" was changed in the game's menu (e.g. The Music Machine).
@@ -32,6 +33,8 @@
 - The pointer beam is short and fades out, only the dot marks the target.
 - Films the game lays over the camera are shown on a panel instead of filling the view.
 - HUD and menus fixed for the HD render pipeline and Unity's old GUI system.
+- Show HUD off also hides HUD parts that hang in the game world, such as markers and crosshairs (e.g. Red Wings).
+- Objects you inspect up close are no longer shown twice in games with the HD render pipeline (e.g. REVEIL).
 - Skies, fog, distortion effects and overlays are correct in both eyes in more games.
 - The view is no longer smeared or stretched in games that use FSR upscaling (e.g. Death in the Water 2).
 - Motion blur and the in-game crosshair are switched off in more games, crosshairs drawn by scripts included.
@@ -44,6 +47,7 @@
 - Less flicker, and arms turn with the view in more games.
 
 **Stability**
+- Much higher frame rate in games with the HD render pipeline (e.g. The Inquisitor), without the short, regular halts (e.g. REVEIL).
 - No more regular stutters in games with very large worlds.
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
@@ -57,4 +61,4 @@
 - "Attach Now" is now called "Inject Now".
 - Logs: three per game, freezes are noted, account data is masked.
 
-Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Golden Light, In Sound Mind, Outer Wilds, Sable, Schedule I, Sludge Life, Sons of the Forest, Sunkenland, The Signal From Tölva, Too Many Weapons, Tormented Souls, Valley, Waking, Yonder.
+Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Death in the Water 2, DREDGE, Golden Light, In Sound Mind, Outer Wilds, Red Wings, REVEIL, Sable, Schedule I, Sludge Life, Sons of the Forest, Sunkenland, The Inquisitor, The Music Machine, The Signal From Tölva, Too Many Weapons, Tormented Souls, Valley, Waking, Yonder.
