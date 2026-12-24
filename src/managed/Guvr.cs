@@ -305,7 +305,7 @@ namespace GUVR
         public void Quit() { OnApplicationQuit(); }
 #endif
         void FixedUpdate() { if (ready && Fixes.On(Fix.WalkPerStep)) Native.guvr_walk_step(); }   // keys between two directions: one share per physics step (pad.cpp)
-        void LateUpdate() { late = true; if (ready) foreach (Pin p in pinned) foreach (UnityEngine.Object o in p.targets) if (o != null) p.field.SetValue(o, p.value);
+        void LateUpdate() { late = true; FovAgain(); if (ready) foreach (Pin p in pinned) foreach (UnityEngine.Object o in p.targets) if (o != null) p.field.SetValue(o, p.value);
 #if UNITY43
             Canvas.Tell();   // no canvases, no message before drawing: this is the last moment we get
 #endif
@@ -337,7 +337,7 @@ namespace GUVR
         static bool KeyHeld(KeyCode k) { try { return Input.GetKey(k); } catch (Exception) { return false; } }   // for the log only; refused by games on the new input system alone
         void Frame()
         {
-            Hitches(); late = false; ResumeFlat(); SkinBack(); int state = Native.guvr_poll();
+            Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); int state = Native.guvr_poll();
             if (state == 1 && !Setup()) { UiHome(); return; }
             if (state == 0 || state == 3) { UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); Native.guvr_status("Headset disconnected, waiting"); } return; }
             Effects.FrameLimits();
@@ -356,7 +356,7 @@ namespace GUVR
                     Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); bool uiLast = w3 && Quality.Hd && byHand.Count == 0 && Fixes.On(Fix.UiLast); if (!uiLast) RenderUi();
                     Native.guvr_panel(ctl.cursorOn && !cursorInWorld ? 8 : 0); Native.guvr_curve(PanelRadius()); Native.guvr_hud_live(folLive && folOn && !HudInWorld ? 1 : 0);
-                    Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); try { Pinned.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); Native.guvr_mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Native.guvr_mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Native.guvr_mark("Uni2VR"); } finally { ByHand(null); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); WideCulling(ms);
+                    Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); try { Pinned.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); FarOut(ms); Native.guvr_mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Native.guvr_mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Native.guvr_mark("Uni2VR"); } finally { FarBack(); ByHand(null); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); FovWide(ms); WideCulling(ms);
                     l = eyePtr[0]; r = eyePtr[1]; u = uiPtr; uw = uiWPtr; quad = QuadPose(); if (ctl.mode != Controls.Mode.Menu && !ctl.menu.open && film == null && !Cfg.B("HudVisible", true)) u = uw = IntPtr.Zero; More(ms); if (ctl.menu.open) mn = new IntPtr(1);
                 }
             }
@@ -896,14 +896,39 @@ namespace GUVR
         Quaternion Anchor(Shot s) { float y = Yaw(s.rot); bool free = (ctl.mode == Controls.Mode.Aim || (ctl.mode == Controls.Mode.Menu && ctl.firstPerson && ctl.hasView)) && Mathf.Abs(Mathf.DeltaAngle(y, mainYaw)) < 1f; float slip = Mathf.Abs(Mathf.DeltaAngle(y, mainYaw)) < 1f ? ctl.slip : 0; float calm = Mathf.Abs(Mathf.DeltaAngle(y, mainYaw)) < 1f ? shakeYaw : 0; return free ? Tilt * Quaternion.Euler(lean, ctl.viewYaw, 0) : lockHorizon ? Tilt * Quaternion.Euler(lean, y - slip + calm, 0) : Quaternion.Euler(0, calm - slip, 0) * s.rot; }
         // Field of view and aspect, not only the matrix: many image effects compute their fog and reflections from these two.
         void Lens(Camera c, int i) { int o = 14 + i * 4; float r = f[o + 1], t = f[o + 2]; if (Mathf.Abs(f[o] + r) > .001f || Mathf.Abs(f[o + 3] + t) > .001f) return; c.aspect = r / t; c.fieldOfView = 2 * Mathf.Atan(t) * Mathf.Rad2Deg; }
+        // Option: the game's own camera gets a wider lens while the game's code runs, for games that hide things by their own field of view. Everything in here keeps counting with the lens the game chose.
+        Camera wideCam; float wideGame, wideOurs, wideWant;
+        void FovBack() { if (wideCam != null && Mathf.Abs(wideCam.fieldOfView - wideOurs) < .01f) wideCam.fieldOfView = wideGame; wideCam = null; }
+        void FovAgain() { if (wideCam == null) return; float now = wideCam.fieldOfView; if (Mathf.Abs(now - wideOurs) < .01f) return; wideGame = now; if (now < wideWant) wideCam.fieldOfView = wideWant; wideOurs = wideCam.fieldOfView; }
+        void FovWide(int ms)
+        {
+            if (ms < 0) return; Shot s = world[ms]; if (s.cam.orthographic) return; float ty = Mathf.Max(f[16], f[20]); Quality.See(s.fov, ty); if (!Cfg.B("WideFov", false) || ctl.mode == Controls.Mode.Menu) return;
+            wideWant = Mathf.Min(2 * Mathf.Atan(Mathf.Max(ty, Mathf.Max(f[15], f[19]) / Mathf.Max(s.cam.aspect, .1f)) * 1.1f) * Mathf.Rad2Deg, 130); if (s.fov >= wideWant) return; wideCam = s.cam; wideGame = s.fov; s.cam.fieldOfView = wideWant; wideOurs = s.cam.fieldOfView; if (!saidWide) { saidWide = true; Log("field of view for the game " + wideGame.Txt("0") + " -> " + wideOurs.Txt("0")); }
+        }
+        bool saidWide, saidFar;
+        // Option: farther than the game draws, also what it hides per layer
+        static float Farther { get { return Mathf.Clamp(Cfg.F("ViewDistance", 1), 1, 4); } } Camera farCam; float farGame; float[] farLayers;
+        void FarOut(int ms)
+        {
+            float k = Farther; if (ms < 0 || k <= 1) return; farCam = world[ms].cam; farGame = farCam.farClipPlane; farCam.farClipPlane = farGame * k; farLayers = null;
+            try { float[] l = Layers(farCam); if (l != null) { bool any = false; float[] m = new float[l.Length]; for (int i = 0; i < l.Length; i++) { m[i] = l[i] * k; any |= l[i] != 0; } if (any) { SetLayers(farCam, m); farLayers = l; } } } catch (Exception) { }
+            if (!saidFar) { saidFar = true; Log("view distance " + farGame.Txt("0") + " -> " + (farGame * k).Txt("0") + (farLayers != null ? ", layers too" : "")); }
+        }
+        void FarBack() { if (farCam != null) { farCam.farClipPlane = farGame; if (farLayers != null) SetLayers(farCam, farLayers); } farCam = null; farLayers = null; }
+#if IL2CPP
+        static float[] Layers(Camera c) { return c.layerCullDistances; } static void SetLayers(Camera c, float[] v) { c.layerCullDistances = v; }
+#else
+        static readonly PropertyInfo layerProp = typeof(Camera).GetProperty("layerCullDistances");
+        static float[] Layers(Camera c) { return layerProp == null || !layerProp.CanWrite ? null : layerProp.GetValue(c, null) as float[]; } static void SetLayers(Camera c, float[] v) { layerProp.SetValue(c, v, null); }
+#endif
         // Games that cull by themselves get the headset's view, a little wider because it is one frame old.
         readonly float[] wide = new float[16], camAt = new float[3];
         void WideCulling(int ms)
         {
-            if (ms < 0 || !Fixes.On(Fix.WideCulling)) return; Shot s = world[ms]; int o = 14; float tx = Mathf.Max(f[o + 1], f[o + 5]) * 1.25f, ty = Mathf.Max(f[o + 2], f[o + 6]) * 1.25f, n = .02f, fa = s.cam.farClipPlane;
+            if (ms < 0 || !Fixes.On(Fix.WideCulling)) return; Shot s = world[ms]; int o = 14; float tx = Mathf.Max(f[o + 1], f[o + 5]) * 1.25f, ty = Mathf.Max(f[o + 2], f[o + 6]) * 1.25f, n = .02f, fa = s.cam.farClipPlane * Farther;
             Matrix4x4 p = Matrix4x4.zero; p[0, 0] = 1 / tx; p[1, 1] = 1 / ty; p[2, 2] = -(fa + n) / (fa - n); p[2, 3] = -2 * fa * n / (fa - n); p[3, 2] = -1;
             Quaternion r = ToWorld(HeadRot(0)); Vector3 at = ToWorld(Head()) - r * Vector3.forward * .5f * worldScale; p = p * Matrix4x4.TRS(at, r, new Vector3(1, 1, -1)).inverse; for (int i = 0; i < 16; i++) wide[i] = p[i];
-            Vector3 g = s.cam.transform.position; camAt[0] = g.x; camAt[1] = g.y; camAt[2] = g.z; float py = 1 / Mathf.Tan(s.fov * .5f * Mathf.Deg2Rad); Native.guvr_cull(1, wide, py / s.cam.aspect, py, camAt, 3 * worldScale); Culling(s.cam, p);
+            Vector3 g = s.cam.transform.position; camAt[0] = g.x; camAt[1] = g.y; camAt[2] = g.z; float py = 1 / Mathf.Tan((wideCam == s.cam ? wideOurs : s.fov) * .5f * Mathf.Deg2Rad); Native.guvr_cull(1, wide, py / s.cam.aspect, py, camAt, 3 * worldScale); Culling(s.cam, p);
         }
         // Render pipelines of their own and CullingGroups ask the camera for its culling matrix, not GeometryUtility: while the game works it gets the headset's view as well.
         Camera culled;
@@ -931,7 +956,7 @@ namespace GUVR
         bool bodyOn; float lift; public bool InBody { get { return bodyOn; } }
         void Place()
         {
-            bodyOn = false; int m = MainShot(); if (m < 0) { lift = 0; return; } Vector3 from = world[m].pos, to = from; if (Body.On && !ctl.firstPerson && (Camera.main == null || world[m].cam == Camera.main) /* not in film sequences */ && Body.Eye(from, world[m].rot, Time.unscaledDeltaTime, out to)) bodyOn = true;
+            bodyOn = false; int m = MainShot(); if (m < 0) { lift = 0; return; } if (haveCenter) Body.Front = Yaw(Room()) + centerYaw; Vector3 from = world[m].pos, to = from; if (Body.On && !ctl.firstPerson && (Camera.main == null || world[m].cam == Camera.main) /* not in film sequences */ && Body.Eye(from, world[m].rot, Time.unscaledDeltaTime, out to)) bodyOn = true;
             if (ctl.steady && !bodyOn && Body.Figure) to = Orbit(from, world[m].rot); else orbOn = false;
             if (!ctl.firstPerson && haveCenter)
             {
@@ -941,8 +966,8 @@ namespace GUVR
             else lift = 0;
             Shake(from, Yaw(world[m].rot)); if (!(ctl.firstPerson && eyeKnown) && !bodyOn) to += shakePos;
             if (ctl.firstPerson) { to = Anchored(from, world[m].rot); to = Paced(to, eyeKnown && bodyRoot != null ? bodyRoot.position : from); if (!Tilted) to += Steady(to); else calmOn = false; if (!eyeKnown) to += shakePos; }
-            Vector3 off = new Vector3(Cfg.F("CamX", 0), Cfg.F("CamY", 0), Cfg.F("CamZ", 0)); if (off != Vector3.zero) to += Tilt * Quaternion.Euler(0, Yaw(world[m].rot), 0) * off * worldScale;   // the player's own camera offset: sideways, up, forward along the view
-            to += Pushed(to); Wobble(from, to); if (to == from) return; Vector3 d = to - from; for (int n = 0; n < world.Count; n++) if ((world[n].pos - from).sqrMagnitude < 1) { Shot s = world[n]; s.pos += d; world[n] = s; }
+            Vector3 off = new Vector3(Cfg.F("CamX", 0), Cfg.F("CamY", 0), Cfg.F("CamZ", 0)); if (off != Vector3.zero) to += Tilt * Quaternion.Euler(0, bodyOn ? LookYaw : Yaw(world[m].rot), 0) * off * worldScale;   // the player's own camera offset: sideways, up, forward along the view
+            to += Pushed(to); if (bodyOn) { Quaternion h = HeadRot(0); Vector3 n = new Vector3(0, .1f, .1f) /* from the neck to the eyes */, e = Head() - h * n + Quaternion.Euler(0, RoomYaw(h), 0) * n - center; e = Room() * e * worldScale + push; e.y = 0; Body.Under = e; } Wobble(from, to); if (to == from) return; Vector3 d = to - from; for (int n = 0; n < world.Count; n++) if ((world[n].pos - from).sqrMagnitude < 1) { Shot s = world[n]; s.pos += d; world[n] = s; }
         }
         // Camera shake (a crash, explosions, an earthquake): the whole world trembles around the player, and at the picture rate of the headset every tremble is seen twice.
         // Found by its quick turns of direction; then the view follows a calm copy of the camera. Slow movement and cuts pass unchanged, without shaking nothing lags.
@@ -1345,9 +1370,9 @@ namespace GUVR
         // Pointer ray from the controller to the UI panel, drawn in tracking space
         void DrawLaser(int i)
         {
-            if (!Lines()) return; Vector3 p; Quaternion q; float a, b; UiPlane(out p, out q, out a, out b); bool mn = ctl.menu.pointing, inWorld = cursorInWorld && !mn; Vector2 uv; float far; if (mn) PointAt(ctl.menu.pos, ctl.menu.rot, ctl.menu.width, ctl.menu.height, 0, ctl.aimPos, ctl.aimRot, out uv, out far); else PointAt(p, q, a, b, PanelRadius(), ctl.aimPos, ctl.aimRot, out uv, out far); if (inWorld) far = cursorDist / worldScale; Vector3 d = ctl.aimRot * Vector3.forward, e = ctl.aimPos + d * far, side = Vector3.Cross(d, HeadPos(i) - ctl.aimPos).normalized;
+            if (!Lines()) return; Vector3 p; Quaternion q; float a, b; UiPlane(out p, out q, out a, out b); bool mn = ctl.menu.pointing, inWorld = cursorInWorld && !mn; Vector2 uv; float far; if (mn) PointAt(ctl.menu.pos, ctl.menu.rot, ctl.menu.width, ctl.menu.height, 0, ctl.aimPos, ctl.aimRot, out uv, out far); else PointAt(p, q, a, b, PanelRadius(), ctl.aimPos, ctl.aimRot, out uv, out far); if (inWorld) far = cursorDist / worldScale; Vector3 d = ctl.aimRot * Vector3.forward, e = ctl.aimPos + d * far, side = Vector3.Cross(d, HeadPos(i) - ctl.aimPos).normalized * .002f, a1 = ctl.aimPos + d * Mathf.Min(.1f, far), a2 = ctl.aimPos + d * Mathf.Min(.2f, far); Color full = new Color(.35f, .8f, 1, .6f), none = new Color(.35f, .8f, 1, 0); // 10 cm, then it fades out: the dot shows where it points
             RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.02f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS);
-            GL.Color(new Color(.35f, .8f, 1, .9f)); Bare.Vertex(ctl.aimPos - side * .003f); Bare.Vertex(ctl.aimPos + side * .003f); GL.Color(new Color(.35f, .8f, 1, .25f)); Bare.Vertex(e + side * .003f); Bare.Vertex(e - side * .003f); if (inWorld) { Vector3 keep = aimPoint, to = e - HeadPos(i), x = Vector3.Cross(Vector3.up, to).normalized, y = Vector3.Cross(to, x).normalized; float z = to.magnitude * .009f; aimPoint = e; Ring(x * z, y * z, 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(x * z, y * z, 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep; } GL.End(); GL.PopMatrix(); RenderTexture.active = old;
+            GL.Color(full); Bare.Vertex(ctl.aimPos - side); Bare.Vertex(ctl.aimPos + side); Bare.Vertex(a1 + side); Bare.Vertex(a1 - side); Bare.Vertex(a1 - side); Bare.Vertex(a1 + side); GL.Color(none); Bare.Vertex(a2 + side); Bare.Vertex(a2 - side); if (inWorld) { Vector3 keep = aimPoint, to = e - HeadPos(i), x = Vector3.Cross(Vector3.up, to).normalized, y = Vector3.Cross(to, x).normalized; float z = to.magnitude * .009f; aimPoint = e; Ring(x * z, y * z, 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(x * z, y * z, 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep; } GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }
         // Frames per second, small and without a background, up on the left and fixed to the head
         static readonly byte[] segs = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };

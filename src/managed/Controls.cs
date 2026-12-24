@@ -346,17 +346,17 @@ namespace GUVR
         // works then, it is plugged in once more: only when the mouse goes dead again was the gamepad the reason (and not a cutscene that just ended). The answer is kept per game.
         // The game hides the system cursor but leaves the mouse free, and its camera does not turn even with big mouse movements: the mouse points at things there
         // (point and click, a cursor of its own in the world). Then the pointer is the mouse. Back as soon as the game locks the mouse or its camera follows the mouse after all.
-        bool autoCursor; float lookYaw, looked; bool lookHave;
+        bool autoCursor, looksByMouse; /* proven: the mouse turns the camera here, so it never points */ float lookYaw, looked; bool lookHave;
         void AutoCursor(bool haveWorld, Quaternion camRot, float dt)
         {
             if (Cfg.S("CursorGame", "") != "") return; float y = Rig.Yaw(camRot), d = lookHave ? Mathf.Abs(Mathf.DeltaAngle(lookYaw, y)) : 0; lookYaw = y; lookHave = true;
             if (!autoCursor)
             {
-                if (mode == Mode.Aim && haveWorld && (StickAims() ? (sx.dead || sy.dead) && !sx.moved && !sy.moved || sx.Ignored && !sy.Alive || sy.Ignored && !sx.Alive : cx.wraps > 0 && cy.wraps > 0) && !Mouse.Locked && !Mouse.Visible) { autoCursor = cursorGame = true; looked = 0; Native.guvr_log("the camera does not follow the mouse and the game hides its cursor without locking it: the mouse points there, so the pointer is the mouse"); }
+                if (mode == Mode.Aim && haveWorld && !looksByMouse && !rig.InBody /* the camera is only led along roughly there, its stick is often held at an end */ && (StickAims() ? (sx.dead || sy.dead) && !sx.moved && !sy.moved || sx.Ignored && !sy.Alive || sy.Ignored && !sx.Alive : cx.wraps > 0 && cy.wraps > 0) && !Mouse.Locked && !Mouse.Visible) { autoCursor = cursorGame = true; looked = 0; Native.guvr_log("the camera does not follow the mouse and the game hides its cursor without locking it: the mouse points there, so the pointer is the mouse"); }
                 return;
             }
             bool still = L(17) * L(17) + L(18) * L(18) < .02f && Mathf.Abs(R(17)) < .2f; looked = d > .8f && d < 25 && still && mode == Mode.Menu && cursorOn ? looked + dt : Mathf.Max(0, looked - dt * .5f);
-            if (Mouse.Locked || Mouse.Visible || !haveWorld || looked > .4f) { autoCursor = cursorGame = false; cx.Forget(); cy.Forget(); sx.Again(); sy.Again(); Native.guvr_log("the pointer is no longer the mouse: " + (Mouse.Locked ? "the game locks it" : Mouse.Visible ? "the game shows its cursor" : !haveWorld ? "no 3D world" : "the camera follows the mouse")); }
+            if (Mouse.Locked || Mouse.Visible || !haveWorld || looked > .4f || rig.InBody) { if (looked > .4f) looksByMouse = true; autoCursor = cursorGame = false; cx.Forget(); cy.Forget(); sx.Again(); sy.Again(); Native.guvr_log("the pointer is no longer the mouse: " + (Mouse.Locked ? "the game locks it" : Mouse.Visible ? "the game shows its cursor" : !haveWorld ? "no 3D world" : looked <= .4f ? "first person view" : "the camera follows the mouse")); }
         }
         public bool cursorGame = Cfg.B("CursorGame", false); /* draws its own mouse cursor: the mouse is free, but the system cursor hidden */ bool unplugged = Cfg.B("PadBlocksMouse", false); int plugState = Cfg.S("PadBlocksMouse", "") != "" ? 3 : 0, patience = 1;
         void CheckPlug()

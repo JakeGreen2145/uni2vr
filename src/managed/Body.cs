@@ -10,7 +10,7 @@ namespace GUVR
         static Transform root, head, model; static bool sure; static Vector3 local, headScale; static bool smooth, hidden; static float next, size = 1.7f; static string told = "";
         // Who the player is must not change because somebody else walks into the picture. It is proven by the stick: whoever walks when it is pushed is the one. After that only a new scene can change it.
         static bool proven; static readonly List<int> others = new List<int>(); static string known = ""; static Vector3 watchAt, watchCam; static float watched, gone = -1;
-        public static Transform Root { get { return root; } } public static Vector3 HeadAt { get { return head != null ? head.position : Vector3.zero; } } public static Vector3 At { get { return root != null ? root.position : Vector3.zero; } }
+        public static Transform Root { get { return root; } } public static Vector3 HeadAt { get { return turnedOn ? srcHead : head != null ? head.position : Vector3.zero; } } public static Vector3 At { get { return turnedOn ? srcRoot : root != null ? root.position : Vector3.zero; } }
         public static void Forget() { Show(); head = root = model = null; proven = sure = smooth = false; others.Clear(); known = ""; next = 0; gone = -1; told = ""; }
         public static void Watch(bool walking, Vector3 cam, float dt)
         {
@@ -60,16 +60,19 @@ namespace GUVR
         static Transform lastHead; static int refused; static float before, wanted; static bool turned;
         public static bool Face(Camera cam, float yaw, float dt)
         {
-            if (!Figure || refused > 25 || cam == null || cam.transform.IsChildOf(root)) return true; float now = Rig.Yaw(model.rotation); if (turned && Mathf.Abs(Mathf.DeltaAngle(wanted, before)) > 1 && Mathf.Abs(Mathf.DeltaAngle(now, before)) < Mathf.Abs(Mathf.DeltaAngle(now, wanted))) { if (++refused == 26) Native.guvr_log("the game turns the figure back, left alone"); } turned = false;
+            if (!Figure || turnedOn /* already drawn that way */ || refused > 25 || cam == null || cam.transform.IsChildOf(root)) return true; float now = Rig.Yaw(model.rotation); if (turned && Mathf.Abs(Mathf.DeltaAngle(wanted, before)) > 1 && Mathf.Abs(Mathf.DeltaAngle(now, before)) < Mathf.Abs(Mathf.DeltaAngle(now, wanted))) { if (++refused == 26) Native.guvr_log("the game turns the figure back, left alone"); } turned = false;
             float d = Mathf.DeltaAngle(now, yaw); if (Mathf.Abs(d) < 3) return true; float step = Mathf.Clamp(d, -420 * dt, 420 * dt); root.Rotate(0, step, 0, Space.World); Rigidbody b = root.GetComponent<Rigidbody>(); if (b != null) b.rotation = root.rotation; before = now; wanted = now + step; turned = true; return false;
         }
 
+        // Front: where the player looks when the head is straight, in the game world. Under: how far the player's neck is from where it was at the last centring. The headset sits well in front of the axis
+        // a person turns about, so without it the body would be at another distance for every direction.
+        public static float Front; public static Vector3 Under; static float Ahead { get { return Cfg.F("BodyForward", .05f) * size / 1.75f; } } static bool Turns { get { return !Riding && Fixes.On(Fix.BodyFollowsView); } }
         // The animated head nods and sways with every step. Only its slow movement is followed, the position comes from the body.
         public static bool Eye(Vector3 cam, Quaternion rot, float dt, out Vector3 eye)
         {
-            eye = cam; if (head == null || root == null || !head.gameObject.activeInHierarchy) return false;
-            Quaternion y = Flat(root.rotation); Vector3 want = Quaternion.Inverse(y) * (head.position - root.position); if (!smooth || (want - local).magnitude > size * .6f) { local = want; smooth = true; } else local = Vector3.Lerp(local, want, 1 - Mathf.Exp(-dt * 4));
-            float k = size / 1.75f; eye = root.position + y * (local + new Vector3(0, Cfg.F("BodyUp", .08f), Cfg.F("BodyForward", .05f)) * k); return true;
+            eye = cam; if (head == null || root == null || model == null || !head.gameObject.activeInHierarchy) return false;
+            Quaternion y = Flat(turnedOn ? turnRot : model.rotation), o = Turns ? Quaternion.Euler(0, Front, 0) : y; /* the way the figure faces must not move the eyes */ Vector3 at = At, want = Quaternion.Inverse(y) * (HeadAt - at); if (!smooth || (want - local).magnitude > size * .6f) { local = want; smooth = true; } else local = Vector3.Lerp(local, want, 1 - Mathf.Exp(-dt * 4));
+            eye = at + o * (local + new Vector3(0, Cfg.F("BodyUp", .08f) * size / 1.75f, Ahead)); return true;
         }
         // Skinned meshes are computed between the last script and the rendering, so the head has to shrink before that.
         // Option: the player's own figure is not drawn at all. What hangs on the camera (arms and weapon of a first person game) stays.
@@ -84,13 +87,14 @@ namespace GUVR
         static void Appear() { if (off.Count == 0) return; foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
         public static void Hide() { Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
         public static void Show() { Unturn(); Appear(); if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
-        // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, about the eyes. Many games keep
+        // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, its neck always under them. Many games keep
         // the figure facing their own way (or turn it back), and looking down the body would stand crosswise. The game never sees the turn: right after the eyes it is back.
-        static bool turnedOn; static Vector3 turnPos; static Quaternion turnRot; static Transform turnT;
+        static bool turnedOn; static Vector3 turnPos; static Quaternion turnRot; static Transform turnT; static Vector3 srcRoot, srcHead;
         static void Turn()
         {
-            if (turnedOn || !On || Riding || Time.timeScale == 0 || model == null || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.BodyFollowsView)) return; float d = Mathf.DeltaAngle(Rig.Yaw(model.rotation), Rig.I.LookYaw); if (Mathf.Abs(d) < .5f) return;
-            turnT = model; turnPos = model.position; turnRot = model.rotation; turnedOn = true; Vector3 o = head.position; /* about its own head: the eyes are placed from the head, so they stay where they are */ Quaternion q = Quaternion.Euler(0, d, 0); model.position = o + q * (turnPos - o); model.rotation = q * turnRot;
+            if (turnedOn || !smooth || !On || !Turns || Time.timeScale == 0 || model == null || head == null || Rig.I == null || !Rig.I.InBody) return; float look = Rig.I.LookYaw, d = Mathf.DeltaAngle(Rig.Yaw(model.rotation), look);
+            turnT = model; turnPos = model.position; turnRot = model.rotation; srcRoot = root.position; srcHead = head.position; turnedOn = true;
+            Quaternion q = Quaternion.Euler(0, d, 0), front = Quaternion.Euler(0, Front, 0); Vector3 neck = srcRoot + Flat(turnRot) * local, to = srcRoot + front * local + Under + front * new Vector3(0, 0, Ahead) - Quaternion.Euler(0, look, 0) * new Vector3(0, 0, Ahead); to.y = neck.y; model.position = to + q * (turnPos - neck); model.rotation = q * turnRot;
         }
         static void Unturn() { if (!turnedOn) return; turnedOn = false; if (turnT != null) { turnT.position = turnPos; turnT.rotation = turnRot; } }
     }

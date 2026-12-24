@@ -75,6 +75,8 @@ namespace GUVR
             Slider("World Scale", "WorldSize", 1, .3f, 3, .05f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
+            Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");
+            Slider("View Distance", "ViewDistance", 1, 1, 4, .25f, 100, "%", "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.");
             Choice("Head Bobbing", "NoHeadBob", "1", "First person: the camera bobbing while walking. Off is recommended for VR.", "1|Off", "0|On");
             Group("HUD");
             Left(); Toggle("Show HUD", "HudVisible", "1", "Menus always stay visible.");

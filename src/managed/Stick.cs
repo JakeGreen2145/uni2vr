@@ -21,8 +21,16 @@ namespace GUVR
         public float Step(float err, float seen, float dt)
         {
             dt = Mathf.Clamp(dt, .002f, .1f); float v = seen / dt; rate = Mathf.Lerp(rate, v, .5f); if (Held) { heldFor = offSpeed = still = wrong = 0; if (Mathf.Abs(v) > .5f) aliveAt = Time.unscaledTime; } else { AtLeast(v, dt); Learn(v, dt); Coasting(seen, v, dt); } float g = float.IsNaN(oldErr) ? 0 : Mathf.Clamp(Mathf.DeltaAngle(oldErr, err) / dt + v, -400, 400); oldErr = err; goal = Mathf.Lerp(goal, g, 1 - Mathf.Exp(-dt * (Mathf.Abs(g) < Mathf.Abs(goal) ? 30 : 12))); /* how fast the hand itself turns: the camera goes along instead of running after it */ if (Mathf.Abs(err) < (resting ? .9f : .35f) && Mathf.Abs(goal) < 4) { resting = true; return Put(0); } resting = false;
-            float left = err - rate * coast, turn = left * 9 * Mathf.Clamp(Cfg.F("AimSpeed", .35f) / .35f, .2f, 2.2f) + goal * .8f, want = Mathf.Clamp(Mathf.Abs(turn), 2, 2000), o = 1; if (left * err < 0 && Mathf.Abs(goal) < 4) return Put(0); for (int i = 0; i < N; i++) if (speed[i + 1] >= want) { float a = speed[i], b = speed[i + 1]; o = (i + (b > a ? Mathf.Clamp01((want - a) / (b - a)) : 1)) / N; break; } return Put(o * Mathf.Sign(turn) * flip);
+            float left = err - rate * coast, turn = left * 9 * Mathf.Clamp(Cfg.F("AimSpeed", .35f) / .35f, .2f, 2.2f) + goal * .8f, want = Mathf.Clamp(Mathf.Abs(turn), 2, 2000), o = 1; if (left * err < 0 && Mathf.Abs(goal) < 4) return Put(0); for (int i = 0; i < N; i++) if (speed[i + 1] >= want) { float a = speed[i], b = speed[i + 1]; o = (i + (b > a ? Mathf.Clamp01((want - a) / (b - a)) : 1)) / N; break; } return Put(Mathf.Max(o, Harder(err, v, dt)) * Mathf.Sign(turn) * flip);
         }
+        // A curve spoiled by a camera flight of the game says a touch is enough, and the game's dead zone swallows it: the camera would hang there forever. So when it stands still or creeps far from the goal the stick is
+        // pushed slowly harder until it comes along. What it does then is learned as usual, and that sets the curve right again.
+        float push, hung; float Harder(float err, float v, float dt)
+        {
+            if (Mathf.Abs(err) < 5 || Held || Mathf.Sign(err) != Mathf.Sign(pushTo)) { pushTo = err; push = hung = 0; return 0; } if (Mathf.Abs(v) > Mathf.Min(20, Mathf.Abs(err) * .5f)) { hung = 0; return push; }
+            if ((hung += dt) > .6f) push = Mathf.Min(.6f, Mathf.Max(push, Mathf.Abs(sent)) + dt * .3f); return push;
+        }
+        float pushTo;
         // Most games let the camera run out softly after the stick is let go. How long is measured at every release: the way it still turns, for each degree per second it had. Without counting on it the camera
         // runs past the hand and has to come back.
         float coast = .02f, kept = .02f, offSpeed, offWay, offFor;
@@ -32,14 +40,14 @@ namespace GUVR
             offWay += seen; offFor += dt; float lost = offSpeed - rate; bool slower = lost * offSpeed > .6f * offSpeed * offSpeed;
             if (off && !slower && offFor < .4f) return; if (slower && offWay * offSpeed > 0) { coast = Mathf.Lerp(coast, Mathf.Clamp(offWay / lost, .01f, .2f), .5f); if (Mathf.Abs(coast - kept) > .2f * kept) { kept = coast; Cfg.Set(key + "Coast", coast.ToString("0.###", CultureInfo.InvariantCulture)); } } offSpeed = 0;
         }
-        float Put(float o) { float now = Time.unscaledTime; if (Mathf.Abs(o) > .3f) { if (sendSince < 0) sendSince = now; sentAt = now; } else if (now - sentAt > .5f) sendSince = -1; before = last; last = sent; sent = o; return o; }
+        float Put(float o) { float now = Time.unscaledTime; if (now - putAt > .5f) sendSince = -1; /* nobody aimed in between (a menu): what was before says nothing about now */ putAt = now; if (Mathf.Abs(o) > .3f) { if (sendSince < 0) sendSince = now; sentAt = now; } else if (now - sentAt > .5f) sendSince = -1; before = last; last = sent; sent = o; return o; }
         // the stick is pushed for three seconds and the camera does not answer at all: a menu over a 3D picture, a loading picture, a film
-        float sendSince = -1, sentAt = -9; public bool Ignored { get { float now = Time.unscaledTime; return sendSince >= 0 && now - sendSince > 3 && now - aliveAt > 3; } } public bool Alive { get { return Time.unscaledTime - aliveAt < 3; } }
+        float sendSince = -1, sentAt = -9, putAt = -9; public bool Ignored { get { float now = Time.unscaledTime; return sendSince >= 0 && now - putAt < .5f && now - sendSince > 3 && now - aliveAt > 3; } } public bool Alive { get { return Time.unscaledTime - aliveAt < 3; } }
         // Faster than the curve says: then every deflection is far too strong, the camera shoots past the hand, back again and so on without end (Sludge Life). While it swings no deflection is ever held long enough
         // to be measured, but one thing is certain: the strongest of the last ones turns at least this fast. Too high a value only aims a little slower and is corrected by the next calm measurement.
         int quick; float quickAt; void AtLeast(float v, float dt)
         {
-            float a = Mathf.Max(Mathf.Abs(sent), Mathf.Max(Mathf.Abs(last), Mathf.Abs(before))), s = Mathf.Abs(v), now = Time.unscaledTime; if (a < .1f || s < 20 || s * dt > 25 || (v * sent <= 0 && v * last <= 0 && v * before <= 0)) return; int i = Mathf.Clamp(Mathf.RoundToInt(a * N + .48f), 1, N);
+            float a = Mathf.Max(Mathf.Abs(sent), Mathf.Max(Mathf.Abs(last), Mathf.Abs(before))), s = Mathf.Abs(v), now = Time.unscaledTime; if (a < .1f || s < 20 || s > 600 /* a flight of the game's own camera */ || s * dt > 25 || (v * sent <= 0 && v * last <= 0 && v * before <= 0)) return; int i = Mathf.Clamp(Mathf.RoundToInt(a * N + .48f), 1, N);
             if (s < speed[i] * 1.3f + 10) return; if (now - quickAt > .5f) quick = 0; quickAt = now; if (++quick < (Judge ? 3 : 8)) return; for (int n = i; n <= N; n++) if (speed[n] < s * .95f) speed[n] = s * .95f; changed = moved = true;
         }
         // what the camera does now is the answer to the deflection of the frame before

@@ -4,7 +4,7 @@
 - Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Replaces the "Playable" rating.
 - Add a game by its EXE, or start it flat without VR.
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
-- New settings: Hide Player Body, Pointer Speed, Contrast, Right Stick (turn, or leave it to the game).
+- New settings: Hide Player Body, Pointer Speed, Contrast, Wide Field of View and View Distance (both off by default), Right Stick (turn, or leave it to the game).
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Uni2VR offers to restart as administrator if the game runs that way.
@@ -16,20 +16,24 @@
 - If a game ignores the gamepad, Uni2VR announces it again or switches to keyboard and mouse.
 - Gamepad works in games whose new input system never saw it (e.g. Schedule I). Games with hardly any gamepad buttons get keyboard and mouse automatically (e.g. Sunkenland).
 - The crosshair follows the hand directly, without lagging or bouncing.
+- The game camera no longer gets stuck after a film sequence.
 - Fixed zigzag walking, a jumping pointer and walking that stopped when the game window lost focus.
 - Button prompts no longer jump between gamepad and mouse with Input Device "Gamepad". The grips and triggers reach the game even if it shows a mouse cursor.
 - The view stays calm during scripted rides, and walking no longer trembles in games that move in slow physics steps.
 - Seated scenes are recognized as first person, with the correct eye height.
+- First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
 - The HUD follows the head in real time.
 - The menu appears at eye level.
+- The pointer beam is short and fades out, only the dot marks the target.
 - Films the game lays over the camera are shown on a panel instead of filling the view.
 - HUD and menus fixed for the HD render pipeline and Unity's old GUI system.
 - Skies, fog, distortion effects and overlays are correct in both eyes in more games.
 - Motion blur and the in-game crosshair are switched off in more games, crosshairs drawn by scripts included.
 - Switching off motion blur no longer makes the world look transparent in some games.
 - Scenery no longer moves along with the view in some games.
+- Distant objects stay visible and detailed longer in games with a narrow field of view.
 - Weapons return to the hand after being lowered. Vehicle interiors are no longer mistaken for weapons.
 - The desktop window shows the picture with the menu instead of staying black in some games.
 - HUD stays transparent in games with their own fog effects. Menus drawn by a game's own script appear in the headset.
@@ -49,4 +53,4 @@
 - "Attach Now" is now called "Inject Now".
 - Logs: three per game, freezes are noted, account data is masked.
 
-Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Golden Light, In Sound Mind, Outer Wilds, Schedule I, Sludge Life, Sons of the Forest, Sunkenland, The Signal From Tölva, Too Many Weapons, Tormented Souls, Valley, Waking, Yonder.
+Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Golden Light, In Sound Mind, Outer Wilds, Sable, Schedule I, Sludge Life, Sons of the Forest, Sunkenland, The Signal From Tölva, Too Many Weapons, Tormented Souls, Valley, Waking, Yonder.

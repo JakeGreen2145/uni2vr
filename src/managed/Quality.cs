@@ -13,10 +13,17 @@ namespace GUVR
         static readonly Dictionary<string, object> before = new Dictionary<string, object>();   // the game's own values
 
         public static void Changed() { nextLights = 0; }
-        // The eyes see about twice the angle of the flat picture, so Unity would pick the coarse models at half the distance
+        // Unity picks coarse models and drops objects by their size in the picture. The eyes see a wider angle than the flat picture (more so with a long lens), everything is smaller there and would go too early.
+        // Never below twice the game's own value; a short zoom of the game changes nothing, the eyes do not zoom either.
+        static float lodGame, lodBy = 2, lodWant, lodSince;
+        public static void See(float fov, float eye)
+        {
+            if (fov < 1 || fov > 170 || eye <= 0) return; float w = Mathf.Clamp(eye / Mathf.Tan(fov * .5f * Mathf.Deg2Rad), 2, 5), now = Time.unscaledTime; if (Mathf.Abs(w - lodBy) < lodBy * .1f) { lodWant = 0; return; }
+            if (lodWant == 0 || Mathf.Abs(w - lodWant) > lodWant * .1f) { lodWant = w; lodSince = now; return; } if (now - lodSince < 5) return; lodBy = w; lodWant = 0; if (lodOurs != 0) { Bare.LodBias = lodGame * lodBy; lodOurs = Bare.LodBias; } Once("distant models: detail x" + lodBy.Txt("0.0") + " (field of view of the game " + fov.Txt("0") + ")");
+        }
         public static void Lod()
         {
-            float now = Bare.LodBias; if (now == lodOurs) return; Bare.LodBias = now * 2; lodOurs = Bare.LodBias;
+            float now = Bare.LodBias; if (now == lodOurs) return; lodGame = now; Bare.LodBias = now * lodBy; lodOurs = Bare.LodBias;
         }
         static int Level { get { return (int)Cfg.F("ShadowQuality", 1); } }   // 0 as in the game, 1 fine, 2 very fine
 
