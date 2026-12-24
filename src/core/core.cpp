@@ -33,14 +33,14 @@ void Log(const char* fmt, ...) {
 
 enum State { Waiting = 0, Connected = 1, Ready = 2, Failed = 3 };
 static std::atomic<int> g_state{Waiting}; static bool g_sim; static int g_simMode; static std::atomic<bool> g_connecting{false}; static ULONGLONG g_nextTry;
-static XrInstance g_inst; static XrSystemId g_sys; static XrSession g_ses; static XrSpace g_space; static bool g_running; static XrSessionState g_sesState;
+static XrInstance g_inst; static XrSystemId g_sys; static XrSession g_ses; static XrSpace g_space, g_headSpace; static bool g_running; static XrSessionState g_sesState;
 static XrEnvironmentBlendMode g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 static ComPtr<ID3D11Device> g_dev; static ComPtr<ID3D11Device1> g_dev1; static ComPtr<ID3D11DeviceContext> g_ctx; static ComPtr<ID3D11DeviceContext1> g_ctx1;
 static ComPtr<ID3DDeviceContextState> g_cs; static ComPtr<ID3D11VertexShader> g_vs; static ComPtr<ID3D11PixelShader> g_ps[4]; static ComPtr<ID3D11SamplerState> g_smp; static ComPtr<ID3D11RasterizerState> g_rs;
 struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
 static Target g_tgt[4];  // left, right, ui, menu
 static int g_w, g_h, g_ew, g_eh, g_maxW = 8192, g_maxH = 8192; static std::atomic<float> g_out{1}; static std::atomic<int> g_sym{1}; static bool g_symOn;
-struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5], gui, mirror; void* tex9[5]; float quad[18], more[44], curve; };
+struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5], gui, mirror; void* tex9[5]; float quad[18], more[44], curve; XrPosef head; bool headOk, live; };
 static Frame g_fr[4]; static int g_slot; static HANDLE g_done; static bool g_warned; static unsigned g_count;
 static XrView g_view[2];
 
@@ -302,7 +302,7 @@ API int guvr_poll() {
     if (g_state == Waiting && !g_connecting && GetTickCount64() > g_nextTry) { g_connecting = true; g_nextTry = GetTickCount64() + 3000; std::thread(TryConnect).detach(); }
     return g_state;
 }
-static void DropSession() { g_set = XR_NULL_HANDLE; memset(g_in, 0, sizeof g_in); for (auto& t : g_tgt) { t.rtv.clear(); if (t.sc) xrDestroySwapchain(t.sc); t = Target(); } if (g_space) xrDestroySpace(g_space); if (g_ses) xrDestroySession(g_ses); g_space = XR_NULL_HANDLE; g_ses = XR_NULL_HANDLE; g_running = false; if (g_inst) xrDestroyInstance(g_inst); g_inst = XR_NULL_HANDLE; g_nextTry = GetTickCount64() + 3000; g_state = Waiting; }
+static void DropSession() { g_set = XR_NULL_HANDLE; memset(g_in, 0, sizeof g_in); for (auto& t : g_tgt) { t.rtv.clear(); if (t.sc) xrDestroySwapchain(t.sc); t = Target(); } if (g_headSpace) xrDestroySpace(g_headSpace); g_headSpace = XR_NULL_HANDLE; if (g_space) xrDestroySpace(g_space); if (g_ses) xrDestroySession(g_ses); g_space = XR_NULL_HANDLE; g_ses = XR_NULL_HANDLE; g_running = false; if (g_inst) xrDestroyInstance(g_inst); g_inst = XR_NULL_HANDLE; g_nextTry = GetTickCount64() + 3000; g_state = Waiting; }
 // tex: any D3D11 texture that belongs to the game's device
 API int guvr_create_session(void* tex, float scale, int* w, int* h) {
     ID3D11Resource* res = nullptr; if (!tex) { Log("no texture"); g_state = Failed; return 0; }
@@ -321,7 +321,7 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
         Log("feature level 0x%x (runtime wants 0x%x)", g_dev->GetFeatureLevel(), gr.minFeatureLevel);
         XrGraphicsBindingD3D11KHR gb{XR_TYPE_GRAPHICS_BINDING_D3D11_KHR}; gb.device = g_dev.Get(); XrSessionCreateInfo ci{XR_TYPE_SESSION_CREATE_INFO, &gb}; ci.systemId = g_sys;
         if (XR_FAILED(XRC(xrCreateSession(g_inst, &ci, &g_ses)))) { if (other) guvr_status("NEED_GPU"); DropSession(); return 0; }
-        XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; rs.poseInReferenceSpace.orientation.w = 1; XRC(xrCreateReferenceSpace(g_ses, &rs, &g_space)); InitInput();
+        XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; rs.poseInReferenceSpace.orientation.w = 1; XRC(xrCreateReferenceSpace(g_ses, &rs, &g_space)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (XR_FAILED(xrCreateReferenceSpace(g_ses, &rs, &g_headSpace))) g_headSpace = XR_NULL_HANDLE; InitInput();
         uint32_t n = 2; XrViewConfigurationView vc[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}}; XRC(xrEnumerateViewConfigurationViews(g_inst, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &n, vc));
         if (vc[0].maxImageRectWidth > 1000) { g_maxW = min(8192, (int)vc[0].maxImageRectWidth); g_maxH = min(8192, (int)vc[0].maxImageRectHeight); } g_w = (int)(vc[0].recommendedImageRectWidth * scale) & ~3; g_h = (int)(vc[0].recommendedImageRectHeight * scale) & ~3;
         uint32_t bn = 0; XrEnvironmentBlendMode bm[8]; if (XR_SUCCEEDED(xrEnumerateEnvironmentBlendModes(g_inst, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 8, &bn, bm)) && bn) g_blend = bm[0];
@@ -418,6 +418,7 @@ API int guvr_begin_frame(float* out) {
         if (XR_SUCCEEDED(xrLocateViews(g_ses, &li, &vs, 2, &n, v)) && (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT)) { if (!(vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT)) for (int i = 0; i < 2; i++) v[i].pose.position = g_view[i].pose.position; g_view[0] = v[0]; g_view[1] = v[1]; }
         else { fresh = false; if (!g_view[0].fov.angleRight) f.render = false; }
     }
+    f.headOk = false; if (g_headSpace && !g_sim) { XrSpaceLocation l{XR_TYPE_SPACE_LOCATION}; const XrSpaceLocationFlags need = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT; if (XR_SUCCEEDED(xrLocateSpace(g_headSpace, g_space, f.time, &l)) && (l.locationFlags & need) == need) { f.head = l.pose; f.headOk = true; } }
     // Both eyes get the same, symmetric field of view. Image effects, fog, shadows and culling of most games assume that; a headset's real eye pictures are lopsided, and everything computed from them differs per eye.
     static float fx = 1, fy = 1; g_symOn = g_sym != 0; if (!g_symOn) fx = fy = 1; else if (fresh) { auto& a = g_view[0].fov; float w0 = tanf(a.angleRight) - tanf(a.angleLeft), h0 = tanf(a.angleUp) - tanf(a.angleDown); if (w0 > .1f && h0 > .1f) { float h = 0, v = 0; for (auto& e : g_view) { h = max(h, max(e.fov.angleRight, -e.fov.angleLeft)); v = max(v, max(e.fov.angleUp, -e.fov.angleDown)); } for (auto& e : g_view) e.fov = {-h, h, v, -v}; fx = 2 * tanf(h) / w0; fy = 2 * tanf(v) / h0; } }
     { int nw = (int)(g_w * fx) & ~3, nh = (int)(g_h * fy) & ~3; if (abs(nw - g_ew) > g_w / 100 || abs(nh - g_eh) > g_h / 100) { g_ew = nw; g_eh = nh; Log("eye pictures %dx%d%s", nw, nh, g_symOn ? ", same field of view for both eyes" : ""); } } { float k = min(g_out.load(), min((float)max(g_maxW, g_ew) / g_ew, (float)max(g_maxH, g_eh) / g_eh)); f.ew = (int)(g_ew * k) & ~3; f.eh = (int)(g_eh * k) & ~3; } g_beat = GetTickCount64();
@@ -432,6 +433,7 @@ API void guvr_eye_size(int* w, int* h) { *w = g_ew; *h = g_eh; }
 API void guvr_out_scale(float s) { g_out = s < .3f ? .3f : s > 2 ? 2 : s; }
 API void guvr_symmetric(int on) { g_sym = on; }
 // radius of the cylinder the panel lies on, 0: flat
+static std::atomic<int> g_live{0}; API void guvr_hud_live(int on) { g_live = on; }
 static std::atomic<float> g_curve{0}; API void guvr_curve(float r) { g_curve = r; }
 // time between two pictures of the headset in seconds, 0: unknown
 static std::atomic<float> g_period{0}; API float guvr_period() { return g_period; }
@@ -439,7 +441,7 @@ static std::atomic<float> g_period{0}; API float guvr_period() { return g_period
 // more: [0] middle of the panel may go into the world, [1..12], [13..24] its centre, x and y axis as clip coordinates per eye, [25..32], [33..40] per eye: valid, rotation, position in the world
 static void* g_gui; API int guvr_gui(void* t) { g_gui = g_dev9 || g_postState != 2 ? nullptr : t; return g_gui != nullptr; }   // the old GUI of the next frame; 0: the panel needs it drawn in
 static void* g_mirror; API int guvr_mirror(void* t) { g_mirror = g_dev9 || g_postState != 2 ? nullptr : t; return g_mirror != nullptr; }   // a texture that gets the picture for the window on the desktop with the next frame; 0: not possible here
-API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) { Frame& f = g_fr[slot & 3]; void* t[5] = {l, r, ui, menu, white}; t[3] = nullptr; f.gui = (ID3D11Texture2D*)g_gui; g_gui = nullptr; f.mirror = (ID3D11Texture2D*)g_mirror; g_mirror = nullptr; f.menu = menu != nullptr; f.curve = g_curve; for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i]; if (quads) memcpy(f.quad, quads, sizeof f.quad); if (more) memcpy(f.more, more, sizeof f.more); else memset(f.more, 0, sizeof f.more); }
+API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) { Frame& f = g_fr[slot & 3]; void* t[5] = {l, r, ui, menu, white}; t[3] = nullptr; f.gui = (ID3D11Texture2D*)g_gui; g_gui = nullptr; f.mirror = (ID3D11Texture2D*)g_mirror; g_mirror = nullptr; f.menu = menu != nullptr; f.curve = g_curve; f.live = g_live != 0; for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i]; if (quads) memcpy(f.quad, quads, sizeof f.quad); if (more) memcpy(f.more, more, sizeof f.more); else memset(f.more, 0, sizeof f.more); }
 
 static void SetPeriod(float s) { g_period = s; }
 static int g_scrPhase; static bool g_scrAsked; static ComPtr<ID3D11Texture2D> g_ground[2];
@@ -468,6 +470,12 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
         XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; pl.space = g_space; pl.viewCount = 2; pl.views = pv;
         XrCompositionLayerQuad ql[2]; for (int i = 0; i < 2; i++) { auto& q = ql[i]; const float* p = f.quad + i * 9; q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; q.space = g_space; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage.swapchain = g_tgt[2 + i].sc; q.subImage.imageRect = {{0, 0}, {g_tgt[2 + i].w, g_tgt[2 + i].h}};
             q.pose.position = {p[0], p[1], p[2]}; q.pose.orientation = {p[3], p[4], p[5], p[6]}; q.size = {p[7], p[8]}; }
+        // A HUD that goes with the view hangs on the headset itself, not on the room: the headset moves it with every picture of its own, however slowly the game draws.
+        if (f.live && f.headOk) {
+            auto& q = ql[0]; auto& h = f.head.orientation; XrQuaternionf c = {-h.x, -h.y, -h.z, h.w}, o = q.pose.orientation; float x = q.pose.position.x - f.head.position.x, y = q.pose.position.y - f.head.position.y, z = q.pose.position.z - f.head.position.z;
+            float tx = 2 * (c.y * z - c.z * y), ty = 2 * (c.z * x - c.x * z), tz = 2 * (c.x * y - c.y * x); q.pose.position = {x + c.w * tx + c.y * tz - c.z * ty, y + c.w * ty + c.z * tx - c.x * tz, z + c.w * tz + c.x * ty - c.y * tx};
+            q.pose.orientation = {c.w * o.x + c.x * o.w + c.y * o.z - c.z * o.y, c.w * o.y - c.x * o.z + c.y * o.w + c.z * o.x, c.w * o.z + c.x * o.y - c.y * o.x + c.z * o.w, c.w * o.w - c.x * o.x - c.y * o.y - c.z * o.z}; q.space = g_headSpace;
+        }
         const XrCompositionLayerBaseHeader* ly[16]; uint32_t n = 0; if (eyes) ly[n++] = (XrCompositionLayerBaseHeader*)&pl; XrCompositionLayerCylinderKHR cy{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR}; XrCompositionLayerQuad st[12];
         if (ui && f.curve > .1f) {   // curved panel: a cylinder around a point in front of it, or twelve narrow flat ones
             auto& q = ql[0]; auto& o = q.pose.orientation; float r = f.curve, all = min(q.size.width / r, 5.8f); auto turn = [&](float x, float z) { float y2 = o.y * o.y, x2 = o.x * o.x, z2 = o.z * o.z; return XrVector3f{(1 - 2 * (y2 + z2)) * x + 2 * (o.x * o.z + o.y * o.w) * z, 2 * (o.x * o.y + o.z * o.w) * x + 2 * (o.y * o.z - o.x * o.w) * z, 2 * (o.x * o.z - o.y * o.w) * x + (1 - 2 * (x2 + y2)) * z}; };

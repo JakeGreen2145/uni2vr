@@ -202,7 +202,7 @@ namespace GUVR
                 rayOn = handValid; bool hit = handValid && rig.PointMouse(aimPos, aimRot, (click > .3f || aClick) && cursorOn0, out cursor); cursorOn = hit; cursorOn0 = hit; bool down = false; if (hit) down = Press(click, ref cursor); else { pressing = aClick = false; heldAt = -1; aWas = R(20) > .5f; } Component over = hit && !rig.cursorInWorld ? UiProbe.At(cursor) : null; bool sure = UiProbe.Reads(over); if (sure && menuPad == 2 && !keys) try { UiProbe.Pick(over); } catch (Exception) { menuPad = -1; } /* this menu marks its choice only for the gamepad */ bool picked = hit && !sure && !keys && !rig.cursorInWorld && PadMenu(down, how);
                 if (picked) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (padClick) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); rx = ry = 0; }
                 else if (hit && !keys && how == "auto" && Native.guvr_pad_known() == 1 && !mouseGame && Mathf.Abs(L(17)) < .35f && Mathf.Abs(L(18)) < .35f && ownCursor.Steer(cursor, dt, out lx, out ly, out atCursor)) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (down && atCursor) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); }
-                else if (hit) { onPointer = true; if (click > .3f || aClick || (cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } Mouse.Free(); bool near = click > .3f || aClick || R(16) > .3f; rig.MoveCursor(cursor, near && !wasNear, OnlyPad && !near ? b != 0 || Time.unscaledTime < quietTill ? .05f : .012f : 0); if (b != 0) quietTill = Time.unscaledTime + 1.5f; wasNear = near; Native.guvr_mouse_button(0, Again(down) ? 1 : 0); Native.guvr_mouse_button(1, R(16) > .6f || keys && L(15) > .6f ? 1 : 0); /* games for mouse and keys: the left trigger is the right mouse button here too (looking at things, putting them back) */ b &= ~(all & ~Assigned(true, out lt, out rt)); if (real && !OnlyPad) { Wheel(ry); ry = 0; /* sideways it may still turn things the game shows, scrolling only needs up and down */ } }
+                else if (hit) { onPointer = true; if (click > .3f || aClick || (cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } Mouse.Free(); bool near = click > .3f || aClick || R(16) > .3f; rig.MoveCursor(cursor, near && !wasNear, (OnlyPad || PadGame) && !near ? b != 0 || Time.unscaledTime < quietTill ? .05f : .012f : 0); if (b != 0) quietTill = Time.unscaledTime + 1.5f; wasNear = near; Native.guvr_mouse_button(0, Again(down) ? 1 : 0); Native.guvr_mouse_button(1, R(16) > .6f || keys && L(15) > .6f ? 1 : 0); /* games for mouse and keys: the left trigger is the right mouse button here too (looking at things, putting them back) */ b &= ~(all & ~Assigned(true, out lt, out rt)); if (real && !OnlyPad) { Wheel(ry); ry = 0; /* sideways it may still turn things the game shows, scrolling only needs up and down */ } }
                 else { Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); }
             }
             else if (mode == Mode.Aim)
@@ -250,6 +250,8 @@ namespace GUVR
         readonly bool[] pressed = new bool[48]; void NeedFocus() { bool go = false; for (int h = 0; h < 48; h += 24) for (int i = 15; i < 23; i++) { bool d = Mathf.Abs(v[h + i]) > .5f; if (d && !pressed[h + i]) go = true; pressed[h + i] = d; } if (go && !desk) Native.guvr_focus(1); }
         void Focus2() { if ((cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } }
 
+        // The gamepad has proved that it plays this game. A pointer that only trembles is then kept from it: every moved mouse makes the game show the names of the keys again.
+        bool PadGame { get { return !padDeaf && (padSure || padHits >= 2) && Cfg.S("Controls", "auto").ToLower() == "auto" && !Cfg.B("KeyMap", false); } }
         // The player chose the gamepad: then the game hears nothing but the gamepad. One moved mouse or pressed key, and many games show the names of the keyboard and switch to and fro. Only a menu still gets the pointer.
         static bool OnlyPad { get { return Cfg.S("Controls", "auto").ToLower() == "gamepad" && !Cfg.B("KeyMap", false); } }
         // ---- right stick or mouse for aiming ----
@@ -370,7 +372,7 @@ namespace GUVR
             if (!byKeys)
             {
                 if (right) { keyHits = 0; if (++padHits >= 3) { padSure = true; Cfg.Save("PadMoves", "1"); Native.guvr_log("the stick of the gamepad moves the figure"); } moveT = 0; return; }
-                if (far > .12f && moveT > .3f) { moveT = 0; return; } if (moveT < .7f || now < moveWait) return; byKeys = true; keysWon = false; moveT = .0001f; moveFrom = cam; moveBody = body; return;
+                if (far > .12f && moveT > .3f) { moveT = 0; return; } if (moveT < .7f || now < moveWait || padHits >= 2 /* it has walked before: a wall */) return; byKeys = true; keysWon = false; moveT = .0001f; moveFrom = cam; moveBody = body; return;
             }
             if (right) { keysWon = true; keysChecked = false; keyTries = 0; moveT = .0001f; moveFrom = cam; moveBody = body; movePace = 0; return; }
             if (moveT > 1) { StickRest(); moveWait = now + (++keyTries < 3 ? 1 : 8); }

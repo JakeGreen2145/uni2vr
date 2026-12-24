@@ -53,6 +53,8 @@
 - The interior and the displays of a vehicle stay with it and are no longer mistaken for something in the player's hand (Outer Wilds).
 - Clicking in menus is reliable: the pointer stays still while the trigger is pulled and released, A clicks the button the pointer is on just like the trigger, and a button that did not receive the click is pressed directly.
 - Figures that did not walk with the gamepad: Uni2VR now notices that the stick has no effect. It then announces its gamepad to Unity's new input system once more, and if that does not help it switches to keyboard and mouse by itself.
+- The HUD follows the head in real time: it hangs on the headset itself, no matter how slowly the game runs, also in games that show the mouse cursor while playing.
+- Button prompts switch less often between gamepad and keyboard with Input Device "Auto".
 - Films that the game lays over the camera no longer fill the whole view. They are shown on the panel, like the menus.
 - Motion blur is switched off in more games with Unity's HD render pipeline.
 - The hand no longer swings or crawls in games that smooth their camera.

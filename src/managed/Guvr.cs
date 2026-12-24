@@ -70,6 +70,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_dot(float x, float y);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_clip(float x, float y, float w, float h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_curve(float radius);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_hud_live(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern float guvr_period();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_box(float x, float y, float w, float h, float round, uint argb);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)] public static extern void guvr_menu_text(float x, float y, float w, float h, string s, float size, uint argb, int align, int bold);
@@ -354,7 +355,7 @@ namespace GUVR
                     string dbg = Cfg.S("Debug", "0"); if (dbg != "0" && Bare.AnyKeyDown) foreach (KeyCode k in new KeyCode[] { KeyCode.Return, KeyCode.Space, KeyCode.Escape, KeyCode.E, KeyCode.Mouse0, KeyCode.Mouse1, KeyCode.JoystickButton0, KeyCode.JoystickButton7 }) if (Input.GetKeyDown(k)) Log("game sees " + k + (k == KeyCode.Mouse0 ? " at " + Input.mousePosition : "")); if (dbg != "0" && (dbg == "2" || Time.unscaledTime > nextDebug)) { nextDebug = Time.unscaledTime + .5f; Log(ctl.Debug() + (w3 ? " pos " + world[ms].pos.Txt("F2") + " cam " + world[ms].real.Txt("F2") : "") + " W=" + KeyHeld(KeyCode.W) + " Up=" + KeyHeld(KeyCode.UpArrow) + (Mouse.Locked ? " locked" : " free")); }
                     Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); RenderUi();
-                    Native.guvr_panel(ctl.cursorOn && !cursorInWorld ? 8 : 0); Native.guvr_curve(PanelRadius());
+                    Native.guvr_panel(ctl.cursorOn && !cursorInWorld ? 8 : 0); Native.guvr_curve(PanelRadius()); Native.guvr_hud_live(folLive && folOn && !HudInWorld ? 1 : 0);
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu); ByHand(uiRT); try { Pinned.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); Native.guvr_mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Native.guvr_mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); Native.guvr_mark("Uni2VR"); } finally { ByHand(null); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); WideCulling(ms);
                     l = eyePtr[0]; r = eyePtr[1]; u = uiPtr; uw = uiWPtr; quad = QuadPose(); if (ctl.mode != Controls.Mode.Menu && !ctl.menu.open && film == null && !Cfg.B("HudVisible", true)) u = uw = IntPtr.Zero; More(ms); if (ctl.menu.open) mn = new IntPtr(1);
                 }
@@ -384,7 +385,7 @@ namespace GUVR
 #if UNITY4
             if (Entry.Dx11) Job_("shaders", 1, ShaderRescue.Scan);
 #endif
-            Job_("video memory", .2f, VideoMemory); Job_("state", 3, State); Job_("volumes", 2, Effects.ScanVolumes); Job_("crosshair", 2, FindCrosshair); Job_("shakers", 2, Shakers); Job_("bobbing", 2, Bobbers); Job_("veil", 2, Veil.Scan); Job_("memory", 2, MemoryGuard.Check); Job_("pictures", .1f, MemoryGuard.Pictures); Job_("idle cameras", 2, FindIdleCams); Job_("window", 2, FitWindow); Job_("quality", 2, delegate { GameMsaa(); Quality.Scan(); }); Job_("ears", 1, Ears.Scan); Job_("held", 1, delegate { FindHeld(); ScanArms(); }); Job_("trees", 3, Quality.ScanTrees); Job_("old gui", 2, delegate { OldGui.Scan(ctl.firstPerson, main); if (Cfg.S("Debug", "0") != "0") Inspect(); });
+            Job_("video memory", .2f, VideoMemory); Job_("state", 3, State); Job_("volumes", 2, Effects.ScanVolumes); Job_("crosshair", 2, FindCrosshair); Job_("shakers", 2, Shakers); Job_("bobbing", 2, Bobbers); Job_("veil", 2, Veil.Scan); Job_("memory", 2, MemoryGuard.Check); Job_("pictures", .1f, MemoryGuard.Pictures); Job_("idle cameras", 2, FindIdleCams); Job_("window", 2, FitWindow); Job_("quality", 2, delegate { GameMsaa(); Quality.Scan(); }); Job_("ears", 1, Ears.Scan); Job_("figures", 2, delegate { int m = MainShot(); if (m >= 0) Figures.Look(ToWorld(Head()), worldScale); }); Job_("held", 1, delegate { FindHeld(); ScanArms(); }); Job_("trees", 3, Quality.ScanTrees); Job_("old gui", 2, delegate { OldGui.Scan(ctl.firstPerson, main); if (Cfg.S("Debug", "0") != "0") Inspect(); });
             Job_("old gui use", 4, delegate { if (canvases.Count + ui.Count == 0) oldGui = UsesOldGui(); }); Job_("person", 1, Person); Job_("figure", 2, delegate { int m = MainShot(); if (m >= 0 && !ctl.firstPerson) Body.Search(world[m].real, world[m].rot); }); Job_("eye height", .2f, AutoScale);
         }
         // a setting was changed: every search runs again at once, one per frame, first what the player waits for
@@ -525,19 +526,19 @@ namespace GUVR
 
         // "follows the view": the panel goes with the head at once, without gliding or lagging (user wish). While something is being chosen on it, it stands still.
         float folYaw, folPitch, folSeenX, folSeenY, folOff; Vector3 folAt; bool folOn, folGo; static string HudMode { get { return Cfg.S("HudMode", "room"); } }
-        int folOn2; void FollowHud()
+        bool folLive; int folOn2; void FollowHud()
         {
+            folLive = false;
             if (HudMode != "follow") { folOn = false; return; } Quaternion h = HeadRot(0); Vector3 d = h * Vector3.forward; float y = RoomYaw(h), x = -Mathf.Asin(Mathf.Clamp(d.y, -1, 1)) * Mathf.Rad2Deg, turnY = Mathf.DeltaAngle(folSeenY, y), turnX = x - folSeenX; folSeenY = y; folSeenX = x; if (!folOn) { folOn = true; folYaw = y; /* VR often begins while the player still looks down at the hands or the keyboard: a menu belongs to eye level */ folPitch = Mathf.Clamp(x, -30, 0); folAt = Head(); folOff = 0; return; }
-            /* an item is on its way from the inventory into the world: the panel goes along with the head, so looking up lifts it off the place the item is meant for */ if (carrying) { folYaw += turnY; folPitch += turnX; folOff = 0; return; }
-            Vector3 at = Head(); float dy = Mathf.DeltaAngle(folYaw, y), k = 1; if (ctl.mode == Controls.Mode.Menu && !ctl.cursorGame)
+            /* an item is on its way from the inventory into the world: the panel goes along with the head, so looking up lifts it off the place the item is meant for */ if (carrying) { folLive = true; folYaw += turnY; folPitch += turnX; folOff = 0; return; }
+            Vector3 at = Head(); float dy = Mathf.DeltaAngle(folYaw, y), k = 1; 
+            /* only a real menu stands still. Many games show the mouse while they are played, that alone is none: there the panel goes along like everywhere else */
+            if (ctl.mode == Controls.Mode.Menu && (MainShot() < 0 || Time.timeScale == 0 || UiProbe.menu && UiProbe.flat >= 4))
             {
                 /* a menu stands at eye level, wherever the player happened to look when it came up; only whoever lies back and keeps looking up gets it up there. It also comes along when the head is suddenly elsewhere: the headset was still on the table or on the lap when VR began */
                 x = x > -28 ? 0 : x; Vector3 gap = at - folAt; bool away = Mathf.Abs(gap.y) > .1f || gap.x * gap.x + gap.z * gap.z > .16f; bool off = Mathf.Abs(x - folPitch) > 14 || Mathf.Abs(dy) > 32 || away; folOff = off ? folOff + Time.unscaledDeltaTime : 0; if (folOff > .6f || Mathf.Abs(x - folPitch) > 14 && folOn2 != 1) folGo = true; folOn2 = 1; if (!folGo) return; k = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8); if (Mathf.Abs(x - folPitch) + Mathf.Abs(dy) < 2 && gap.magnitude < .03f) folGo = false;
             }
-            else
-            {
-                folOn2 = 0; float down = x - folPitch; if (ctl.mode == Controls.Mode.Menu && Mathf.Abs(dy) < 50 && Mathf.Abs(down) < 35) { /* played with a cursor: the player keeps looking over the panel or beside it, so it comes to where they look */ bool off = down < -17 || down > 24 || Mathf.Abs(dy) > 32; folOff = off ? folOff + Time.unscaledDeltaTime : 0; if (folOff > .8f) folGo = true; if (!folGo) return; k = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 6); if (Mathf.Abs(down) + Mathf.Abs(dy) < 2) folGo = false; } else folGo = false;
-            }
+            else { folOn2 = 0; folGo = false; folLive = true; }
             folOff = 0; folYaw += dy * k; folPitch += (x - folPitch) * k; folAt = Vector3.Lerp(folAt, at, k);
         }
         // "as in the game": the panel is the game camera's own picture, so names and markers lie on the things they belong to. Menus come to the usual place.
