@@ -76,7 +76,7 @@ namespace GUVR
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
             Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");
-            Toggle("Keep Objects Visible", "KeepObjects", "0", "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.");
+            Toggle("Fix Clipping Objects", "KeepObjects", "0", "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.");
             Slider("View Distance", "ViewDistance", 1, 1, 4, .25f, 100, "%", "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.");
             Choice("Head Bobbing", "NoHeadBob", "1", "First person: the camera bobbing while walking. Off is recommended for VR.", "1|Off", "0|On");
             Group("HUD");

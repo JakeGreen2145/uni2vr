@@ -380,7 +380,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Ausprobieren, wenn am Rand des Blickfelds Dinge verschwinden. In manchen Spielen verschiebt es Markierungen, Zoom oder Zielen.",
             "View Distance", "Sichtweite",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Über 100 %: zeichnet weiter als das Spiel. Hohe Last. Was das Spiel nicht geladen hat, bleibt unsichtbar.",
-            "Keep Objects Visible", "Objekte sichtbar halten",
+            "Fix Clipping Objects", "Objekt-Clipping beheben",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Ausprobieren, wenn Objekte beim Umsehen auftauchen und verschwinden: Das Spiel kann nicht mehr ausblenden, was seine flache Kamera nicht sieht. Wirkt vollständig ab dem nächsten Laden. Kostet Leistung.",
         };
         static readonly string[] Es = {
@@ -780,7 +780,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Pruébalo si desaparecen cosas en los bordes de la vista. En algunos juegos desplaza marcadores, zoom o puntería.",
             "View Distance", "Distancia de visión",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Por encima del 100 %: dibuja más lejos que el juego. Carga alta. Lo que el juego no ha cargado sigue invisible.",
-            "Keep Objects Visible", "Mantener objetos visibles",
+            "Fix Clipping Objects", "Corregir clipping de objetos",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Pruébalo si aparecen y desaparecen objetos al mirar alrededor: el juego ya no puede ocultar lo que su cámara plana no ve. Efecto completo tras la próxima carga. Consume rendimiento.",
         };
         static readonly string[] Fr = {
@@ -1181,7 +1181,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "À essayer si des objets disparaissent au bord de la vue. Dans certains jeux, cela décale les marqueurs, le zoom ou la visée.",
             "View Distance", "Distance d’affichage",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Au-dessus de 100 % : affiche plus loin que le jeu. Charge élevée. Ce que le jeu n’a pas chargé reste invisible.",
-            "Keep Objects Visible", "Garder les objets visibles",
+            "Fix Clipping Objects", "Corriger le clipping d'objets",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "À essayer si des objets apparaissent et disparaissent quand vous regardez autour : le jeu ne peut plus masquer ce que sa caméra plate ne voit pas. Plein effet après le prochain chargement. Coûte des performances.",
         };
         static readonly string[] It = {
@@ -1561,7 +1561,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Da provare se gli oggetti spariscono ai bordi della vista. In alcuni giochi sposta indicatori, zoom o mira.",
             "View Distance", "Distanza visiva",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Oltre il 100 %: disegna più lontano del gioco. Carico elevato. Ciò che il gioco non ha caricato resta invisibile.",
-            "Keep Objects Visible", "Mantieni visibili gli oggetti",
+            "Fix Clipping Objects", "Correggi clipping oggetti",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Da provare se gli oggetti appaiono e scompaiono guardandosi intorno: il gioco non può più nascondere ciò che la sua telecamera piatta non vede. Effetto completo dal prossimo caricamento. Costa prestazioni.",
         };
         static readonly string[] Ja = {
@@ -1944,7 +1944,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "視界の端で物が消えるときに試してください。ゲームによってはマーカー、ズーム、照準がずれます。",
             "View Distance", "描画距離",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "100 % 超：ゲームより遠くまで描画します。負荷が高くなります。ゲームが読み込んでいないものは表示されません。",
-            "Keep Objects Visible", "オブジェクトを常に表示",
+            "Fix Clipping Objects", "オブジェクトのクリッピング修正",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "見回すと物が現れたり消えたりする場合に試してください。平面カメラに映らない物をゲームが隠せなくなります。次のロード後に完全に有効になります。負荷が上がります。",
         };
         static readonly string[] Ko = {
@@ -2327,7 +2327,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "시야 가장자리에서 사물이 사라질 때 사용해 보세요. 일부 게임에서는 표시, 줌, 조준이 어긋납니다.",
             "View Distance", "시야 거리",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "100 % 초과: 게임보다 더 멀리 그립니다. 부하가 높습니다. 게임이 불러오지 않은 것은 보이지 않습니다.",
-            "Keep Objects Visible", "오브젝트 계속 표시",
+            "Fix Clipping Objects", "오브젝트 클리핑 수정",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "둘러볼 때 물체가 나타났다 사라지면 사용해 보세요. 평면 카메라에 보이지 않는 것을 게임이 숨기지 못합니다. 다음 로딩 후 완전히 적용됩니다. 성능이 떨어집니다.",
         };
         static readonly string[] Pl = {
@@ -2707,7 +2707,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Wypróbuj, gdy obiekty znikają na krawędziach widoku. W niektórych grach przesuwa znaczniki, zoom lub celowanie.",
             "View Distance", "Zasięg widzenia",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Powyżej 100 %: rysuje dalej niż gra. Duże obciążenie. To, czego gra nie wczytała, pozostaje niewidoczne.",
-            "Keep Objects Visible", "Zawsze pokazuj obiekty",
+            "Fix Clipping Objects", "Napraw clipping obiektów",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Wypróbuj, jeśli obiekty pojawiają się i znikają przy rozglądaniu: gra nie może już ukrywać tego, czego nie widzi jej płaska kamera. Pełny efekt po następnym wczytaniu. Obniża wydajność.",
         };
         static readonly string[] Pt = {
@@ -3088,7 +3088,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Experimente se objetos somem nas bordas da visão. Em alguns jogos desloca marcadores, zoom ou mira.",
             "View Distance", "Distância de visão",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Acima de 100 %: desenha mais longe que o jogo. Carga alta. O que o jogo não carregou continua invisível.",
-            "Keep Objects Visible", "Manter objetos visíveis",
+            "Fix Clipping Objects", "Corrigir clipping de objetos",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Experimente se objetos aparecem e somem ao olhar em volta: o jogo não pode mais esconder o que sua câmera plana não vê. Efeito completo após o próximo carregamento. Custa desempenho.",
         };
         static readonly string[] Ro = {
@@ -3468,7 +3468,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Încearcă dacă dispar obiecte la marginea vederii. În unele jocuri deplasează marcajele, zoomul sau țintirea.",
             "View Distance", "Distanță de vizibilitate",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Peste 100 %: desenează mai departe decât jocul. Solicitare mare. Ce nu a încărcat jocul rămâne invizibil.",
-            "Keep Objects Visible", "Păstrează obiectele vizibile",
+            "Fix Clipping Objects", "Corectează clipping-ul obiectelor",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Încearcă dacă obiectele apar și dispar când privești în jur: jocul nu mai poate ascunde ce nu vede camera lui plată. Efect complet după următoarea încărcare. Consumă performanță.",
         };
         static readonly string[] Ru = {
@@ -3851,7 +3851,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Попробуйте, если по краям обзора пропадают объекты. В некоторых играх сдвигает метки, зум или прицел.",
             "View Distance", "Дальность обзора",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Выше 100 %: рисует дальше, чем игра. Высокая нагрузка. То, что игра не загрузила, остаётся невидимым.",
-            "Keep Objects Visible", "Не скрывать объекты",
+            "Fix Clipping Objects", "Исправить клиппинг объектов",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Попробуйте, если объекты появляются и исчезают при осмотре: игра больше не может скрывать то, чего не видит её плоская камера. Полный эффект после следующей загрузки. Снижает производительность.",
         };
         static readonly string[] Tr = {
@@ -4234,7 +4234,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "Görüşün kenarlarında nesneler kayboluyorsa deneyin. Bazı oyunlarda işaretleri, yakınlaştırmayı veya nişanı kaydırır.",
             "View Distance", "Görüş mesafesi",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "%100 üzeri: oyundan daha uzağı çizer. Yüksek yük. Oyunun yüklemediği şeyler görünmez kalır.",
-            "Keep Objects Visible", "Nesneleri görünür tut",
+            "Fix Clipping Objects", "Nesne clipping'ini düzelt",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Etrafa bakarken nesneler belirip kayboluyorsa dene: oyun, düz kamerasının görmediği şeyleri artık gizleyemez. Tam etkisi bir sonraki yüklemeden sonra. Performansı düşürür.",
         };
         static readonly string[] Zh = {
@@ -4617,7 +4617,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "视野边缘的物体消失时可以尝试。在某些游戏中会使标记、缩放或瞄准发生偏移。",
             "View Distance", "可视距离",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "高于 100 %：绘制得比游戏更远。负载高。游戏未加载的内容仍不可见。",
-            "Keep Objects Visible", "保持物体可见",
+            "Fix Clipping Objects", "修复物体裁剪",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "环顾四周时物体忽隐忽现，可以试试：游戏无法再隐藏其平面摄像机看不到的东西。下次加载后完全生效。会降低性能。",
         };
         static readonly string[] Zt = {
@@ -5000,7 +5000,7 @@ namespace GUVR
             "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.", "視野邊緣的物體消失時可以嘗試。在某些遊戲中會使標記、縮放或瞄準發生偏移。",
             "View Distance", "可視距離",
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "高於 100 %：繪製得比遊戲更遠。負載高。遊戲未載入的內容仍不可見。",
-            "Keep Objects Visible", "保持物體可見",
+            "Fix Clipping Objects", "修復物體裁剪",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "環顧四周時物體忽隱忽現，可以試試：遊戲無法再隱藏其平面攝影機看不到的東西。下次載入後完全生效。會降低效能。",
         };
         static string[] Table(string c) { switch (c) { case "de": return De; case "es": return Es; case "fr": return Fr; case "it": return It; case "ja": return Ja; case "ko": return Ko; case "pl": return Pl; case "pt": return Pt; case "ro": return Ro; case "ru": return Ru; case "tr": return Tr; case "zh": return Zh; case "zt": return Zt; } return null; }

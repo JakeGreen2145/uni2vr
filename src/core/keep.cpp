@@ -1,4 +1,4 @@
-// Option "Keep Objects Visible". Some games hide what their own flat camera does not see (narrow view, or covered by a hill) by switching the renderers off.
+// Option "Fix Clipping Objects". Some games hide what their own flat camera does not see (narrow view, or covered by a hill) by switching the renderers off.
 // In the headset that is popping: at the edges, and whenever the head moves. The engine leaves out what an eye cannot see anyway, so these orders are refused.
 // Only orders that come from a class for culling: collected things, levels of detail and effects are switched off as the game wants. Nothing is hooked before the option is on.
 #include <windows.h>
