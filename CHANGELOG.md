@@ -35,7 +35,8 @@
 - Each profile has its own folder and contains every setting, plus rating and problems. Existing profiles are moved automatically; older versions do not find them there.
 - A change for all games also reaches profiles that still had the general value.
 - New defaults: smooth turning, HUD height 0 cm, Freeze Game off.
-- "Legacy Graphics" is now "D3D Compatibility" (off by default): forces Direct3D 11 in games made before Unity 2018.
+- "Legacy Graphics" is now "D3D Compatibility" (off by default): forces Direct3D 11 in games made before Unity 2018. It sits under Display / View and is also in the in-game menu.
+- Camera, eye and weapon offsets have uniform names: Y Height, X Lateral, Z Distance.
 - "Attach Now" is now called "Inject Now".
 - Logs: three per game, freezes are noted, account data is masked.
 

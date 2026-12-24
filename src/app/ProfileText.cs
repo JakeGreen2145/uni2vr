@@ -18,7 +18,7 @@ namespace GUVR.App
         // the value of a setting without a profile. Auto Inject: the switch in the window counts for all games anyway, a game only says whether it is left out.
         public static string General(string k, Func<string, string> rule, Ini all)
         {
-            if (defaults == null) { Func<string, string> was = Cfg.Get; Cfg.Get = x => null; ProfileText s = new ProfileText(null); s.Build(); Cfg.Get = was; defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var p in s.o) defaults[p.Key] = p.Value; defaults["AutoAttach"] = defaults["Dx9"] = "1"; }
+            if (defaults == null) { Func<string, string> was = Cfg.Get; Cfg.Get = x => null; ProfileText s = new ProfileText(null); s.Build(); Cfg.Get = was; defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var p in s.o) defaults[p.Key] = p.Value; defaults["AutoAttach"] = "1"; }
             string d; defaults.TryGetValue(k, out d); return k == "AutoAttach" ? d : rule(k) ?? all.Get(k) ?? d;
         }
         public static bool Same(string a, string b) { float x, y; a = a ?? ""; b = b ?? ""; return a.Equals(b, StringComparison.OrdinalIgnoreCase) || (float.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out x) && float.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out y) && Math.Abs(x - y) < 1e-4f); }
@@ -57,7 +57,7 @@ namespace GUVR.App
                 List<string> bad = Library.Issues(key); if (bad.Count > 0) t.Add("; Problems: " + string.Join(", ", bad.Select(x => { string n = Diagnosis.Known.FirstOrDefault(y => y.StartsWith(x + "|")); return n == null ? x : n.Substring(x.Length + 1); })));
                 ProfileText s = new ProfileText(own.Get); s.Build(); List<KeyValuePair<string, string>> v = new List<KeyValuePair<string, string>>();
                 foreach (string k in new[] { "GameTitle", "GameExe", "SteamAppId", "StoreApp" }) if (own.Get(k) != null) v.Add(new KeyValuePair<string, string>(k, own.Get(k)));
-                foreach (string k in new[] { "AutoAttach", "Dx9" }) v.Add(new KeyValuePair<string, string>(k, Cfg.Get(k)));
+                v.Add(new KeyValuePair<string, string>("AutoAttach", Cfg.Get("AutoAttach")));
                 v.AddRange(s.o); HashSet<string> had = new HashSet<string>(v.Select(x => x.Key), StringComparer.OrdinalIgnoreCase);
                 t.AddRange(l.Where(x => x.TrimStart().StartsWith(";"))); t.AddRange(v.Select(x => x.Key + "=" + x.Value)); t.AddRange(l.Where(x => !x.TrimStart().StartsWith(";") && x.Trim() != "" && !had.Contains(x.Split('=')[0].Trim())));
                 if (!t.SequenceEqual(before)) { string tmp = file + ".tmp"; File.WriteAllLines(tmp, t); File.SetLastWriteTimeUtc(tmp, at); if (File.GetLastWriteTimeUtc(file) != at) { File.Delete(tmp); return; } File.Replace(tmp, file, null); File.SetLastWriteTimeUtc(file, at); /* the list sorts by it, and the newest of two profiles counts */ }
