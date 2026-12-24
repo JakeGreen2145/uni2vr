@@ -356,12 +356,13 @@ namespace GUVR
         bool padBusy;
         // Players rebind keys, so nobody knows how a game wants to be walked: try WASD, arrow keys, gamepad stick until the character goes where the stick points.
         static readonly string[] walkNames = { "wasd", "arrows", "pad" }; int walk = Math.Max(0, Array.IndexOf(walkNames, Cfg.S("Walk", "wasd"))); bool walkKnown = Cfg.S("Walk", "") != "", wasLs; float walkTime, walkFail, lsPulse; Vector3 walkFrom; float walkDir;
-        int walkTries; void FindWalk(float x, float y, Vector3 pos, float camYaw, float dt)
+        bool arrowsWalk; int walkTries; void FindWalk(float x, float y, Vector3 pos, float camYaw, float dt)
         {
             float dir = camYaw + Mathf.Atan2(x, y) * Mathf.Rad2Deg; if (x * x + y * y < .36f) { walkTime = 0; return; }
             if (walkTime == 0 || Mathf.Abs(Mathf.DeltaAngle(dir, walkDir)) > 50) { walkTime = 0.0001f; walkFrom = pos; walkDir = dir; return; }
             walkTime += dt; if (walkTime < .4f) return; Vector3 d = pos - walkFrom; d.y = 0; bool ok = d.magnitude > .25f && Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, dir)) < 60; walkTime = 0;
             if (ok && walk == 2 && !padWalks) { padWalks = true; walk = 0; walkKnown = false; walkFail = 0; return; }   // keys may only have been blocked at that moment (a film, a lesson), and the mouse gets along better with them: one more try
+            if (ok && walk == 1 && !arrowsWalk) { arrowsWalk = true; walk = 0; walkKnown = false; walkFail = 0; ReleaseKeys(); return; }   // the same with the arrow keys: when they come right after a film they win by chance, and many games do not know them at all (REVEIL)
             if (ok) { walkFail = 0; walkTries = 0; if (walk != 1) walkSure = true; /* from now on a standstill is a wall, a desk or a film, not the wrong keys */ if (!walkKnown || Cfg.S("Walk", "") != walkNames[walk]) { walkKnown = true; Cfg.Save("Walk", walkNames[walk]); Native.guvr_log("walking works with: " + walkNames[walk]); } return; }
             walkFail += .4f; if (walkSure || walkFail < (walkKnown || walkTries >= 3 ? 4f : .3f)) return;   // known way: probably just a wall. After one round without success the game holds the player (film, lesson): no more key storm, only a slow try now and then
             walkFail = walkKnown || walkTries >= 3 ? 3.2f - (walkTries >= 3 ? 8f : 0) : 0; walkTries++; ReleaseKeys(); walk = (walk + 1) % 3; Native.guvr_log("no movement, trying: " + walkNames[walk]);
@@ -500,10 +501,15 @@ namespace GUVR
         class Chan
         {
             public float gain, sent, cand; public int wraps; readonly string key; int k = 12, phase, t; float start, d1, pend, rem, bad, wait, quiet, lately; bool hold;
-            public Chan(string key) { this.key = key; gain = Cfg.F(key, 0); calmKey = key.Replace("Gain", "Calm"); calm = Mathf.Clamp(Cfg.F(calmKey, 1), .05f, 1); }
+            public Chan(string key) { this.key = key; gain = Cfg.F(key, 0); calmKey = key.Replace("Gain", "Calm"); calm = Mathf.Clamp(Cfg.F(calmKey, 1), .05f, 1); lagKey = key.Replace("Gain", "Lag"); lag = Mathf.Clamp(Cfg.F(lagKey, 0), 0, 1.5f); /* overshooting, and never looked for smoothing: measured by an older version, too small and slowed down for no reason */ if (gain != 0 && calm < .9f && Cfg.S(lagKey, "") == "" && Fixes.On(Fix.SmoothedLook)) { gain = 0; calm = 1; } }
             // A game that smooths the mouse itself shows our movement late: the loop keeps sending, the camera runs past the hand, back again further, until it spins round.
             // Such an overshoot is told from a moving hand by who made the error: the camera running on past the target, not the target running away. Each few of them make the loop calmer, for good in this game.
             public float calm = 1; readonly string calmKey; int sign; float peak, camAcc, camAtPeak, overSince = -99; int overs;
+            // How long the game itself smooths the mouse, in seconds, 0: hardly. Measured together with the speed. With it the loop knows that a camera still on its way will arrive: it waits for it instead of pushing on.
+            public float lag; readonly string lagKey; readonly List<Vector2> way = new List<Vector2>(); float lagSum;
+            // time the way from 10 to 90 percent took: a mere delay has none, smoothing shows here
+            float Glide(float all) { float a = -1, b = -1; foreach (Vector2 p in way) { if (a < 0 && Mathf.Abs(p.y) >= .1f * Mathf.Abs(all)) a = p.x; if (b < 0 && Mathf.Abs(p.y) >= .9f * Mathf.Abs(all)) { b = p.x; break; } } return a < 0 || b < 0 ? 0 : (b - a) / 2.2f; }
+            bool Coming(float d) { if (!Fixes.On(Fix.SmoothedLook) || Mathf.Abs(d) < 1 || wait > 3) return false; for (int i = way.Count - 1; i >= 0; i--) if (way[i].x <= wait - .1f) return Mathf.Abs(d - way[i].y) > .006f * Mathf.Max(1, Mathf.Abs(d)); return true; }
             void Overshoot(float err, float obs)
             {
                 int s = err > 2 ? 1 : err < -2 ? -1 : 0; if (s == 0) return; camAcc += obs;
@@ -511,11 +517,11 @@ namespace GUVR
                 if (sign != 0 && peak > 12 && camAtPeak * sign < -.7f * peak)
                 {
                     float now = Time.unscaledTime; if (now - overSince > 6) { overSince = now; overs = 0; }
-                    if (++overs >= 3 && calm > .05f) { calm = Mathf.Max(.05f, calm * .5f); overs = 0; overSince = -99; Soft(); Cfg.Save(calmKey, calm.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)); Native.guvr_log(key + ": the camera follows the mouse late and overshoots, aiming calmer (" + calm.Txt("F2") + ")"); }
+                    if (++overs >= 3 && calm > (lag > 0 ? .25f : .05f)) { calm = Mathf.Max(.05f, calm * .5f); overs = 0; overSince = -99; if (lag == 0) Soft(); Cfg.Save(calmKey, calm.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)); Native.guvr_log(key + ": the camera follows the mouse late and overshoots, aiming calmer (" + calm.Txt("F2") + ")"); }
                 }
                 sign = s; peak = Mathf.Abs(err); camAcc = 0; camAtPeak = 0;
             }
-            public void Forget() { gain = 0; cand = 0; k = 12; wraps = 0; Soft(); }
+            public void Forget() { lag = 0; gain = 0; cand = 0; k = 12; wraps = 0; Soft(); }
             public bool busy; float busyErr = -1;
             public void Soft() { sent = pend = rem = quiet = lately = 0; phase = 0; bad = 0; hold = false; }
             // rates are tuned for 90 frames per second, n = how many of those this frame stands for
@@ -527,22 +533,22 @@ namespace GUVR
                 if (!busy) busyErr = -1; else { bad = 0; float e = Mathf.Abs(err); if (busyErr < 0 || e < busyErr) busyErr = e; if (e > busyErr + 12) { sent = pend = rem = 0; return 0; } }
                 // Movement the game has not shown yet. Many games smooth the mouse: the camera comes round over a few hundredths of a second. As long as it is on its way nothing is forgotten, otherwise the rest would be sent
                 // once more and the camera would run past the hand. Only when it stands still although something is missing was the movement swallowed. What the camera does beyond that is the game's own doing (kick of a weapon).
-                float due = pend + sent * gain, came = due * obs > 0 ? Mathf.Min(Mathf.Abs(obs), Mathf.Abs(due)) * Mathf.Sign(due) : 0; pend = due - came; quiet = Mathf.Abs(pend) < .05f ? 0 : Mathf.Abs(came) > .045f * n * Mathf.Abs(pend) ? Mathf.Max(0, quiet - dt * .5f) : Mathf.Min(quiet + dt, .15f);
-                if (quiet > .05f) pend *= Mathf.Pow(1 - .25f * calm, n); lately = lately * Mathf.Exp(-dt / .15f) + Mathf.Abs(sent * gain); float most = Mathf.Max(Mathf.Abs(err), lately); pend = Mathf.Clamp(pend, -most, most);
-                float lim = 15 * n * calm / Mathf.Abs(gain), speed = Cfg.F("AimSpeed", .35f), near = 1 - Mathf.Pow(1 - Mathf.Clamp(speed * calm, .01f, .95f), n), m = Mathf.Clamp(((err - pend) * near + lead * (1 - near) * calm * Mathf.Min(1, speed / .35f)) / gain, -lim, lim) + rem;   // the hand's own movement goes to the game at once, only what is still missing is made up bit by bit
-                float one = Mathf.Abs(gain); /* closer than half a mouse count is impossible */ if (Mathf.Abs(err) < (hold ? Mathf.Max(.3f, one * .9f) : Mathf.Max(.08f, one * .6f))) { m = 0; hold = true; } else hold = false;
+                float due = pend + sent * gain, came = lag > 0 ? obs : due * obs > 0 ? Mathf.Min(Mathf.Abs(obs), Mathf.Abs(due)) * Mathf.Sign(due) : 0, few = lag > 0 ? Mathf.Min(.045f, .15f * dt / lag / n) : .045f, boost = lag > 0 ? Mathf.Clamp(lag / .09f, 1, 1.4f) : 1; pend = due - came; quiet = Mathf.Abs(pend) < .05f ? 0 : Mathf.Abs(came) > few * n * Mathf.Abs(pend) ? Mathf.Max(0, quiet - dt * .5f) : Mathf.Min(quiet + dt, Mathf.Max(.15f, lag * 1.5f)); if (lag > 0 && Mathf.Abs(sent * gain) > .05f * Mathf.Abs(pend) + .02f) quiet = 0;
+                if (quiet > Mathf.Max(.05f, lag * 1.2f)) pend *= Mathf.Pow(1 - .25f * calm, n); lately = lately * Mathf.Exp(-dt / Mathf.Max(.15f, lag * 4)) + Mathf.Abs(sent * gain); float most = Mathf.Max(Mathf.Abs(err) * boost, lately) * (lag > 0 ? 1.5f : 1); pend = Mathf.Clamp(pend, -most, most);
+                float lim = 15 * n * calm * boost / Mathf.Abs(gain), speed = Cfg.F("AimSpeed", .35f), near = 1 - Mathf.Pow(1 - Mathf.Clamp(speed * calm, .01f, .95f), n), m = Mathf.Clamp(((err * boost - pend) * near + lead * boost * (1 - near) * calm * Mathf.Min(1, speed / .35f)) / gain, -lim, lim) + rem;   // the hand's own movement goes to the game at once, only what is still missing is made up bit by bit
+                float one = Mathf.Abs(gain); /* closer than half a mouse count is impossible */ if (Mathf.Abs(err) < (hold ? Mathf.Max(.3f, one * .9f) : Mathf.Max(.08f, one * .6f)) && (lag == 0 || Mathf.Abs(pend) < .5f)) { m = 0; hold = true; } else hold = false;
                 int r = Mathf.RoundToInt(m); rem = hold ? 0 : m - r; sent = r; if (Mathf.Abs(err) <= 20) bad = 0; else if (Mathf.Abs(obs) > .02f) bad += n; /* a camera that stands still was stopped by the game, the value is not wrong */ if (bad > 120) { Native.guvr_log(key + ": no longer fits, measuring again"); gain = 0; k = 12; Soft(); } return r;
             }
             int Measure(float angle, float dt)
             {
-                if (phase == 0) { start = angle; t = 0; wait = 0; phase = 1; return k; } wait += dt; if (++t < 12 || wait < .2f) return 0; float d = Mathf.DeltaAngle(start, angle);
+                if (phase == 0) { start = angle; t = 0; wait = 0; phase = 1; way.Clear(); lagSum = 0; return k; } wait += dt; float d = Mathf.DeltaAngle(start, angle); if (way.Count < 1000) way.Add(new Vector2(wait, d)); if (++t < 12 || wait < .2f || Coming(d)) return 0; /* a game that smooths the mouse is still turning now: cut off here the value would be far too small */ lagSum += Glide(d) / 2; way.Clear();
                 if (phase == 1) { d1 = d; start = angle; t = 0; wait = 0; phase = 2; return -k; }
                 phase = 0; float m = (d1 - d) / 2;
                 if (Mathf.Abs(m) >= 2.5f && d1 * d < 0 && Mathf.Abs(d1 / d) > .5f && Mathf.Abs(d1 / d) < 2)
                 {
                     // a camera that sways by itself (title scenes, cutscenes) can fake one answer: only two that agree count
                     float g = m / k; if (cand == 0 || g / cand < .7f || g / cand > 1.43f) { cand = g; return 0; }
-                    gain = (g + cand) / 2; cand = 0; Soft(); wraps = 0; Cfg.Save(key, gain.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)); Native.guvr_log(key + " measured: " + gain.Txt("F4") + " degrees per mouse count");
+                    gain = (g + cand) / 2; cand = 0; Soft(); wraps = 0; calm = 1; lag = lagSum > .05f && Fixes.May(Fix.SmoothedLook, "the camera glides after the mouse for " + lagSum.Txt("F2") + " s") ? Mathf.Min(lagSum, 1.5f) : 0; Cfg.Save(calmKey, ""); Cfg.Save(lagKey, lag.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)); Cfg.Save(key, gain.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)); Native.guvr_log(key + " measured: " + gain.Txt("F4") + " degrees per mouse count");
                 }
                 else if (Mathf.Abs(m) < 2.5f) { k = k * 5 / 2; if (k > 900) { k = 12; wraps++; } } return 0;
             }
@@ -562,18 +568,18 @@ namespace GUVR
             for (int i = 0; i < 2; i++)
             {
                 float v = i == 0 ? lt : rt; if (v <= .3f) { pullOn[i] = false; continue; } if (!pullOn[i]) { pullOn[i] = true; pullAt[i] = Time.unscaledTime; }
-                if (!aimReady && Time.unscaledTime - pullAt[i] < .25f) v = Mathf.Min(v, .45f); if (i == 0) lt = v; else rt = v;
+                if (!aimReady && Time.unscaledTime - pullAt[i] < .25f + Mathf.Min(.5f, cx.lag * 2)) v = Mathf.Min(v, .45f); if (i == 0) lt = v; else rt = v;
             }
         }
         // After a hitch our own mouse movement arrives some frames late and all at once. That is no cut of the game, the view must not jump with it.
-        readonly float[] late = new float[240], lateTime = new float[240]; int lateAt; bool Late(float oy) { float sum = 0, now = Time.unscaledTime, back = Mathf.Min(.6f / cx.calm, 2.5f); /* a game that smooths the mouse shows it later still */ for (int i = 0; i < late.Length; i++) if (now - lateTime[i] < back) sum += late[i]; return sum * oy > 0 && Mathf.Abs(oy) < Mathf.Abs(sum) * 1.3f + 5; }
+        readonly float[] late = new float[240], lateTime = new float[240]; int lateAt; bool Late(float oy) { float sum = 0, now = Time.unscaledTime, back = Mathf.Min(.6f / cx.calm + cx.lag * 3, 2.5f); /* a game that smooths the mouse shows it later still */ for (int i = 0; i < late.Length; i++) if (now - lateTime[i] < back) sum += late[i]; return sum * oy > 0 && Mathf.Abs(oy) < Mathf.Abs(sum) * 1.3f + 5; }
         // The reticle must sit on the hand like a laser. The game's camera comes round some frames later, and on its way it may run past the hand and back: drawn where the camera looks, the reticle would drag and bounce.
         // So for as long as the hand moves, and a moment longer, it is drawn where the camera is about to be. "reach" is how far the hand has turned lately: no more than that can be mere delay. With the hand at rest it fades,
         // and the reticle shows the true aim of the game: the kick of a weapon, a camera that is held or has reached its end.
         public float leadYaw, leadPitch; float reach, wasYaw, wasPitch; bool haveWas;
         void Lead(float wy, float wp, float ey, float ep, float dt)
         {
-            float t = .2f / Mathf.Clamp(cx.calm, .25f, 1), way = haveWas ? Mathf.Abs(Mathf.DeltaAngle(wasYaw, wy)) + Mathf.Abs(wp - wasPitch) : 0; wasYaw = wy; wasPitch = wp; haveWas = true;
+            float t = .2f / Mathf.Clamp(cx.calm, .25f, 1) + cx.lag * 2, way = haveWas ? Mathf.Abs(Mathf.DeltaAngle(wasYaw, wy)) + Mathf.Abs(wp - wasPitch) : 0; wasYaw = wy; wasPitch = wp; haveWas = true;
             reach = Mathf.Min(reach * Mathf.Exp(-dt / t) + way, 180); float off = Mathf.Sqrt(ey * ey + ep * ep), k = off < .01f || !Fixes.On(Fix.AimLead) ? 0 : Mathf.Min(1, reach / off); leadYaw = ey * k; leadPitch = ep * k;
         }
         void AimLoop(Vector3 camPos, Quaternion camRot, float dt, bool byStick, float headYaw, float lt, float rt)

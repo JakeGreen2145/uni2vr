@@ -42,6 +42,7 @@ namespace GUVR
         SkipCovered,         // a camera hidden behind a menu's background is not drawn
         SkyDomes,            // skies the game carries along with its camera are centred on each eye (All the Delicate Duplicates)
         SkyParallax,         // a sky with a camera of its own moves as little as the sky should
+        SmoothedLook,        // the game smooths the mouse: the hand waits for the camera instead of pushing on, no more swinging and crawling (REVEIL)
         SmoothSteps,         // walking in physics steps is evened out
         StackedMenus,        // URP: the menu cameras are drawn in one stack (Boxes: Lost Fragments)
         StickAgain,          // the right stick gets a second try after a film held the camera (In Sound Mind)

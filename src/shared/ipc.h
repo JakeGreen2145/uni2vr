@@ -21,4 +21,4 @@ inline const wchar_t* GameKey() {
     for (auto v : {L"game", L"main", L"app", L"start", L"play", L"client", L"windows", L"win64", L"build", L"launcher", L"player"}) if (!_wcsicmp(n, v)) { wchar_t* f = wcsrchr(e, L'\\'); swprintf_s(k, L"%s %s", f ? f + 1 : e, n); return k; }
     wcscpy_s(k, n); return k;
 }
-inline GuvrShared* OpenShared() { HANDLE h = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, GUVR_SHM); return h ? (GuvrShared*)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(GuvrShared)) : nullptr; }   // handle stays open on purpose
+inline GuvrShared* OpenShared() { wchar_t t[2]; /* a test with its own data folder has its own connection as well */ HANDLE h = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, GetEnvironmentVariableW(L"UNI2VR_DATA", t, 2) ? GUVR_SHM L"_Test" : GUVR_SHM); return h ? (GuvrShared*)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(GuvrShared)) : nullptr; }   // handle stays open on purpose

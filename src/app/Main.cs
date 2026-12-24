@@ -161,9 +161,9 @@ namespace GUVR.App
                 if (now.AntiCheat) { Show(Warn, now.Name, Lang.T("The game has anti-cheat protection. Uni2VR stays out so your account does not get banned."), null, null); return; }
                 if (now.StoreApp != "" && Store.Boxed(now.Pid)) { Show(Warn, now.Name, Lang.T("This Store app runs sealed off by Windows (UWP). Uni2VR cannot get in. The Steam or Epic version of the game works."), null, null); return; }
                 if (now.Il2Cpp && !now.X64) { Show(Warn, now.Name, Lang.T("The game is a 32-bit IL2CPP program. Uni2VR does not support that."), null, null); return; }
-                if (flatPid == now.Pid) { Show(Fg, now.Name, Lang.T("Running flat, without VR."), Lang.T("Attach Now"), async () => { flatPid = 0; await Attach(); }); return; }
-                bool asked = wanted == now.Key; if (now.Vr && !asked) { Show(Warn, now.Name, Lang.T("The game seems to have its own VR support, so Uni2VR does not attach on its own."), Lang.T("Attach Anyway"), async () => await Attach()); return; }
-                string own = Ini.For(now.Key).Get("AutoAttach"); if (!asked && (!auto.Checked || own == "0")) { Show(Fg, now.Name, Lang.T("Running, but without VR yet."), Lang.T("Attach Now"), async () => await Attach()); return; }
+                if (flatPid == now.Pid) { Show(Fg, now.Name, Lang.T("Running flat, without VR."), Lang.T("Inject Now"), async () => { flatPid = 0; await Attach(); }); return; }
+                bool asked = wanted == now.Key; if (now.Vr && !asked) { Show(Warn, now.Name, Lang.T("The game seems to have its own VR support, so Uni2VR does not attach on its own."), Lang.T("Inject Anyway"), async () => await Attach()); return; }
+                string own = Ini.For(now.Key).Get("AutoAttach"); if (!asked && (!auto.Checked || own == "0")) { Show(Fg, now.Name, Lang.T("Running, but without VR yet."), Lang.T("Inject Now"), async () => await Attach()); return; }
                 if (tried.Add(now.Pid)) await Attach();
             }
             catch (Exception e) { Program.Fault(e); }

@@ -23,7 +23,7 @@ namespace GUVR.App
             Migrate(); bin = Path.Combine(Root, "bin", id); foreach (string d in new[] { "logs", "games", "rules" }) Directory.CreateDirectory(Path.Combine(Root, d));
             Unpack(); int me = Process.GetCurrentProcess().Id; bool other = Process.GetProcesses().Any(p => p.Id != me && (p.ProcessName.TrimStart('_').StartsWith("Uni2VR", StringComparison.OrdinalIgnoreCase) || p.ProcessName.TrimStart('_').StartsWith("Uni2VR", StringComparison.OrdinalIgnoreCase)));
             if (!other) foreach (string old in Directory.GetDirectories(Path.Combine(Root, "bin"))) if (!old.EndsWith(id)) try { Directory.Delete(old, true); } catch (Exception) { }   // still used by a running game
-            map = MemoryMappedFile.CreateOrOpen("Local\\GUVR_Shared", 792); view = map.CreateViewAccessor(0, 792);
+            map = MemoryMappedFile.CreateOrOpen("Local\\GUVR_Shared" + (Environment.GetEnvironmentVariable("UNI2VR_DATA") != null ? "_Test" : ""), 792); view = map.CreateViewAccessor(0, 792);
             byte[] r = new byte[520]; Encoding.Unicode.GetBytes(Root, 0, Root.Length, r, 0); view.WriteArray(268, r, 0, r.Length); view.Write(0, 0x52565547u);
         }
         // Until v1.16 the program was called GUVR: its settings, profiles and notes move along once.

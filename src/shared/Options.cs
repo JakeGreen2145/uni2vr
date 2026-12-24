@@ -10,7 +10,7 @@ namespace GUVR
         // set before an option: only shown while this is true. Full(): the last one takes the whole width. foot: in the game these sit in the footer of the menu.
         // col: the column of the next options, read like a newspaper: the left column top to bottom, then the right one. -1: the group is split in half by itself.
         protected Cond cond; protected bool foot; protected int col = -1;
-        public const string Version = "1.31";
+        public const string Version = "1.32";
         protected abstract void Add(string tab); protected abstract void Note(string s); protected abstract void Full(); protected abstract void Button(string label, string help);
         protected abstract void Choice(string label, string key, string def, string help, params string[] o);   // value|name
         protected abstract void Slider(string label, string key, float def, float min, float max, float step, float mul, string unit, string help);

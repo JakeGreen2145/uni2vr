@@ -80,7 +80,20 @@ namespace GUVR
         public static void ScanVolumes()
         {
             if (!searched) { searched = true; ppVolume = Rig.FindType("UnityEngine.Rendering.PostProcessing.PostProcessVolume"); srpVolume = Rig.FindType("UnityEngine.Rendering.Volume"); if (srpVolume == null) srpVolume = Rig.FindType("UnityEngine.Experimental.Rendering.Volume"); }
-            try { Hdrp.Scan(); } catch (Exception e) { Once("effect scripts: " + e.Message); } try { Volumes(ppVolume, "settings"); Volumes(srpVolume, "components"); } catch (Exception e) { Once("volumes: " + e.Message); }
+            try { StillPicture(); } catch (Exception e) { Once("motion blur: " + e.Message); } try { Hdrp.Scan(); } catch (Exception e) { Once("effect scripts: " + e.Message); } try { Volumes(ppVolume, "settings"); Volumes(srpVolume, "components"); } catch (Exception e) { Once("volumes: " + e.Message); }
+        }
+
+        // HDRP blurs moving pictures all by itself: half strength is what counts wherever no volume says anything else, also after a volume's own setting has been switched off. The other eye then even looks like a movement.
+        // So the strength itself goes to nothing, in every copy there is: the basic values, the hidden volume with the defaults of the project (found by no ordinary search) and those of the scenes.
+        static Type hdBlur; static bool hdSought;
+        static void StillPicture()
+        {
+            if (!Quality.Hd || !off.Contains("motionblur")) return; if (!hdSought) { hdSought = true; hdBlur = Rig.FindType("UnityEngine.Rendering.HighDefinition.MotionBlur"); } if (hdBlur == null) return; FieldInfo f = hdBlur.GetField("intensity", All); if (f == null) return;
+            foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(hdBlur))
+            {
+                object p = o == null ? null : f.GetValue(o); if (p == null) continue; FieldInfo v = Ty.Of(p).GetField("m_Value", All); if (v == null) continue; float was = Convert.ToSingle(v.GetValue(p)); if (was == 0) continue;
+                v.SetValue(p, 0f); Remember("motionblur", o, "intensity", delegate { v.SetValue(p, was); }); Once("effect off: motion blur of HDRP, strength " + was.Txt("F2"));
+            }
         }
 
         // Some games draw exposure, bloom and colours in the same component as the depth of field: without it the whole picture is wrong. Its fields give it away.

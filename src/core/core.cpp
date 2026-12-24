@@ -40,7 +40,7 @@ static ComPtr<ID3DDeviceContextState> g_cs; static ComPtr<ID3D11VertexShader> g_
 struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
 static Target g_tgt[4];  // left, right, ui, menu
 static int g_w, g_h, g_ew, g_eh, g_maxW = 8192, g_maxH = 8192; static std::atomic<float> g_out{1}; static std::atomic<int> g_sym{1}; static bool g_symOn;
-struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5], gui; void* tex9[5]; float quad[18], more[44], curve; };
+struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5], gui, mirror; void* tex9[5]; float quad[18], more[44], curve; };
 static Frame g_fr[4]; static int g_slot; static HANDLE g_done; static bool g_warned; static unsigned g_count;
 static XrView g_view[2];
 
@@ -437,7 +437,8 @@ static std::atomic<float> g_period{0}; API float guvr_period() { return g_period
 // quads: UI and menu, each pos xyz, quat xyzw, width, height (metres, OpenXR axes). white: the panel once more on white ground.
 // more: [0] middle of the panel may go into the world, [1..12], [13..24] its centre, x and y axis as clip coordinates per eye, [25..32], [33..40] per eye: valid, rotation, position in the world
 static void* g_gui; API int guvr_gui(void* t) { g_gui = g_dev9 || g_postState != 2 ? nullptr : t; return g_gui != nullptr; }   // the old GUI of the next frame; 0: the panel needs it drawn in
-API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) { Frame& f = g_fr[slot & 3]; void* t[5] = {l, r, ui, menu, white}; t[3] = nullptr; f.gui = (ID3D11Texture2D*)g_gui; g_gui = nullptr; f.menu = menu != nullptr; f.curve = g_curve; for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i]; if (quads) memcpy(f.quad, quads, sizeof f.quad); if (more) memcpy(f.more, more, sizeof f.more); else memset(f.more, 0, sizeof f.more); }
+static void* g_mirror; API int guvr_mirror(void* t) { g_mirror = g_dev9 || g_postState != 2 ? nullptr : t; return g_mirror != nullptr; }   // a texture that gets the picture for the window on the desktop with the next frame; 0: not possible here
+API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) { Frame& f = g_fr[slot & 3]; void* t[5] = {l, r, ui, menu, white}; t[3] = nullptr; f.gui = (ID3D11Texture2D*)g_gui; g_gui = nullptr; f.mirror = (ID3D11Texture2D*)g_mirror; g_mirror = nullptr; f.menu = menu != nullptr; f.curve = g_curve; for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i]; if (quads) memcpy(f.quad, quads, sizeof f.quad); if (more) memcpy(f.more, more, sizeof f.more); else memset(f.more, 0, sizeof f.more); }
 
 static void SetPeriod(float s) { g_period = s; }
 static int g_scrPhase; static bool g_scrAsked; static ComPtr<ID3D11Texture2D> g_ground[2];
@@ -457,6 +458,7 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
         if (!g_sim) { if (XR_FAILED(XRC(xrAcquireSwapchainImage(t.sc, nullptr, &ix)))) { eyes = false; continue; } XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 1000000000; XRC(xrWaitSwapchainImage(t.sc, &wi)); }
         if (i < 2) { auto& a = f.view[i].fov; float tn[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn); DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12); } else if (i == 2 && g_uiOk) DrawPanel(t.rtv[ix].Get(), t.w, t.h); else { Blit(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i == 3 ? 3 : -1); if (i == 3) MenuDot(t.rtv[ix].Get(), t.w, t.h); } if (!g_sim) XRC(xrReleaseSwapchainImage(t.sc, nullptr));
     }
+    if (eyes && f.mirror) DrawMirror(f.mirror.Get(), f.tex[0].Get(), ui); f.mirror = nullptr;
     if (ui && PanelBlack(g_uiOk ? g_ui.t.Get() : f.tex[2].Get())) ui = false;
     if (g_sim && g_simSeq > 0 && eyes) { wchar_t n[40]; swprintf_s(n, L"sim_seq_%02d.bmp", 24 - g_simSeq); if (g_simSeq == 24) if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"w", _SH_DENYNO)) fclose(t); if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"a", _SH_DENYNO)) { fprintf(t, "%f %f\n", g_simPose[slot & 3][0], g_simPose[slot & 3][1]); fclose(t); } DumpBmp(g_tgt[0], n); g_simSeq--; }
     if (g_sim) { if (g_count % 300 == 0 && ui) Log("sim panel at %.2f %.2f %.2f, turn %.2f %.2f %.2f %.2f, %.2f x %.2f, curve %.2f, eye %dx%d", f.quad[0], f.quad[1], f.quad[2], f.quad[3], f.quad[4], f.quad[5], f.quad[6], f.quad[7], f.quad[8], f.curve, f.ew, f.eh); ++g_count; if (g_simMode == 2 && eyes && g_count % 300 == 285) DumpBmp(g_tgt[0], L"sim_neutral.bmp"); if (g_count % 300 == 0) { if (eyes) { DumpBmp(g_tgt[0], L"sim_left.bmp"); DumpBmp(g_tgt[1], L"sim_right.bmp"); } if (ui) DumpBmp(g_tgt[2], L"sim_ui.bmp"); if (menu) DumpBmp(g_tgt[3], L"sim_menu.bmp"); } }

@@ -36,7 +36,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr guvr_root();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr guvr_game();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr guvr_profile();
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_gui(IntPtr t); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_simulate(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_was_early(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_screen(IntPtr black, IntPtr white); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_grounds(IntPtr black, IntPtr white);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_gui(IntPtr t); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_mirror(IntPtr t); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_simulate(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_was_early(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_screen(IntPtr black, IntPtr white); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_grounds(IntPtr black, IntPtr white);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad(int on, int buttons, float lt, float rt, float lx, float ly, float rx, float ry);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_init(IntPtr inputType);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_pad_known();
@@ -327,7 +327,7 @@ namespace GUVR
             while (true)
             {
                 yield return eof;
-                try { Frame(); Hotkeys(); }
+                try { Frame(); Hotkeys(); Mirror(); }
                 catch (Exception e) { if (errors++ < 20) Log("frame error: " + e); }
             }
         }
@@ -362,7 +362,7 @@ namespace GUVR
             finally
             {
                 UiHome(); Body.Show(); RenderTexture.active = null;   // a texture left active crashes the game when it is released later
-                Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
+                if (l != IntPtr.Zero) AskMirror(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
                 Native.Submit(renderEvent, slot); Native.guvr_mark("the game");   // always, otherwise the XR frame stays open
             }
         }
@@ -1221,7 +1221,7 @@ namespace GUVR
             if (between == null) { between = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBHalf); between.antiAliasing = eye[0].antiAliasing; between.hideFlags = HideFlags.HideAndDontSave; Log("several HDR cameras share one picture"); }
             if (!between.IsCreated()) between.Create(); return between;
         }
-        public static bool Own(RenderTexture t) { Rig r = I; return r != null && (t == r.eye[0] || t == r.eye[1] || t == r.between || t == r.uiRT || t == r.uiWT || t == r.guiRT); }
+        public static bool Own(RenderTexture t) { Rig r = I; return r != null && (t == r.eye[0] || t == r.eye[1] || t == r.between || t == r.uiRT || t == r.uiWT || t == r.guiRT || t == r.mirRT); }
         RenderTexture Gone() { if (between != null) { between.Release(); Destroy(between); between = null; } return null; }
         void DrawTwins(int i, Vector3 hp, Quaternion hr) { int ms = MainShot(); if (ms < 0) return; Shot s = world[ms]; Quaternion a = Anchor(s); rendering = twinDraw = true; try { Twins.Draw(i, s.pos + a * hp, a * hr, Projection, s.cam.nearClipPlane, Near(s.cam.nearClipPlane, s.cam.farClipPlane)); } finally { rendering = twinDraw = false; } } bool twinDraw;
         void RenderEye(int i)
@@ -1654,10 +1654,24 @@ namespace GUVR
             for (int n = 0; n < 2; n++) { GL.Color(n == 0 ? new Color(0, 0, 0, .9f) : Color.white); float k = n == 0 ? 1.28f : 1, o = n == 0 ? 1.4f : 0; for (int i = 0; i < 8; i += 2) Bare.Vertex(new Vector3(x + (arrowAt[i] * k - o) * s, y - (arrowAt[i + 1] * k - o * 1.4f) * s, 0)); }
             GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }
-#if IL2CPP
-        // Desktop window: the left eye
-        void Mirror() { if (OnScreen || !ready || eye[0] == null || !eye[0].IsCreated()) return; float v = Mathf.Min(1, (float)Screen.height / Screen.width * w / h); bool srgb = Bare.SrgbWrite; Bare.SrgbWrite = QualitySettings.activeColorSpace == ColorSpace.Linear; Bare.Blit(eye[0], null, new Vector2(1, v), new Vector2(0, (1 - v) / 2)); Bare.SrgbWrite = srgb; RenderTexture.active = null; }
+        // Desktop window: the left eye with the menu over it, put together by the core. It goes to the window as the very last thing of a frame, whatever the game's own drawing left there.
+        RenderTexture mirRT; IntPtr mirPtr; bool mirOk;
+#if UNITY4
+        void AskMirror() { } void Mirror() { }
 #else
+        void AskMirror() { mirOk = false; if (OnScreen || Screen.width < 64) return; Panel(ref mirRT, ref mirPtr); Alive(mirRT, ref mirPtr); mirOk = Native.guvr_mirror(mirPtr) != 0; }
+        void Mirror()
+        {
+            if (OnScreen || !ready) return; RenderTexture from = mirOk ? mirRT : null; float v = 1;
+#if IL2CPP
+            if (from == null) { from = eye[0]; v = Mathf.Min(1, (float)Screen.height / Screen.width * w / h); }
+#endif
+            if (from == null || !from.IsCreated()) return;
+            Camera m = Camera.main; RenderTexture held = m != null ? m.targetTexture : null; if (held != null) m.targetTexture = null;   // "to the window" means to the texture of the main camera when it has one
+            bool srgb = Bare.SrgbWrite; Bare.SrgbWrite = QualitySettings.activeColorSpace == ColorSpace.Linear; try { if (v < 1) Bare.Blit(from, null, new Vector2(1, v), new Vector2(0, (1 - v) / 2)); else Bare.Blit(from, null); } finally { Bare.SrgbWrite = srgb; RenderTexture.active = null; if (held != null) m.targetTexture = held; }
+        }
+#endif
+#if !IL2CPP
         public void BeginGui()
         {
             if (!ready) return; if (guiRT == null || guiRT.width != Screen.width || guiRT.height != Screen.height) { if (guiRT != null) { RenderTexture.active = null; guiRT.Release(); Destroy(guiRT); } guiRT = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32); guiRT.hideFlags = HideFlags.HideAndDontSave; guiRT.Create(); }
@@ -1668,7 +1682,7 @@ namespace GUVR
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] void Mirror0(Rect full, float v, bool srgb) { Material om = Opaque(); if (om != null) om.mainTexture = eye[0]; Graphics.DrawTexture(full, eye[0], new Rect(0, (1 - v) / 2, 1, v), 0, 0, 0, 0, new Color(.5f, .5f, .5f, .5f), om); /* bloom and the like leave anything in the alpha of the picture */ Bare.SrgbWrite = srgb; GUI.DrawTexture(full, uiRT, ScaleMode.StretchToFill, true); if (guiApart) GUI.DrawTexture(full, guiRT, ScaleMode.StretchToFill, true); }
         public void EndGui()
         {
-            if (!guiUsed) return; RenderTexture.active = null; if (!ready || eye[0] == null || uiRT == null || !eye[0].IsCreated() || !uiRT.IsCreated()) return; float a = (float)Screen.height / Screen.width * w / h, v = Mathf.Min(1, a);
+            if (!guiUsed) return; RenderTexture.active = null; if (mirOk || !ready || eye[0] == null || uiRT == null || !eye[0].IsCreated() || !uiRT.IsCreated()) return; float a = (float)Screen.height / Screen.width * w / h, v = Mathf.Min(1, a);
             Rect full = new Rect(0, 0, Screen.width, Screen.height); bool srgb = Bare.SrgbWrite; Bare.SrgbWrite = QualitySettings.activeColorSpace == ColorSpace.Linear; if (!noDraw) try { Mirror0(full, v, srgb); } catch (MissingMethodException) { noDraw = true; Log("the game has no DrawTexture in its C#: the desktop window shows the left eye only"); } if (noDraw) { Bare.Blit(eye[0], null, new Vector2(1, v), new Vector2(0, (1 - v) / 2)); } Bare.SrgbWrite = srgb;
         }
 #endif
