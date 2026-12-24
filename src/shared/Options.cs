@@ -81,8 +81,8 @@ namespace GUVR
             Choice("HUD Follows View", "HudMode", "follow", "On: the HUD moves with your head without lag. Off: it stays in the room. Game Position: as large and where the game draws it, so markers sit exactly on things in the world.", "follow|On", "room|Off", "world|Game Position");
             Slider("Curvature", "UiCurve", 0, 0, 1, .05f, 100, "%", "Bends the HUD panel around you. At 70 % every point is equally far away.");
             Right(); Slider("Size", "UiScale", 1, .4f, 2, .05f, 100, "%", "Size of the HUD panel.");
-            Slider("Height", "UiHeight", 0, -1, 1.5f, .05f, 100, "cm", "Center of the HUD panel above eye level.");
-            Slider("Distance", "UiDistance", 2.5f, 1, 6, .1f, 100, "cm", "Distance of the HUD panel.");
+            Slider("Y Height", "UiHeight", 0, -1, 1.5f, .05f, 100, "cm", "Center of the HUD panel above eye level.");
+            Slider("Z Distance", "UiDistance", 2.5f, 1, 6, .1f, 100, "cm", "Distance of the HUD panel.");
             Group("Effects");
             string[] fx = { "motionblur|Motion Blur", "dof|Depth of Field", "blur|Menu Blur", "grain|Film Grain", "chromatic|Chromatic Aberration", "vignette|Vignette", "distortion|Lens Distortion", "temporal|Game TAA", "ssr|Screen Space Reflections", "lensdirt|Lens Dirt" };
             foreach (string s in fx) { string[] p = s.Split('|'); Effect(p[1], p[0], "Off is recommended for VR. On: the game's own setting applies."); }
