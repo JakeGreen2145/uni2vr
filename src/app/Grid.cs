@@ -115,12 +115,14 @@ namespace GUVR.App
         // files, or the folder of a game with its profile in it
         static string[] Inis(string[] f) { try { return f.SelectMany(x => Directory.Exists(x) ? Directory.GetFiles(x, "*.ini") : new[] { x }).Where(x => x.EndsWith(".ini", StringComparison.OrdinalIgnoreCase)).ToArray(); } catch (Exception) { return new string[0]; } }
 
-        // what does not work: a small box with one tick per known problem, it stays open until the player clicks elsewhere
+        // what does not work: a small box with one tick per known problem, it stays open until the player clicks elsewhere or on its button again
+        string shutFor; int shutAt;   // the click on the button closes the box first and only then arrives here
         void Diagnose(Entry x, RectangleF at)
         {
+            if (shutFor == x.Key && Environment.TickCount - shutAt < 250) { shutFor = null; return; }
             Ticks d = new Ticks(x) { Font = Font }; d.Fit(); ToolStripControlHost host = new ToolStripControlHost(d) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = d.Size };
             ToolStripDropDown pop = new ToolStripDropDown { Padding = Padding.Empty, Margin = Padding.Empty, BackColor = Theme.Surface, DropShadowEnabled = true }; pop.Items.Add(host);
-            d.Changed += () => { Library.Save(x); Entry shown = Rows.FirstOrDefault(r => r.Key == x.Key); if (shown != null) { shown.Runs = x.Runs; shown.Issues = x.Issues; } Invalidate(); }; pop.Closed += (s, e) => BeginInvoke((Action)pop.Dispose);
+            d.Changed += () => { Library.Save(x); Entry shown = Rows.FirstOrDefault(r => r.Key == x.Key); if (shown != null) { shown.Runs = x.Runs; shown.Issues = x.Issues; } Invalidate(); }; pop.Closed += (s, e) => { shutFor = x.Key; shutAt = Environment.TickCount; BeginInvoke((Action)pop.Dispose); };
             pop.Show(this, new Point((int)at.X, (int)at.Bottom + 2), ToolStripDropDownDirection.BelowRight);
         }
         class Ticks : Control

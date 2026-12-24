@@ -97,10 +97,10 @@ namespace GUVR
 
         // ---- open, close ----
         public void Toggle() { if (open) Close(); else Open(); }
-        // Home: the same menu as a window on the monitor, for the mouse. In the headset it is open as well.
+        // Ins: the same menu as a window on the monitor, for the mouse. In the headset it is open as well.
         bool desk, mouseRules; float deskMoved; Vector2 deskAt; readonly float[] deskV = new float[48]; public int frame; public void Desk()
         {
-            if (open && desk) { Close(); return; } desk = true; Mouse.Desk = true; mouseRules = true; deskMoved = Time.unscaledTime; if (!open) Open(); Native.guvr_desk(1); Mouse.Free(); Native.guvr_log("menu on the monitor");
+            if (open && desk) return; desk = true; Mouse.Desk = true; mouseRules = true; deskMoved = Time.unscaledTime; if (!open) Open(); Native.guvr_desk(1); Mouse.Free(); Native.guvr_log("menu on the monitor");
         }
         void Open()
         {
@@ -157,21 +157,21 @@ namespace GUVR
         void Pick(Item row, Item i, float bx, float bw) { if (i.check) { Use(row, i); return; } if (px.x < bx + Nudge + 6) { listRow = row; SetIndex(i, Index(i) - 1); } else if (px.x > bx + bw - Nudge - 6) { listRow = row; SetIndex(i, Index(i) + 1); } else Use(row, i); }
 
         // ---- the real gamepad ----
-        // The D-pad jumps from button to button in the order they are shown (left and right: the one before and after, up and down: the nearest in the row above or below), A presses it. Sliders are left out.
-        struct Stop { public int area, n; public Item row, i; public float x, y, w, h; }   // area: 0 title bar, 1 tabs, 2 list, 3 footer; y in the list from its top
-        readonly List<Stop> stops = new List<Stop>(); bool byPad; int stopArea = 1, stopN; Item stopItem; int padWas; float padNext; Vector2 padFrom;
+        // The D-pad jumps from button to button in the order they are shown (left and right: the one before and after, up and down: the nearest in the row above or below), A presses it, held down on the button of a slider it repeats.
+        struct Stop { public int area, n, part; public Item row, i; public float x, y, w, h; }   // area: 0 title bar, 1 tabs, 2 list, 3 footer; part: 1 and 2 the buttons of a slider; y in the list from its top
+        readonly List<Stop> stops = new List<Stop>(); bool byPad; int stopArea = 1, stopN, stopPart; float padStep; Item stopItem; int padWas; float padNext; Vector2 padFrom;
         public void ByPad() { byPad = true; stopArea = 1; stopN = tab; stopItem = null; padWas = -1; padFrom = px; }
         void Stops()
         {
             stops.Clear(); Stop s = new Stop(); for (int n = 0; n < tops.Count; n++) { s.area = 0; s.n = n; s.row = s.i = tops[n]; s.x = TopX(n); s.y = 9; s.w = BtnW; s.h = 42; stops.Add(s); }
             float tw = (float)W / tabs.Count; for (int n = 0; n < tabs.Count; n++) { s.area = 1; s.n = n; s.row = s.i = null; s.x = n * tw + 3; s.y = TabY; s.w = tw - 6; s.h = TabH; stops.Add(s); }
             List<Cell> l = new List<Cell>(cells); l.Sort(delegate(Cell a, Cell b) { return a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x); }); int k = 0;
-            foreach (Cell c in l) { if (c.i.kind == Kind.Steps) { for (int n = 0; n < c.i.steps.Length; n++) { s.area = 2; s.row = c.i; s.i = c.i.steps[n]; s.n = k++; s.x = StepX(c, n); s.y = c.y + 5; s.w = StepW - 6; s.h = RowH - 10; stops.Add(s); } continue; } if (c.i.kind != Kind.Tick && c.i.kind != Kind.Choice && c.i.kind != Kind.Effect && c.i.kind != Kind.Pair) continue; s.area = 2; s.row = s.i = c.i; s.n = k++; s.y = c.y + 5; s.h = RowH - 10; float x = CtlX(c); if (c.i.kind == Kind.Pair) { float bw = (PairW(c) - 24) / 2; s.x = x; s.w = bw; stops.Add(s); s.i = c.i.second; s.n = k++; s.x = x + bw + 24; stops.Add(s); } else { if (c.i.check) { s.x = c.x + c.w - 72; s.w = 58; s.y = c.y + 8; s.h = 30; } else { s.x = x; s.w = Ctl - 6; } stops.Add(s); } }
+            foreach (Cell c in l) { if (c.i.kind == Kind.Steps) { for (int n = 0; n < c.i.steps.Length; n++) { s.area = 2; s.row = c.i; s.i = c.i.steps[n]; s.n = k++; s.x = StepX(c, n); s.y = c.y + 5; s.w = StepW - 6; s.h = RowH - 10; stops.Add(s); } continue; } if (c.i.kind == Kind.Slider) { s.area = 2; s.row = s.i = c.i; s.y = c.y + RowH / 2 - 14; s.h = 28; s.w = Nudge; for (s.part = 1; s.part < 3; s.part++) { s.n = k++; s.x = CtlX(c) + (s.part == 1 ? 0 : Ctl - 96 - Nudge); stops.Add(s); } s.part = 0; continue; } if (c.i.kind != Kind.Tick && c.i.kind != Kind.Choice && c.i.kind != Kind.Effect && c.i.kind != Kind.Pair) continue; s.area = 2; s.row = s.i = c.i; s.n = k++; s.y = c.y + 5; s.h = RowH - 10; float x = CtlX(c); if (c.i.kind == Kind.Pair) { float bw = (PairW(c) - 24) / 2; s.x = x; s.w = bw; stops.Add(s); s.i = c.i.second; s.n = k++; s.x = x + bw + 24; stops.Add(s); } else { if (c.i.check) { s.x = c.x + c.w - 72; s.w = 58; s.y = c.y + 8; s.h = 30; } else { s.x = x; s.w = Ctl - 6; } stops.Add(s); } }
             for (int n = 0; n < foots.Count; n++) { s.area = 3; s.n = n; s.row = s.i = foots[n]; s.x = FootX(n); s.y = FootY; s.w = FootWidth(n); s.h = 40; stops.Add(s); }
         }
         // the place in the list; an option that has moved or gone since is found again by itself or by its number
-        int At() { int near = -1; for (int k = 0; k < stops.Count; k++) { if (stops[k].area != stopArea) continue; if (stopItem != null && stops[k].i == stopItem) return k; if (stopItem == null && stops[k].n == stopN) return k; if (near < 0 || stops[k].n <= stopN) near = k; } return near < 0 ? 0 : near; }
-        void Go(int k) { Stop s = stops[k]; stopArea = s.area; stopN = s.n; stopItem = s.i; resetAsked = quitAsked = false; if (s.area == 2) { float top = s.y - 5, end = End - Top; if (top - RowH < cur.scroll) cur.scroll = Mathf.Max(0, top - RowH); else if (top + 2 * RowH > cur.scroll + end) cur.scroll = Mathf.Min(Room, top + 2 * RowH - end); } }
+        int At() { int near = -1; for (int k = 0; k < stops.Count; k++) { if (stops[k].area != stopArea) continue; if (stopItem != null && stops[k].i == stopItem) { if (stops[k].part == stopPart || stopPart == 0) return k; near = k; continue; } if (stopItem == null && stops[k].n == stopN) return k; if (near < 0 || stops[k].n <= stopN) near = k; } return near < 0 ? 0 : near; }
+        void Go(int k) { Stop s = stops[k]; stopArea = s.area; stopN = s.n; stopItem = s.i; stopPart = s.part; resetAsked = quitAsked = false; if (s.area == 2) { float top = s.y - 5, end = End - Top; if (top - RowH < cur.scroll) cur.scroll = Mathf.Max(0, top - RowH); else if (top + 2 * RowH > cur.scroll + end) cur.scroll = Mathf.Min(Room, top + 2 * RowH - end); } }
         // the next row up or down, there the one that is nearest sideways
         int Beside(int at, int dir)
         {
@@ -181,7 +181,7 @@ namespace GUVR
         bool PadNav(float[] v, float dt)
         {
             float[] p = ctl.pad; if (!ctl.padThere) { byPad = false; return false; } int b = (int)p[0]; float now = Time.unscaledTime; int edge = padWas < 0 ? 0 : b & ~padWas; padWas = b; const int dirs = 15;
-            if (!byPad) { if ((b & (dirs | 0x1000)) == 0 || edge == 0) return false; ByPad(); padWas = b; Stops(); if (hot != null) { stopItem = hot; foreach (Stop q in stops) if (q.i == hot) stopArea = q.area; } if ((edge & 0x1000) == 0) return true; }
+            if (!byPad) { if ((b & (dirs | 0x1000)) == 0 || edge == 0) return false; ByPad(); padWas = b; Stops(); if (hot != null) { stopItem = hot; stopPart = 0; foreach (Stop q in stops) if (q.i == hot) stopArea = q.area; } if ((edge & 0x1000) == 0) return true; }
             else if (Pressed(v) || (mouseRules && desk && deskV[2] > 0) || (ctl.handValid && pointing && (px - padFrom).magnitude > 260)) { byPad = false; return false; }
             int go = edge & dirs; if (go != 0) padNext = now + .4f; else if ((b & dirs) != 0 && now > padNext) { go = b & dirs; padNext = now + .11f; }
             if (list != null)
@@ -191,7 +191,9 @@ namespace GUVR
             Stops(); int at = At(); if ((edge & 0x100) != 0) { SetTab(tab - 1); stopArea = 1; stopN = tab; stopItem = null; return true; } if ((edge & 0x200) != 0) { SetTab(tab + 1); stopArea = 1; stopN = tab; stopItem = null; return true; }
             if (go != 0) { int to = (go & 4) != 0 ? at - 1 : (go & 8) != 0 ? at + 1 : Beside(at, (go & 2) != 0 ? 1 : -1); if (to >= 0 && to < stops.Count) Go(to); at = At(); } else if (Mathf.Abs(p[6]) > .3f) cur.scroll = Mathf.Clamp(cur.scroll - p[6] * 900 * dt, 0, Room);
             Stop s = stops[at]; hot = s.row; if (hot != null && hot != seen) { seen = hot; resetAsked = quitAsked = false; }
-            if ((edge & 0x2000) != 0) { Close(); return true; } if ((edge & 0x1000) == 0) return true;
+            if ((edge & 0x2000) != 0) { nudge = null; Close(); return true; }
+            if (s.part != 0) { stopPart = s.part; bool press = (edge & 0x1000) != 0; if ((b & 0x1000) == 0 || (nudge != s.i && !press)) nudge = null; else if (press || now > padStep) { padStep = now + (press ? .45f : .08f); nudge = s.i; Nudged(s.i, s.part == 1 ? -1 : 1); } return true; }
+            nudge = null; if ((edge & 0x1000) == 0) return true;
             if (s.area == 1) { SetTab(s.n); stopN = s.n; } else if (s.i.kind == Kind.Button) s.i.act(); else Use(s.row, s.i); return true;
         }
         // the bright frame around the button the gamepad is on; drawn before the button itself
@@ -287,7 +289,7 @@ namespace GUVR
                     Box(c.x, y + 2, c.w, c.h - 4, on ? 0xF0263550 : 0xC01E222C, 7); Text(c.x + 14, y, c.w - 20, RowH, Lang.T(i.label), 20, Fg, 0);
                     if (i.kind == Kind.Steps) { for (int n = 0; n < i.steps.Length; n++) { float sx = StepX(c, n); bool me = Cfg.Runs == n + 1, over = on && In(sx, StepW - 6); Frame(2, 0, i.steps[n], sx, y + 5, StepW - 6, RowH - 10, 7); Box(sx, y + 5, StepW - 6, RowH - 10, me ? Diagnosis.Colors[n] : over ? Hov : Line, 7); Text(sx, y, StepW - 6, RowH, Lang.T(i.steps[n].label), 19, me ? White : Fg, 1); } continue; }
                     if (i.kind == Kind.Pair) { float fw = (PairW(c) - 24) / 2; Frame(2, 0, i, x, y + 5, fw, RowH - 10, 7); Frame(2, 0, i.second, x + fw + 24, y + 5, fw, RowH - 10, 7); } else if (i.check) Frame(2, 0, i, c.x + c.w - 72, y + 8, 58, 30, 15); else if (i.kind == Kind.Choice) Frame(2, 0, i, x, y + 5, Ctl - 6, RowH - 10, 7);
-                    if (i.kind == Kind.Slider) { float val = Num(i), w = Ctl - 96, tx = TrackX(x), trw = TrackW, bx = tx + Mathf.Clamp01((val - i.min) / (i.max - i.min)) * trw; bool lo = on && In(x - 14, Nudge + 14), hi = on && In(x + w - Nudge, Nudge + 4); Box(x, y + RowH / 2 - 14, Nudge, 28, lo ? Acc : Line, 6); Text(x, y - 2, Nudge, RowH, "‹", 26, Fg, 1); Box(x + w - Nudge, y + RowH / 2 - 14, Nudge, 28, hi ? Acc : Line, 6); Text(x + w - Nudge, y - 2, Nudge, RowH, "›", 26, Fg, 1); Box(tx, y + RowH / 2 - 3, trw, 6, 0xFF424D5E, 3); if (bx > tx + 6) Box(tx, y + RowH / 2 - 3, bx - tx, 6, Acc, 3); Box(bx - 7, y + RowH / 2 - 13, 14, 26, White, 5); Text(x + w + 2, y, 84, RowH, Mathf.RoundToInt(val * i.mul) + (i.unit == "" ? "" : " " + i.unit), 20, Fg, 2); }
+                    if (i.kind == Kind.Slider) { int sp = Mathf.Max(1, stopPart); if (stopItem == i) Frame(2, 0, i, x + (sp == 1 ? 0 : Ctl - 96 - Nudge), y + RowH / 2 - 14, Nudge, 28, 6); float val = Num(i), w = Ctl - 96, tx = TrackX(x), trw = TrackW, bx = tx + Mathf.Clamp01((val - i.min) / (i.max - i.min)) * trw; bool lo = on && In(x - 14, Nudge + 14), hi = on && In(x + w - Nudge, Nudge + 4); Box(x, y + RowH / 2 - 14, Nudge, 28, lo ? Acc : Line, 6); Text(x, y - 2, Nudge, RowH, "‹", 26, Fg, 1); Box(x + w - Nudge, y + RowH / 2 - 14, Nudge, 28, hi ? Acc : Line, 6); Text(x + w - Nudge, y - 2, Nudge, RowH, "›", 26, Fg, 1); Box(tx, y + RowH / 2 - 3, trw, 6, 0xFF424D5E, 3); if (bx > tx + 6) Box(tx, y + RowH / 2 - 3, bx - tx, 6, Acc, 3); Box(bx - 7, y + RowH / 2 - 13, 14, 26, White, 5); Text(x + w + 2, y, 84, RowH, Mathf.RoundToInt(val * i.mul) + (i.unit == "" ? "" : " " + i.unit), 20, Fg, 2); }
                     else if (i.kind == Kind.Pair) { float bw = (PairW(c) - 24) / 2; Value(x, y, bw, i, on && In(x - 10, bw + 22)); Text(x + bw, y, 24, RowH, "+", 22, Fg, 1); Value(x + bw + 24, y, bw, i.second, on && In(x + bw + 12, bw + 12)); }
                     else if (i.check) { bool yes = Index(i) == 1; Text(x, y, Ctl - 84, RowH, Lang.T(i.names[yes ? 1 : 0]), 20, yes ? Fg : Dim, 2); Switch(c.x + c.w - 72, y + 8, i, yes, on); }
                     else Value(x, y, Ctl - 6, i, on);
@@ -306,7 +308,7 @@ namespace GUVR
                 Item i = foots[n]; float x = FootX(n); bool on = n == ft; Frame(3, n, i, x, FootY, i.kind == Kind.Button ? FootB : FootW, 40, 7); if (i.kind == Kind.Button) { Box(x, FootY, FootB, 40, on ? Acc : Line, 7); Text(x, FootY, FootB, 40, Lang.T(i.label), 18, on ? White : Fg, 1); continue; }
                 bool yes = Index(i) == 1; Box(x, FootY, FootW, 40, on ? 0xF0263550 : 0xC01E222C, 7); Text(x + 12, FootY, FootW - 90, 40, Lang.T(i.label), 18, Fg, 0); Switch(x + FootW - 68, FootY + 5, i, yes, on);
             }
-            Text(L + 12, HintY, R - L - 24, 30, Lang.T(byPad ? "D-Pad: move     A: select     B: close     LB / RB: tabs     Right stick: scroll     L3 + R3 (0.5 s): open / close" : mouseRules ? "Mouse button: select     Wheel: scroll     Home / right mouse button: close     Drag title bar: move" : "Trigger / A: select     Sticks: scroll     B: close     RGrip / LGrip: move     LStick + RStick (0.5 s) / Home: open / close"), 17, Dim, 0);
+            Text(L + 12, HintY, R - L - 24, 30, Lang.T(byPad ? "D-Pad: move     A: select     B: close     LB / RB: tabs     Right stick: scroll     L3 + R3 (0.5 s): open / close" : mouseRules ? "Mouse button: select     Wheel: scroll     Del / right mouse button: close     Drag title bar: move" : "Trigger / A: select     Sticks: scroll     B: close     RGrip / LGrip: move     LStick + RStick (0.5 s) / Ins, Del: open / close"), 17, Dim, 0);
             Native.guvr_menu_end(); Native.guvr_menu_dot(pointing ? px.x : -1, px.y);
         }
     }

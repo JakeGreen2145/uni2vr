@@ -17,7 +17,7 @@ namespace GUVR
         public bool steady;    // third person: the hand aims while the eyes stay
         public Vector3 aimPos; public Quaternion aimRot; public bool handValid;      // right hand, tracking space, Unity axes
         readonly Rig rig; readonly float[] v = new float[48]; int forced; Mode last = Mode.Pad;
-        bool shiftUsed, snapped, wheelHeld; float shiftSince = -1, startPulse; readonly bool[] was = new bool[8]; float nextWheel, menuSeen = -9; bool wasKeys;
+        bool shiftUsed, snapped, wheelHeld; float shiftSince = -1, startPulse; bool menuLong; readonly bool[] was = new bool[8]; float nextWheel, menuSeen = -9; bool wasKeys;
         public readonly Menu menu; public Controls(Rig r) { rig = r; menu = new Menu(r, this); }
 
         const int A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000, LB = 0x100, RB = 0x200, Back = 0x20, Start = 0x10, LS = 0x40, RS = 0x80, DU = 1, DD = 2, DL = 4, DR = 8;
@@ -59,7 +59,7 @@ namespace GUVR
             {
                 float x = ph[i]; if (x <= 0 || (pointer && (i == Bind.PRT || i == Bind.PRG || (aClick && i == Bind.PA)))) continue; string to = Bind.PadFor(i); if (to == "LT") lt = Mathf.Max(lt, x); else if (to == "RT") rt = Mathf.Max(rt, x); else if (x > (i == Bind.PLG || i == Bind.PRG ? .6f : .5f)) b |= Bind.Bit(to);
             }
-            b |= comboBits; lt = Mathf.Max(lt, comboLT); rt = Mathf.Max(rt, comboRT); return b;
+            b |= comboBits; if (menuLong) b |= Back; lt = Mathf.Max(lt, comboLT); rt = Mathf.Max(rt, comboRT); return b;
         }
 
         // ---- DPad as in UEVR: the thumb lies on the rest of a controller, or a controller is held beside the head, and a stick gives the direction ----
@@ -184,10 +184,11 @@ namespace GUVR
             if (mode != last) { if (last == Mode.Aim) { leftView = aimView; leftCamYaw = aimCamYaw; leftAt = camBefore; away = true; } if (mode == Mode.Aim && away) { away = false; backTill = Time.unscaledTime + 1.5f; } }
             if (mode != last) { Native.guvr_log("controls: " + mode + (forced > 0 ? " (forced)" : mode == Mode.Menu ? " (" + (ptr == "always" ? "always" : !haveWorld ? "no 3D camera" : Time.timeScale == 0 ? "paused" : UiProbe.menu ? UiProbe.flat + " + " + UiProbe.world.Count + " buttons" : rig.GameCursor ? "the game's own cursor" : "mouse free" + (Mouse.Visible ? " and visible" : "")) + ")" : steady ? " (third person)" : eyes ? " (eyes of the figure)" : "")); last = mode; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); ReleaseKeys(); ResetLoop(); Mouse.Restore(); newMode = true; startPulse = 0; if (plugState == 1 || plugState == 2) Plug(0, false, "gamepad is back, next try later"); }
 
-            // left menu button = Start. GUVR's own switches are the Hotkeys (button pairs in the menu).
+            // left menu button: short = Start (when let go), held for 0.3 s = Back, for as long as it is held. GUVR's own switches are the Hotkeys (button pairs in the menu).
             bool menuBtn = L(22) > 0.5f, shift = false; startPulse -= dt;
-            if (menuBtn && shiftSince < 0) { shiftSince = Time.unscaledTime; startPulse = 0.12f; }
-            if (!menuBtn) shiftSince = -1;
+            if (menuBtn && shiftSince < 0) { shiftSince = Time.unscaledTime; menuLong = false; }
+            if (menuBtn && Time.unscaledTime - shiftSince >= .3f) menuLong = true;
+            if (!menuBtn) { if (shiftSince >= 0 && !menuLong && Time.unscaledTime - shiftSince < .5f) startPulse = .12f; shiftSince = -1; menuLong = false; }
             feetNow = Rig.Untilt * Feet(camPos); yawNow = Rig.Yaw(camRot); bool km = Cfg.B("KeyMap", false); if (!km) Unmap(); if (shift) { if (km) { Array.Clear(ph, 0, ph.Length); Shortcuts(dt); for (int i = 0; i < 4; i++) ph[Bind.PUp + i] = (dpad & (1 << i)) != 0 ? 1 : 0; Mapped(false, 0, 0, 0, 0, dt); Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); return; } if (mode == Mode.Aim) { ReleaseKeys(); Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); } Shortcuts(dt); Digits(mode == Mode.Aim && walk != 2 ? dpad : 0); Native.guvr_pad(plug, dpad, 0, 0, 0, 0, 0, 0); return; }
             for (int i = 0; i < 4; i++) was[i] = false;
 

@@ -314,10 +314,9 @@ namespace GUVR
         // Keyboard, whatever way the game itself reads it. Works without a headset too.
         readonly float[] noHands = new float[48]; void Hotkeys()
         {
-            if (Native.guvr_hotkey(0x24) != 0) ctl.menu.Desk();
+            if (Native.guvr_hotkey(0x2D) != 0) ctl.menu.Desk();   // Ins opens, Del closes
+            if (Native.guvr_hotkey(0x2E) != 0) ctl.menu.Close();
             if (Native.guvr_hotkey(0x23) != 0) { haveCenter = false; Log("recenter"); }
-            if (Native.guvr_hotkey(0x21) != 0) { userScale *= 1.1f; Log("WorldScale=" + worldScale); }
-            if (Native.guvr_hotkey(0x22) != 0) { userScale /= 1.1f; Log("WorldScale=" + worldScale); }
             if (ctl.menu.open && ctl.menu.frame != Time.frameCount) { ctl.menu.Update(noHands, Time.unscaledDeltaTime); Cfg.FlushLater(); }
         }
 

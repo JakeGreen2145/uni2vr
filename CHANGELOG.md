@@ -5,10 +5,12 @@
 - Add a game by its EXE, or start it flat without VR.
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
 - New settings: Hide Player Body, Pointer Speed, Contrast, Right Stick (turn, or leave it to the game).
-- The in-game menu works with a gamepad (L3 + R3).
+- The in-game menu works with a gamepad (L3 + R3), sliders included.
 - Uni2VR offers to restart as administrator if the game runs that way.
 
 **Controls**
+- Holding the Menu button of the left controller for 0.3 seconds sends Back (Xbox). A short press is still Start.
+- Keyboard: Ins opens the in-game menu, Del closes it, End recenters. Home, Page Up and Page Down are free again.
 - Clicks in menus register reliably with trigger and A.
 - If a game ignores the gamepad, Uni2VR announces it again or switches to keyboard and mouse.
 - The crosshair follows the hand directly, without lagging or bouncing.
@@ -33,6 +35,7 @@
 - Each profile has its own folder and contains every setting, plus rating and problems. Existing profiles are moved automatically; older versions do not find them there.
 - A change for all games also reaches profiles that still had the general value.
 - New defaults: smooth turning, HUD height 0 cm, Freeze Game off.
+- "Legacy Graphics" is now "D3D Compatibility" (off by default): forces Direct3D 11 in games made before Unity 2018.
 - "Attach Now" is now called "Inject Now".
 - Logs: three per game, freezes are noted, account data is masked.
 
