@@ -208,9 +208,9 @@ namespace GUVR
             else if (mode == Mode.Aim)
             {
                 if (backTill > 0) ViewBack(haveWorld, camPos, camRot); aimView = viewYaw; aimCamYaw = Rig.Yaw(camRot);
-                camBefore = camPos; if (!km || DirX) Turn(rx, dt); if (!km) { if (!byStick) Wheel(ry); rx = ry = 0; } bool idle = lx * lx + ly * ly < .06f; if (rig.InBody) { if (idle) Body.Face(rig.Main, headYaw, dt); }
+                bool raw = !Options.Turns; camBefore = camPos; if (!raw && (!km || DirX)) Turn(rx, dt); if (!km && (!raw || keys)) { if (!byStick) Wheel(ry); rx = ry = 0; } bool idle = lx * lx + ly * ly < .06f; if (rig.InBody) { if (idle) Body.Face(rig.Main, headYaw, dt); }
                 Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y;   // always where the player looks
-                bool push = byStick && Mathf.Abs(R(18)) > .8f; /* exercises like "look up" want the real stick, held */ if (aimHold || push) ResetLoop(); else AimLoop(camPos, camRot, dt, byStick, headYaw, lt, rt); if (push) { rx = 0; ry = R(18); } else if (byStick) { rx = stickX; ry = stickY; } else if (how == "auto" && !steady) CheckPlug();
+                bool push = byStick && (raw ? Mathf.Abs(R(17)) + Mathf.Abs(R(18)) > .2f : Mathf.Abs(R(18)) > .8f); /* exercises like "look up" want the real stick, held */ if (aimHold || push) ResetLoop(); else AimLoop(camPos, camRot, dt, byStick, headYaw, lt, rt); if (push) { rx = raw ? R(17) : 0; ry = R(18); } else if (byStick) { rx = stickX; ry = stickY; } else if (how == "auto" && !steady) CheckPlug();
             }
             else { if (haveWorld && !steady && !menuOpen && view == "auto") InPlace(camPos, camRot, rx, lx * lx + ly * ly < .03f, dt); if (!steady) { if (haveWorld) Slip(camRot, lx, ly, rx, headYaw, dt); Follow(camRot, haveWorld); } if (haveWorld) Figure(ref lx, ref ly, rx, Rig.Yaw(camRot), headYaw, dt); if ((keys || (haveWorld && how == "auto" && Deaf(Rig.Yaw(camRot), rx, dt))) && !km) { Native.guvr_mouse_move((int)(rx * Mathf.Abs(rx) * 1400 * dt), (int)(-ry * Mathf.Abs(ry) * 1000 * dt), 0); } }
 

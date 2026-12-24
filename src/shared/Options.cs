@@ -35,6 +35,8 @@ namespace GUVR
             }
             return row;
         }
+        // the stick of the main hand turns the player, or else it belongs to the game. A keyboard mapping has its own entries for the sticks.
+        public static bool Turns { get { return Cfg.B("KeyMap", false) || Cfg.S("RightStick", "turn") != "game"; } }
         // a manual value turns its automatic off
         public static string Unset(string k) { return k == "WorldSize" ? "WorldScaleAuto" : k == "HandScale" ? "HandScaleAuto" : null; }
         // Always on and no longer offered: what VR needs in every game. Read through Cfg, so an old value in a profile changes nothing.
@@ -105,12 +107,14 @@ namespace GUVR
             Tab("Controls");
             Left(); Choice("Main Hand", "MainHand", "right", "Swaps both controllers: aiming, weapon, triggers, A/B and X/Y, walking and turning stick. The Menu button stays on the left controller.", "right|Right", "left|Left");
             Choice("Aim", "Aim", "hand", "Hand: the main hand aims in game and menus. Head: you aim with your view in game, menus still use the hand.", "hand|Hand", "head|Head");
-            Choice("Turning", "Turn", "snap", "Turning with the right stick.", "snap|Snap", "smooth|Smooth");
-            cond = delegate { return Cfg.S("Turn", "snap") != "smooth"; }; Choice("Snap Angle", "TurnAngle", "30", "Angle per snap turn.", "15|15°", "30|30°", "45|45°", "60|60°", "90|90°");
-            cond = delegate { return Cfg.S("Turn", "snap") == "smooth"; }; Slider("Turn Speed", "TurnSpeed", 120, 40, 300, 10, 1, "°/s", "Speed of smooth turning."); cond = null;
-            Choice("Input Device", "Controls", "auto", "What the game receives from the controller buttons.", "auto|Auto", "gamepad|Gamepad", "keyboard|Keyboard + Mouse");
+            cond = delegate { return Cfg.S("MainHand", "right") != "left" && !Cfg.B("KeyMap", false); }; Choice("Right Stick", "RightStick", "turn", "Turn: the stick turns you. Game: it goes straight to the game, for games that use it for something else, and you turn with your body. In third person games it always belongs to the game.", "turn|Turn", "game|Game");
+            cond = delegate { return Cfg.S("MainHand", "right") == "left" && !Cfg.B("KeyMap", false); }; Choice("Left Stick", "RightStick", "turn", "Turn: the stick turns you. Game: it goes straight to the game, for games that use it for something else, and you turn with your body. In third person games it always belongs to the game.", "turn|Turn", "game|Game");
+            cond = delegate { return Turns; }; Choice("Turning", "Turn", "snap", "How the stick turns you: in steps or smoothly.", "snap|Snap", "smooth|Smooth");
+            cond = delegate { return Turns && Cfg.S("Turn", "snap") != "smooth"; }; Choice("Snap Angle", "TurnAngle", "30", "Angle per snap turn.", "15|15°", "30|30°", "45|45°", "60|60°", "90|90°");
+            cond = delegate { return Turns && Cfg.S("Turn", "snap") == "smooth"; }; Slider("Turn Speed", "TurnSpeed", 120, 40, 300, 10, 1, "°/s", "Speed of smooth turning."); cond = null;
+            Right(); Choice("Input Device", "Controls", "auto", "What the game receives from the controller buttons.", "auto|Auto", "gamepad|Gamepad", "keyboard|Keyboard + Mouse");
             Choice("Game Type", "View", "auto", "Only change if Uni2VR detects the game wrongly. First person: the right stick turns you. Third person: it orbits the camera around the character.", "auto|Auto", "first|First Person", "third|Third Person");
-            Right(); cond = delegate { return !Cfg.B("Remap", false) && !Cfg.B("KeyMap", false); }; Toggle("Swap X/B", "SwapXB", "1", "Like UEVR: B on the controller is X on the Xbox pad, X on the controller is B."); cond = null;
+            cond = delegate { return !Cfg.B("Remap", false) && !Cfg.B("KeyMap", false); }; Toggle("Swap X/B", "SwapXB", "1", "Like UEVR: B on the controller is X on the Xbox pad, X on the controller is B."); cond = null;
             Pair("D-Pad", "DPadBy", "rrest", "DPadStick", "lstick", "Both together give the D-Pad. Thumbrest: rest your thumb on it. Gesture: hold the controller of the chosen stick beside your head, about ear height.", new[] { "off|Off", "lrest|Left Thumbrest", "rrest|Right Thumbrest", "gesture|Gesture" }, new[] { "rstick|Right Stick", "lstick|Left Stick" });
             Toggle("Button Mapping", "Remap", "0", "Any Touch controller button can be any gamepad button.");
             Toggle("Keyboard Mapping", "KeyMap", "0", "The controllers press keys and move the mouse. The gamepad is off for the game. Only for games without gamepad support.");
