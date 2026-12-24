@@ -30,10 +30,10 @@ namespace GUVR
                 Texture2D t = tx as Texture2D; if (t == null || t.width < 16 || t.height < 16) continue;   // plain colours dim the whole picture on purpose, video and 3D views are no Texture2D
                 Rect part = new Rect(0, 0, 1, 1); PropertyInfo sp = Ty.Of(g).GetProperty("sprite"); Sprite s = sp == null ? null : sp.GetValue(g, null) as Sprite;
                 if (s != null) try { Rect q = s.textureRect; part = new Rect(q.x / t.width, q.y / t.height, q.width / t.width, q.height / t.height); } catch (Exception) { continue; }
-                string key = t.GetInstanceID() + " " + part.ToString("F3"); float[] m; if (!known.TryGetValue(key, out m)) { if (++fresh > 4) continue; m = known[key] = Measure(t, part); }
+                string key = t.GetInstanceID() + " " + part.Txt("F3"); float[] m; if (!known.TryGetValue(key, out m)) { if (++fresh > 4) continue; m = known[key] = Measure(t, part); }
                 Color c = (Color)color.GetValue(g, null); float edge = m[0], mid = m[1], lo = m[2], hi = m[3], bright = Mathf.Max(m[4] * c.r, Mathf.Max(m[5] * c.g, m[6] * c.b));
                 bool veil = edge - mid > .25f || (bright < .2f && lo < .35f && hi > .6f && edge > .3f && edge > mid - .05f);
-                if (logged.Add(key)) Native.guvr_log("picture over the whole panel: " + r.name + " (" + t.name + ") edge " + edge.ToString("F2") + " middle " + mid.ToString("F2") + " range " + lo.ToString("F2") + ".." + hi.ToString("F2") + " brightness " + bright.ToString("F2") + (veil ? " -> darkens the edges, hidden" : ""));
+                if (logged.Add(key)) Native.guvr_log("picture over the whole panel: " + r.name + " (" + t.name + ") edge " + edge.Txt("F2") + " middle " + mid.Txt("F2") + " range " + lo.Txt("F2") + ".." + hi.Txt("F2") + " brightness " + bright.Txt("F2") + (veil ? " -> darkens the edges, hidden" : ""));
                 if (veil) found.Add(r); else if (bright < .15f && (mid > .9f || lo > .5f)) { Dim d = new Dim(); d.r = r; d.g = g; d.tex = mid; dims.Add(d); }   // an evenly dark sheet tints the whole monitor picture, in VR it would be a dark board in front of the world
             }
             Apply();
@@ -44,15 +44,25 @@ namespace GUVR
         // effects that paint a picture over the camera image; they come back with the option
         static readonly List<Behaviour> painted = new List<Behaviour>(); public static void Off(Behaviour b) { b.enabled = false; if (!painted.Contains(b)) painted.Add(b); }
         public static void Again() { if (painted.Count == 0 || Cfg.B("HideVeil", true)) return; foreach (Behaviour b in painted) if (b != null) b.enabled = true; painted.Clear(); }
+        // A flat sheet right before the camera that covers the monitor picture and only brightens or tints it (film grain, noise, a video overlay). In VR its edges are in sight as soon as the head turns.
+        // Only with a shader that adds or multiplies: such a sheet never carries a picture or a menu of its own.
+        static bool Sheet(Camera c, Renderer r)
+        {
+            if (!(r is MeshRenderer) || r.sharedMaterial == null) return false; Transform t = r.transform; Vector3 at = c.transform.InverseTransformPoint(t.position), s = t.lossyScale; if (at.z < .02f || at.z > 3 || Mathf.Abs(Vector3.Dot(t.forward, c.transform.forward)) < .97f) return false;
+            float x = Mathf.Abs(s.x) / 2, y = Mathf.Abs(s.y) / 2, half = Mathf.Sqrt(x * x + y * y), mesh = r.bounds.extents.magnitude; if (mesh < half * .8f || mesh > half * 1.25f) return false;   // the mesh is a plain square of one metre
+            float far = (t.position - c.transform.position).magnitude, open = Mathf.Tan(Mathf.Min(c.fieldOfView, 60) * Mathf.Deg2Rad / 2) * .9f; if (y < far * open || x < far * open * 1.6f || Mathf.Abs(at.x) > x * .35f || Mathf.Abs(at.y) > y * .35f) return false;
+            foreach (Material m in Bare.Shared(r)) { if (m == null || m.renderQueue < 2900 || m.shader == null) return false; string n = m.shader.name.ToLower(); if (!n.Contains("additive") && !n.Contains("multiply")) return false; } return !Bare.HasText(r);
+        }
         static void Wrapped()
         {
             Camera c = Rig.I == null ? null : Rig.I.Main; if (c == null) return; Vector3 p = c.transform.position;
             foreach (Renderer r in c.GetComponentsInChildren<Renderer>())
             {
-                if (!r.enabled || Bare.HasText(r) || r.GetComponent<Collider>() != null) continue; Bounds b = r.bounds; float size = b.extents.magnitude, far = (b.center - p).magnitude; if (Cfg.B("Debug", false) && logged.Add("at " + r.name)) Native.guvr_log("on the camera: " + r.name + " " + Ty.Of(r).Name + " size " + size.ToString("F2") + " distance " + far.ToString("F2") + " in view " + (Quaternion.Inverse(c.transform.rotation) * (b.center - p)).ToString("F2") + " extents " + b.extents.ToString("F2") + (b.Contains(p) ? " around" : "") + " pivot " + c.transform.InverseTransformPoint(r.transform.position).ToString("F2") + (r.sharedMaterial == null ? "" : " q" + r.sharedMaterial.renderQueue + " " + r.sharedMaterial.shader.name)); if (size > 1.5f || size < .03f || far > .6f || size < far * .7f) continue;
-                Vector3 side = Quaternion.Inverse(c.transform.rotation) * (b.center - p); float free = size * .35f; SkinnedMeshRenderer skin = r as SkinnedMeshRenderer; if (skin == null ? Mathf.Abs(side.x) > free || Mathf.Abs(side.y) > free : !b.Contains(p) || Arms(skin)) continue;   // weapons hang below the line of sight
+                if (r.enabled && Sheet(c, r)) { r.enabled = false; wraps.Add(r); if (logged.Add("wrap " + r.name)) Native.guvr_log("glowing sheet over the whole view hidden: " + r.name + " " + r.sharedMaterial.shader.name); continue; }
+                if (!r.enabled || Bare.HasText(r) || r.GetComponent<Collider>() != null) continue; Bounds b = r.bounds; float size = b.extents.magnitude, far = (b.center - p).magnitude; if (Cfg.B("Debug", false) && logged.Add("at " + r.name)) Native.guvr_log("on the camera: " + r.name + " " + Ty.Of(r).Name + " size " + size.Txt("F2") + " distance " + far.Txt("F2") + " in view " + (Quaternion.Inverse(c.transform.rotation) * (b.center - p)).Txt("F2") + " extents " + b.extents.Txt("F2") + (Plain.Holds(b, p) ? " around" : "") + " pivot " + c.transform.InverseTransformPoint(r.transform.position).Txt("F2") + (r.sharedMaterial == null ? "" : " q" + r.sharedMaterial.renderQueue + " " + r.sharedMaterial.shader.name)); if (size > 1.5f || size < .03f || far > .6f || size < far * .7f) continue;
+                Vector3 side = Quaternion.Inverse(c.transform.rotation) * (b.center - p); float free = size * .35f; SkinnedMeshRenderer skin = r as SkinnedMeshRenderer; if (skin == null ? Mathf.Abs(side.x) > free || Mathf.Abs(side.y) > free : !Plain.Holds(b, p) || Arms(skin)) continue;   // weapons hang below the line of sight
                 bool clear = false; foreach (Material m in Bare.Shared(r)) { if (m == null) continue; clear = m.renderQueue >= 2900; if (!clear) break; } if (!clear) continue;
-                r.enabled = false; wraps.Add(r); if (logged.Add("wrap " + r.name)) Native.guvr_log("effect around the camera hidden: " + r.name + " size " + size.ToString("F2") + " distance " + far.ToString("F2"));
+                r.enabled = false; wraps.Add(r); if (logged.Add("wrap " + r.name)) Native.guvr_log("effect around the camera hidden: " + r.name + " size " + size.Txt("F2") + " distance " + far.Txt("F2"));
             }
         }
         // A dark, half transparent sheet over the whole screen makes a menu readable on a monitor. In the room it is a black box, so it is left out. A solid one belongs to the picture (or is a fade) and stays.
@@ -76,7 +86,7 @@ namespace GUVR
             const int N = 32; RenderTexture rt = RenderTexture.GetTemporary(N, N, 0, RenderTextureFormat.ARGB32), old = RenderTexture.active; Texture2D c = new Texture2D(N, N, TextureFormat.ARGB32, false); float e = 0, m = 0, ea = 0, ma = 0; int ne = 0, nm = 0;
             try { Bare.Blit(t, rt); RenderTexture.active = rt; c.ReadPixels(new Rect(0, 0, N, N), 0, 0); c.Apply(); } finally { RenderTexture.active = old; RenderTexture.ReleaseTemporary(rt); }
             for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { Color p = c.GetPixel(x, y); float l = Mathf.Max(p.r, Mathf.Max(p.g, p.b)); if (x < 2 || y < 2 || x > N - 3 || y > N - 3) { e += l; ea += p.a; ne++; } else if (x > 10 && x < 21 && y > 10 && y < 21) { m += l; ma += p.a; nm++; } }
-            UnityEngine.Object.Destroy(c); e /= ne; m /= nm; ea /= ne; ma /= nm; Native.guvr_log("picture over the camera image: " + t.name + " edge " + e.ToString("F2") + " opacity " + ea.ToString("F2") + ", middle " + m.ToString("F2") + " opacity " + ma.ToString("F2"));
+            UnityEngine.Object.Destroy(c); e /= ne; m /= nm; ea /= ne; ma /= nm; Native.guvr_log("picture over the camera image: " + t.name + " edge " + e.Txt("F2") + " opacity " + ea.Txt("F2") + ", middle " + m.Txt("F2") + " opacity " + ma.Txt("F2"));
             return m - e > .2f || (ea - ma > .25f && e < .3f);
         }
         // opacity at the edge, in the middle, lowest, highest; brightest colour channel values weighted with the opacity

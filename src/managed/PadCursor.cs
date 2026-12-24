@@ -8,7 +8,7 @@ namespace GUVR
 {
     class PadCursor
     {
-        Component dot; bool proven; float nextLook, away, push, fast = .8f; int fails; Vector2 last, from; float sent; bool had; readonly List<int> no = new List<int>();
+        Component dot; bool proven; public bool Follows { get { return proven && dot != null && dot.gameObject.activeInHierarchy; } } float nextLook, away, push, fast = .8f; int fails; Vector2 last, from; float sent; bool had; readonly List<int> no = new List<int>();
         public static bool Named(string n) { return n.IndexOf("cursor", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("pointer", StringComparison.OrdinalIgnoreCase) >= 0; }
         public static bool IsOne(Transform t) { for (int i = 0; i < 4 && t != null; i++, t = t.parent) if (t.GetComponent<Canvas>() != null) return false; else if (Named(t.name)) return true; return false; }
         void Look(Vector2 want)

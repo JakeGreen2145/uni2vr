@@ -1,4 +1,5 @@
-// inject.exe <pid> <dll>: loads a DLL into a running process of the same bitness. Exit code 0 = ok.
+// Uni2VR.Attach32.exe <pid> <dll>: loads the DLL of Uni2VR into a running 32-bit game. Windows allows that only from a 32-bit program; 64-bit games are
+// served by Uni2VR.exe itself (src/app/Engine.cs, Attach64). Exit code 0 = ok.
 #include <windows.h>
 #include <stdlib.h>
 int wmain(int c, wchar_t** v) {

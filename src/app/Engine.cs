@@ -14,7 +14,7 @@ namespace GUVR.App
     // Unpacks the embedded parts, starts games and loads GUVR into the running process. Game folders are never touched.
     static class Engine
     {
-        public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Uni2VR"); static string bin;
+        public static readonly string Root = Environment.GetEnvironmentVariable("UNI2VR_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Uni2VR"); static string bin;   /* UNI2VR_DATA: another data folder, for tests */
         static MemoryMappedFile map; static MemoryMappedViewAccessor view;
 
         public static void Init()
@@ -48,6 +48,8 @@ namespace GUVR.App
             byte[] d; using (Stream s = a.GetManifestResourceStream(res)) using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); d = m.ToArray(); }
             Directory.CreateDirectory(Path.GetDirectoryName(file)); if (File.Exists(file) && File.ReadAllBytes(file).SequenceEqual(d)) return; File.WriteAllBytes(file, d);
         }
+        public static string NoAccess { get { return Lang.T("No access to the game."); } }
+        public static bool Admin { get { using (System.Security.Principal.WindowsIdentity i = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(i).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); } }
         public static int GamePid { get { return view.ReadInt32(8); } }
         public static string Status { get { byte[] b = new byte[256]; view.ReadArray(12, b, 0, 256); int n = Array.IndexOf(b, (byte)0); return Encoding.UTF8.GetString(b, 0, n < 0 ? 256 : n); } }
 
@@ -78,9 +80,20 @@ namespace GUVR.App
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string exe, StringBuilder line, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref StartInfo si, out ProcInfo pi);
         [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr t); [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         public static readonly HashSet<int> Early = new HashSet<int>();
-        public static string Launch(Game g, string args, out int pid, int simulate = -1)
+        // One copy of a game at a time, whoever asks: two starts at the same moment (also from two windows of this program) wait for each other, and the second one finds the game running.
+        public static string Launch(Game g, string args, out int pid, int simulate = -1, bool flat = false)
         {
-            pid = 0; int major; bool early = int.TryParse(g.Unity.Split('.')[0], out major) && major < 2018 /* the last with Direct3D 9 is 2017.2 */ && !args.Contains("-force-d3d11"); string dir = Path.GetDirectoryName(g.Exe);
+            pid = 0; using (System.Threading.Mutex m = new System.Threading.Mutex(false, "Local\\Uni2VR_Start"))
+            {
+                bool mine; try { mine = m.WaitOne(30000); } catch (System.Threading.AbandonedMutexException) { mine = true; }
+                try { if (Proc.Running(g.Exe) != 0) { Log("not started, it is already running: " + g.Exe); return Lang.T("The game is already running. Quit it first."); } return LaunchNow(g, args, out pid, simulate, flat); } finally { if (mine) m.ReleaseMutex(); }
+            }
+        }
+        static string LaunchNow(Game g, string args, out int pid, int simulate, bool flat)
+        {
+            if (g.StoreApp != "") { Log("start of the store app " + g.StoreApp + " " + args); return Store.Start(g.StoreApp, args, out pid); }
+            Log("start" + (flat ? " (flat)" : "") + ": " + g.Exe + " " + System.Text.RegularExpressions.Regex.Replace(args, "(?i)((?:auth|epic|user|account|token|pass|ticket|login)[^\\s=\"]*=)(\"[^\"]*\"|\\S+)", "$1..."));
+            pid = 0; int major; bool early = !flat && int.TryParse(g.Unity.Split('.')[0], out major) && major < 2018 /* the last with Direct3D 9 is 2017.2 */ && !args.Contains("-force-d3d11"); string dir = Path.GetDirectoryName(g.Exe);
             string[] names = { "SteamAppId", "SteamGameId" }, old = names.Select(Environment.GetEnvironmentVariable).ToArray(); if (g.AppId != "") foreach (string n in names) Environment.SetEnvironmentVariable(n, g.AppId);
             try
             {
@@ -101,27 +114,51 @@ namespace GUVR.App
         }
         // returns an error text or null
         public static int Simulate; // GUVR.exe --sim: the normal window, but games run without a headset, for tests
-        public static string Inject(Game g, int pid, int simulate = -1)
+        // "Start in VR" and the search for running games may find the same game at the same moment. A second attach would only wipe the connection to it: the window then knew nothing about the game any more.
+        static readonly object gate = new object(); static string attached = "";
+        public static string Inject(Game g, int pid, int simulate = -1) { lock (gate) { string id = pid + " " + Proc.Started(pid).Ticks; if (attached == id && GamePid == pid) return null; string bad = InjectNow(g, pid, simulate); if (bad == null) { attached = id; for (int i = 0; GamePid != pid && i < 40; i++) System.Threading.Thread.Sleep(50); } return bad; } }
+        static string InjectNow(Game g, int pid, int simulate)
         {
             if (simulate < 0) simulate = Simulate;
             string oldVersion = Path.Combine(Path.GetDirectoryName(g.Exe), "GUVR", "GUVR.Managed.dll"); if (File.Exists(oldVersion)) return Lang.T("The game folder still holds the old GUVR version (version.dll and folder GUVR). Please remove them.");
             view.Write(4, simulate); view.Write(8, 0); view.WriteArray(12, new byte[256], 0, 256); string d = Path.Combine(bin, g.X64 ? "x64" : "x86");
-            try { Unpack(); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (!File.Exists(Path.Combine(d, "inject.exe"))) return Lang.T("Uni2VR cannot unpack its files:") + " " + e.Message; }
-            try { using (Process p = Process.Start(new ProcessStartInfo(Path.Combine(d, "inject.exe"), pid + " \"" + Path.Combine(d, "guvr_loader.dll") + "\"") { UseShellExecute = false, CreateNoWindow = true }))
+            try { Unpack(); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (!File.Exists(Path.Combine(d, "guvr_loader.dll"))) return Lang.T("Uni2VR cannot unpack its files:") + " " + e.Message; }
+            string dll = Path.Combine(d, "guvr_loader.dll"); int code; try { code = g.X64 ? Attach64(pid, dll) : Attach32(d, pid, dll); } catch (System.ComponentModel.Win32Exception e) { Log("attach: " + e.Message); return Lang.T("Attaching not possible (antivirus?):") + " " + e.Message; }
+            Log("attach to " + g.Key + ", pid " + pid + ", Unity " + g.Unity + (g.X64 ? ", 64" : ", 32") + " bit" + (g.Il2Cpp ? ", IL2CPP" : ", Mono") + ": " + (code == 0 ? "ok" : "code " + code));
+            switch (code) { case 0: return null; case -1: return Lang.T("Attaching takes too long"); case 2: return NoAccess; case 7: return Lang.T("The game did not load Uni2VR (antivirus?)"); default: return Lang.T("Attaching failed, code") + " " + code; }
+        }
+        // Windows loads a DLL into another process only from a process of the same bitness: 64-bit games from here, 32-bit games need a small helper program (src\inject). Same codes in both.
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int pid); [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr at, IntPtr size, int type, int protect); [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr at, IntPtr size, int type);
+        [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(IntPtr p, IntPtr at, byte[] b, IntPtr size, IntPtr written); [DllImport("kernel32.dll")] static extern IntPtr CreateRemoteThread(IntPtr p, IntPtr sec, IntPtr stack, IntPtr start, IntPtr arg, int flags, IntPtr id); [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms); [DllImport("kernel32.dll")] static extern bool GetExitCodeThread(IntPtr h, out int code);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n); [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
+        static int Attach64(int pid, string dll)
+        {
+            IntPtr p = OpenProcess(0x0002 | 0x0400 | 0x0008 | 0x0020 | 0x0010, false, pid); if (p == IntPtr.Zero) return 2; IntPtr m = IntPtr.Zero, t = IntPtr.Zero; bool done = true;
+            try
             {
-                if (!p.WaitForExit(20000)) return Lang.T("Attaching takes too long"); switch (p.ExitCode) { case 0: return null; case 2: return Lang.T("No access to the game. If it runs as administrator, start Uni2VR that way too."); case 7: return Lang.T("The game did not load Uni2VR (antivirus?)"); default: return Lang.T("Attaching failed, code") + " " + p.ExitCode; }
-            } } catch (System.ComponentModel.Win32Exception e) { return Lang.T("Attaching not possible (antivirus?):") + " " + e.Message; }
+                if (!Proc.Is64(p)) return 3; byte[] b = Encoding.Unicode.GetBytes(dll + "\0"); m = VirtualAllocEx(p, IntPtr.Zero, (IntPtr)b.Length, 0x3000, 4); if (m == IntPtr.Zero || !WriteProcessMemory(p, m, b, (IntPtr)b.Length, IntPtr.Zero)) return 4;
+                t = CreateRemoteThread(p, IntPtr.Zero, IntPtr.Zero, GetProcAddress(GetModuleHandle("kernel32.dll"), "LoadLibraryW"), m, 0, IntPtr.Zero); if (t == IntPtr.Zero) return 5;
+                if (WaitForSingleObject(t, 15000) != 0) { done = false; return 6; } int r; GetExitCodeThread(t, out r); return r != 0 ? 0 : 7;
+            }
+            finally { if (m != IntPtr.Zero && done) VirtualFreeEx(p, m, IntPtr.Zero, 0x8000); if (t != IntPtr.Zero) CloseHandle(t); CloseHandle(p); }
+        }
+        static int Attach32(string d, int pid, string dll) { using (Process p = Process.Start(new ProcessStartInfo(Path.Combine(d, "Uni2VR.Attach32.exe"), pid + " \"" + dll + "\"") { UseShellExecute = false, CreateNoWindow = true })) return p.WaitForExit(20000) ? p.ExitCode : -1; }
+
+        // logs\app.log: what this window does and sees. Kept small: beyond half a megabyte the older half goes.
+        static readonly object logLock = new object(); public static void Log(string s)
+        {
+            lock (logLock) try { string f = Path.Combine(Root, "logs", "app.log"); FileInfo i = new FileInfo(f); if (i.Exists && i.Length > 500000) { string t = File.ReadAllText(f); File.WriteAllText(f, t.Substring(t.IndexOf('\n', t.Length / 2) + 1)); } File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + s + "\r\n"); } catch (Exception) { }
         }
     }
 
-    // settings.ini = all games, games\<exe>.ini = one game
+    // settings.ini = all games, games\<title>\<exe>.ini = one game (see Profiles)
     class Ini
     {
         readonly string file; readonly List<string> lines = new List<string>(); public Ini(string f) { file = f; if (File.Exists(f)) lines.AddRange(File.ReadAllLines(f)); }
         public string Get(string k) { string l = lines.LastOrDefault(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); return l == null ? null : l.Substring(l.IndexOf('=') + 1).Trim(); }
         public void Set(string k, string v) { lines.RemoveAll(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); if (v != null) lines.Add(k + "=" + v); }
-        public void Save() { File.WriteAllLines(file, lines); }
+        public void Save() { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllLines(file, lines); }
         public static Ini Global { get { return new Ini(Path.Combine(Engine.Root, "settings.ini")); } }
-        public static Ini For(string key) { return new Ini(Path.Combine(Engine.Root, "games", key + ".ini")); }
+        public static Ini For(string key) { return Profiles.For(key); }
     }
 }

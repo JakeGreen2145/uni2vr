@@ -80,7 +80,7 @@ namespace GUVR
         public static void ScanVolumes()
         {
             if (!searched) { searched = true; ppVolume = Rig.FindType("UnityEngine.Rendering.PostProcessing.PostProcessVolume"); srpVolume = Rig.FindType("UnityEngine.Rendering.Volume"); if (srpVolume == null) srpVolume = Rig.FindType("UnityEngine.Experimental.Rendering.Volume"); }
-            try { Volumes(ppVolume, "settings"); Volumes(srpVolume, "components"); } catch (Exception e) { Once("volumes: " + e.Message); }
+            try { Hdrp.Scan(); } catch (Exception e) { Once("effect scripts: " + e.Message); } try { Volumes(ppVolume, "settings"); Volumes(srpVolume, "components"); } catch (Exception e) { Once("volumes: " + e.Message); }
         }
 
         // Some games draw exposure, bloom and colours in the same component as the depth of field: without it the whole picture is wrong. Its fields give it away.

@@ -133,7 +133,7 @@ namespace GUVR
         public static void* Argument(object v, IntPtr k, byte* t)
         {
             if (v == null) return null; GObj g = v as GObj; if (!ReferenceEquals(g, null)) return Il.il2cpp_class_is_valuetype(k) ? (void*)Il.il2cpp_object_unbox(g.ptr) : (void*)g.ptr; string s = v as string; if (s != null) return (void*)Il.New(s);
-            if (v is Vector3) *(Vector3*)t = (Vector3)v; else if (v is Vector2) *(Vector2*)t = (Vector2)v; else if (v is Vector4) *(Vector4*)t = (Vector4)v; else if (v is Color) *(Color*)t = (Color)v; else if (v is Rect) *(Rect*)t = (Rect)v; else if (v is Quaternion) *(Quaternion*)t = (Quaternion)v; else if (v is Matrix4x4) *(Matrix4x4*)t = (Matrix4x4)v; else if (v is bool) *t = (bool)v ? (byte)1 : (byte)0; else if (v is IntPtr) *(IntPtr*)t = (IntPtr)v;
+            if (v is Vector3) *(Vector3*)t = (Vector3)v; else if (v is Vector2) *(Vector2*)t = (Vector2)v; else if (v is Vector4) *(Vector4*)t = (Vector4)v; else if (v is Color) *(Color*)t = (Color)v; else if (v is Rect) *(Rect*)t = (Rect)v; else if (v is Quaternion) *(Quaternion*)t = (Quaternion)v; else if (v is Matrix4x4) *(Matrix4x4*)t = (Matrix4x4)v; else if (v is bool) *t = (bool)v ? (byte)1 : (byte)0; else if (v is ulong) *(ulong*)t = (ulong)v; else if (v is IntPtr) *(IntPtr*)t = (IntPtr)v;
             else { string n = Il.il2cpp_class_is_enum(k) ? "" : Il.Utf(Il.il2cpp_class_get_name(k)); if (n == "Single") *(float*)t = Convert.ToSingle(v); else if (n == "Double") *(double*)t = Convert.ToDouble(v); else *(long*)t = Convert.ToInt64(v); } return t;
         }
 

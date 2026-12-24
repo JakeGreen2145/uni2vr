@@ -75,6 +75,7 @@ namespace GUVR
         public static IntPtr New(string s) { return s == null ? IntPtr.Zero : il2cpp_string_new_utf16(s, s.Length); }
         public static bool Direct;   // Unity 2023 and later: engine functions take the engine's own pointer instead of the managed object
 
+        public static void Forget() { images = null; classes.Clear(); }
         static IntPtr[] images; public static IntPtr[] Images { get { if (images == null) { UIntPtr n; IntPtr* a = il2cpp_domain_get_assemblies(il2cpp_domain_get(), out n); images = new IntPtr[(int)n]; for (int i = 0; i < images.Length; i++) images[i] = il2cpp_assembly_get_image(a[i]); } return images; } }
         static readonly Dictionary<string, IntPtr> classes = new Dictionary<string, IntPtr>();
         public static IntPtr Class(string full)
@@ -141,7 +142,7 @@ namespace GUVR
             foreach (string n in l) foreach (string end in new[] { "_Injected", "" }) { icall = Il.il2cpp_resolve_icall("UnityEngine." + n + end); if (icall != IntPtr.Zero) { injected = end != ""; return true; } }
             foreach (string pre in new[] { "INTERNAL_", "INTERNAL_CALL_" }) { icall = Il.il2cpp_resolve_icall("UnityEngine." + type + "::" + pre + name); if (icall != IntPtr.Zero) { injected = true; return true; } } return false;
         }
-        public bool Ok { get { if (!done) Find(); return method != IntPtr.Zero || icall != IntPtr.Zero; } }
+        public bool Managed { get { if (!done) Find(); return method != IntPtr.Zero; } } public bool Ok { get { if (!done) Find(); return method != IntPtr.Zero || icall != IntPtr.Zero; } }
         static ulong Obj(ulong o) { return !Il.Direct || o == 0 ? o : (ulong)GObj.Engine((IntPtr)o); }
         // a text or a row of numbers as the engine of Unity 6 takes it: address of the first one and how many
         static bool Span(IntPtr o, ulong* s)

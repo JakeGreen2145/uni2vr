@@ -1,5 +1,6 @@
 // GUVR core: OpenXR session, poses and D3D11 submission. Knows nothing about Unity itself.
 #include <windows.h>
+#include <dxgi1_4.h>
 #include <d3d11_1.h>
 #include <dxgi.h>
 #include <d3dcompiler.h>
@@ -25,8 +26,8 @@ extern BYTE g_rumble[2]; static std::wstring g_dir, g_log; static GuvrShared* g_
 void Log(const char* fmt, ...) {
     char b[2048]; va_list a; va_start(a, fmt); _vsnprintf_s(b, _TRUNCATE, fmt, a); va_end(a);
     EnterCriticalSection(&g_logCs);
-    FILE* f = nullptr; _wfopen_s(&f, g_log.c_str(), L"a");
-    if (f) { SYSTEMTIME t; GetLocalTime(&t); fprintf(f, "%02d:%02d:%02d.%03d %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, b); fclose(f); }
+    static int lost, why; FILE* f = _wfsopen(g_log.c_str(), L"a", _SH_DENYNO); if (!f) { ++lost; why = (int)GetLastError(); }   // _wfopen_s refuses while anybody else has the log open
+    if (f) { SYSTEMTIME t; GetLocalTime(&t); if (lost) { fprintf(f, "(%d lines lost, error %d)\n", lost, why); lost = 0; } fprintf(f, "%02d:%02d:%02d.%03d %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, b); fclose(f); }
     LeaveCriticalSection(&g_logCs);
 }
 
@@ -39,7 +40,7 @@ static ComPtr<ID3DDeviceContextState> g_cs; static ComPtr<ID3D11VertexShader> g_
 struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
 static Target g_tgt[4];  // left, right, ui, menu
 static int g_w, g_h, g_ew, g_eh, g_maxW = 8192, g_maxH = 8192; static std::atomic<float> g_out{1}; static std::atomic<int> g_sym{1}; static bool g_symOn;
-struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5]; void* tex9[5]; float quad[18], more[44], curve; };
+struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5], gui; void* tex9[5]; float quad[18], more[44], curve; };
 static Frame g_fr[4]; static int g_slot; static HANDLE g_done; static bool g_warned; static unsigned g_count;
 static XrView g_view[2];
 
@@ -203,12 +204,18 @@ static void ReadInput(XrTime time) {
     }
 }
 // Test without headset: logs\\sim_input.txt holds "index=value" pairs for the 48 floats, plus ryaw/rpitch (degrees) for the right aim pose
-static float g_simHead[4], g_simShake, g_simPose[4][2]; static int g_simSeq, g_simTick;   // hyaw, hpitch (degrees), hx, hy (metres)
+extern float g_simPad[8]; static float g_simHead[4], g_simShake, g_simPose[4][2]; static float g_simFlick, g_simSweep, g_simAim[2]; static int g_simSeq, g_simTick;   // hyaw, hpitch (degrees), hx, hy (metres)
 static void SetPeriod(float s);
+static double NowMs() { LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return c.QuadPart * 1000.0 / f.QuadPart; } static void SimHand();
 static void SimInput() {
-    static int n; if (n++ % 4) return; { FILE* t = nullptr; errno_t e = _wfopen_s(&t, (g_dir + L"\\sim_input.txt").c_str(), L"r"); if (t) fclose(t); else if (e != ENOENT) return; } memset(g_in, 0, sizeof g_in); float yaw = 0, pitch = 0; g_in[0] = g_in[24] = 1; g_in[7] = g_in[14] = g_in[31] = g_in[38] = 1; g_in[1] = g_in[8] = -.2f; g_in[25] = g_in[32] = .2f; g_in[2] = g_in[9] = g_in[26] = g_in[33] = -.25f; g_in[3] = g_in[10] = g_in[27] = g_in[34] = -.35f;
-    FILE* f = nullptr; _wfopen_s(&f, (g_dir + L"\\sim_input.txt").c_str(), L"r"); if (f) { char k[32]; float v; while (fscanf_s(f, " %31[^=]=%f", k, 32, &v) == 2) { if (!strcmp(k, "ryaw")) yaw = v; else if (!strcmp(k, "rpitch")) pitch = v; else if (!strcmp(k, "hyaw")) g_simHead[0] = v; else if (!strcmp(k, "hpitch")) g_simHead[1] = v; else if (!strcmp(k, "hx")) g_simHead[2] = v; else if (!strcmp(k, "hy")) g_simHead[3] = v; else if (!strcmp(k, "shake")) g_simShake = v; else if (!strcmp(k, "hz")) SetPeriod(v > 0 ? 1 / v : 0); else if (!strcmp(k, "seq")) { static float old; if (v != old) { old = v; g_simSeq = 24; } } else { int i = atoi(k); if (i >= 0 && i < 48) g_in[i] = v; } } fclose(f); }
-    float y = -yaw * .0087266f, p = pitch * .0087266f, q[4] = {cosf(y) * sinf(p), sinf(y) * cosf(p), -sinf(y) * sinf(p), cosf(y) * cosf(p)}; memcpy(g_in + 28, q, 16); memcpy(g_in + 35, q, 16);
+    static int n; if (n++ % 4) { if (g_simFlick || g_simSweep) SimHand(); return; } { FILE* t = nullptr; errno_t e = _wfopen_s(&t, (g_dir + L"\\sim_input.txt").c_str(), L"r"); if (t) fclose(t); else if (e != ENOENT) return; } memset(g_in, 0, sizeof g_in); float yaw = 0, pitch = 0, flick = 0, sweep = 0; g_in[0] = g_in[24] = 1; g_in[7] = g_in[14] = g_in[31] = g_in[38] = 1; g_in[1] = g_in[8] = -.2f; g_in[25] = g_in[32] = .2f; g_in[2] = g_in[9] = g_in[26] = g_in[33] = -.25f; g_in[3] = g_in[10] = g_in[27] = g_in[34] = -.35f;
+    FILE* f = nullptr; _wfopen_s(&f, (g_dir + L"\\sim_input.txt").c_str(), L"r"); if (f) { char k[32]; float v; while (fscanf_s(f, " %31[^=]=%f", k, 32, &v) == 2) { if (!strcmp(k, "ryaw")) yaw = v; else if (!strcmp(k, "rpitch")) pitch = v; else if (!strcmp(k, "hyaw")) g_simHead[0] = v; else if (!strcmp(k, "hpitch")) g_simHead[1] = v; else if (!strcmp(k, "hx")) g_simHead[2] = v; else if (!strcmp(k, "hy")) g_simHead[3] = v; else if (k[0] == 'g') { static const char* n[] = {"gb", "glt", "grt", "glx", "gly", "grx", "gry"}; for (int j = 0; j < 7; j++) if (!strcmp(k, n[j])) { g_simPad[j] = v; g_simPad[7] = 1; } } else if (!strcmp(k, "shake")) g_simShake = v; else if (!strcmp(k, "flick")) flick = v; else if (!strcmp(k, "sweep")) sweep = v; else if (!strcmp(k, "hz")) SetPeriod(v > 0 ? 1 / v : 0); else if (!strcmp(k, "seq")) { static float old; if (v != old) { old = v; g_simSeq = 24; } } else { int i = atoi(k); if (i >= 0 && i < 48) g_in[i] = v; } } fclose(f); }
+    g_simFlick = flick; g_simSweep = sweep; g_simAim[0] = yaw; g_simAim[1] = pitch; SimHand();
+}
+// flick=degrees: every two seconds a quick turn of the hand to the side and back again, each a quarter of a second long; sweep=degrees: calmly from side to side
+static void SimHand() {
+    double t = NowMs() / 1000; float a = (float)fmod(t, 2), yaw = g_simAim[0], pitch = g_simAim[1]; auto ease = [](float x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * x * (10 - 15 * x + 6 * x * x); };
+    yaw += g_simFlick * (ease(a / .25f) - ease((a - 1) / .25f)) + g_simSweep * (float)sin(t * 3.14159); float y = -yaw * .0087266f, p = pitch * .0087266f, q[4] = {cosf(y) * sinf(p), sinf(y) * cosf(p), -sinf(y) * sinf(p), cosf(y) * cosf(p)}; memcpy(g_in + 28, q, 16); memcpy(g_in + 35, q, 16);
 }
 static volatile bool g_lefty; API void guvr_pulse(int hand, float amp) { g_pulse[(hand & 1) ^ (g_lefty ? 1 : 0)] = (int)(amp * 255); }
 // left main hand: the two controllers trade places completely, the Menu button stays where it is (the right controller has none)
@@ -218,19 +225,28 @@ API void guvr_input(float* o) { if (!g_lefty) { memcpy(o, g_in, sizeof g_in); re
 API int guvr_take_recenter() { bool r = g_recenter; g_recenter = false; return r; }
 API const wchar_t* guvr_root() { return g_shm ? g_shm->root : L""; }
 API const wchar_t* guvr_game() { return GameKey(); }
+// The profile of this game: games\\<name of the game>\\<exe name>.ini, the newest one if there are several, else one that lies loose in games. Same order as Profiles.Find in src/app/Profiles.cs.
+// Looked up here and not in C#, because games strip the parts of C# that list folders.
+API const wchar_t* guvr_profile() {
+    static std::wstring r; std::wstring dir = std::wstring(guvr_root()) + L"\\games\\", file = std::wstring(L"\\") + GameKey() + L".ini"; r.clear(); FILETIME best = {}; WIN32_FIND_DATAW d;
+    HANDLE h = FindFirstFileW((dir + L"*").c_str(), &d); if (h != INVALID_HANDLE_VALUE) { do { if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || d.cFileName[0] == L'.' && (!d.cFileName[1] || d.cFileName[1] == L'.' && !d.cFileName[2])) continue; std::wstring f = dir + d.cFileName + file; WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &a) && !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (r.empty() || CompareFileTime(&a.ftLastWriteTime, &best) > 0)) { r = f; best = a.ftLastWriteTime; } } while (FindNextFileW(h, &d)); FindClose(h); }
+    if (r.empty()) { std::wstring loose = dir + GameKey() + L".ini"; r = GetFileAttributesW(loose.c_str()) != INVALID_FILE_ATTRIBUTES ? loose : dir + GameKey() + file; } return r.c_str();
+}
 API int guvr_simulate() { return g_shm ? g_shm->simulate : 0; }
 API void guvr_status(const char* s) { if (g_shm) strncpy_s(g_shm->status, s, _TRUNCATE); }
-static bool Foreground() { DWORD p = 0; GetWindowThreadProcessId(GetForegroundWindow(), &p); return p == GetCurrentProcessId(); }
+// Games forget all keys when their window loses the focus. g_turn counts how often it came back: a key we still hold from before is pressed again then.
+static int g_turn; static bool Foreground() { DWORD p = 0; GetWindowThreadProcessId(GetForegroundWindow(), &p); bool f = p == GetCurrentProcessId(); static bool was = true; if (f != was) { was = f; if (f) g_turn++; static int said; if (said < 40) { said++; Log(f ? "the game window is in front again" : "the game window is no longer in front"); } } return f; }
+static ULONGLONG g_btnUp[5], g_moved;   // when we moved the mouse last
 static HWND GameWindow() { static HWND w; if (!w || !IsWindow(w)) { w = nullptr; EnumWindows([](HWND h, LPARAM l) -> BOOL { DWORD p; GetWindowThreadProcessId(h, &p); wchar_t c[32] = L""; GetClassNameW(h, c, 32); if (p != GetCurrentProcessId() || !IsWindowVisible(h) || wcscmp(c, L"UnityWndClass")) return TRUE; *(HWND*)l = h; return FALSE; }, (LPARAM)&w); } return w; }
 // Some games open their window far away from every monitor: nothing to see there and nothing to click. Back to the main monitor with it.
 static void OnMonitor(HWND g) { static int n; if (n > 4 || MonitorFromWindow(g, MONITOR_DEFAULTTONULL)) return; n++; RECT a = {}; SystemParametersInfoW(SPI_GETWORKAREA, 0, &a, 0); Log("the window of the game was on no monitor, moved back"); SetWindowPos(g, 0, a.left, a.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
 API int guvr_client(int* w, int* h) { HWND g = GameWindow(); RECT c; if (!g || IsIconic(g)) return 0; OnMonitor(g); if (!GetClientRect(g, &c) || c.right < 100) return 0; *w = c.right; *h = c.bottom; return 1; }
 // Real mouse events, but only while the game has the focus. Returns 0 if it has not.
 API int guvr_mouse_move(int dx, int dy, int wheel) {
-    if (!Foreground()) return 0; INPUT i[2] = {}; int n = 0; if (dx || dy) { i[n].type = INPUT_MOUSE; i[n].mi.dx = dx; i[n].mi.dy = dy; i[n++].mi.dwFlags = MOUSEEVENTF_MOVE; } if (wheel) { i[n].type = INPUT_MOUSE; i[n].mi.mouseData = wheel; i[n++].mi.dwFlags = MOUSEEVENTF_WHEEL; } if (n) SendInput(n, i, sizeof(INPUT)); return 1;
+    if (!Foreground()) return 0; if (dx || dy) g_moved = GetTickCount64(); INPUT i[2] = {}; int n = 0; if (dx || dy) { i[n].type = INPUT_MOUSE; i[n].mi.dx = dx; i[n].mi.dy = dy; i[n++].mi.dwFlags = MOUSEEVENTF_MOVE; } if (wheel) { i[n].type = INPUT_MOUSE; i[n].mi.mouseData = wheel; i[n++].mi.dwFlags = MOUSEEVENTF_WHEEL; } if (n) SendInput(n, i, sizeof(INPUT)); return 1;
 }
 API int guvr_mouse_to(float u, float v) {   // 0..1, origin top left of the game picture
-    HWND w = GameWindow(); RECT c; if (!w || !Foreground() || !GetClientRect(w, &c)) return 0; POINT p = {(LONG)(u * (c.right - 1)), (LONG)(v * (c.bottom - 1))}; ClientToScreen(w, &p);
+    HWND w = GameWindow(); RECT c; if (!w || !Foreground() || !GetClientRect(w, &c)) return 0; POINT p = {(LONG)(u * (c.right - 1)), (LONG)(v * (c.bottom - 1))}; ClientToScreen(w, &p); g_moved = GetTickCount64();
     int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN), vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     INPUT i = {}; i.type = INPUT_MOUSE; i.mi.dx = (LONG)(((p.x - vx) * 65536.0 + 32768) / vw); i.mi.dy = (LONG)(((p.y - vy) * 65536.0 + 32768) / vh); i.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK; SendInput(1, &i, sizeof i); return 1;
 }
@@ -245,12 +261,22 @@ static bool OverGame() {
 }
 static bool g_btn[5]; static volatile ULONGLONG g_beat;
 static DWORD WINAPI Watch(void*) { for (;;) { Sleep(250); if ((g_btn[0] || g_btn[1]) && GetTickCount64() - g_beat > 1500) for (int b = 0; b < 2; b++) if (g_btn[b]) { g_btn[b] = false; INPUT i = {}; i.type = INPUT_MOUSE; i.mi.dwFlags = b ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP; SendInput(1, &i, sizeof i); Log("game stands still, mouse button released"); } } }
-API void guvr_mouse_button(int b, int down) { bool* st = g_btn; if (b < 0 || b > 4) return; if (st[b] == (down != 0) || (down && !Foreground())) return; if (down) { static bool w = false; if (!w) { w = true; CloseHandle(CreateThread(0, 0, Watch, 0, 0, 0)); } IntoWindow(); if (!OverGame()) return; } g_beat = GetTickCount64(); st[b] = down != 0; INPUT i = {}; i.type = INPUT_MOUSE; static const DWORD fl[5][2] = {{MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN}, {MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_RIGHTDOWN}, {MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MIDDLEDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}}; i.mi.dwFlags = fl[b][down ? 1 : 0]; if (b > 2) i.mi.mouseData = b == 3 ? XBUTTON1 : XBUTTON2; SendInput(1, &i, sizeof i); }
+API void guvr_mouse_button(int b, int down) { bool* st = g_btn; if (b < 0 || b > 4) return; if (st[b] == (down != 0) || (down && !Foreground())) return; if (down) { static bool w = false; if (!w) { w = true; CloseHandle(CreateThread(0, 0, Watch, 0, 0, 0)); } IntoWindow(); if (!OverGame()) return; } g_beat = GetTickCount64(); st[b] = down != 0; if (!down) g_btnUp[b] = GetTickCount64(); INPUT i = {}; i.type = INPUT_MOUSE; static const DWORD fl[5][2] = {{MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN}, {MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_RIGHTDOWN}, {MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MIDDLEDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}}; i.mi.dwFlags = fl[b][down ? 1 : 0]; if (b > 2) i.mi.mouseData = b == 3 ? XBUTTON1 : XBUTTON2; SendInput(1, &i, sizeof i); }
 // vk + 256: the twin on the right side of the keyboard (numpad enter and the like)
 static bool g_key[512]; API int guvr_hotkey(int vk) { static bool was[256]; bool d = (GetAsyncKeyState(vk) & 0x8000) != 0 && !g_key[vk] && Foreground(), e = d && !was[vk]; was[vk] = d; return e; }   // pressed by the player, not by us
-API void guvr_key(int vk, int down) { bool* st = g_key; vk &= 511; if (st[vk] == (down != 0) || (down && !Foreground())) return; st[vk] = down != 0; INPUT i = {}; i.type = INPUT_KEYBOARD; bool ext = vk > 255 || (vk >= 0x21 && vk <= 0x2E) || vk == 0xA3 || vk == 0xA5 || vk == 0x6F; vk &= 255; i.ki.wVk = (WORD)vk; i.ki.wScan = (WORD)MapVirtualKeyW(vk, 0); i.ki.dwFlags = (down ? 0 : KEYEVENTF_KEYUP) | (ext ? KEYEVENTF_EXTENDEDKEY : 0); SendInput(1, &i, sizeof i); }
-API int guvr_focus() {
-    if (!g_front) return Foreground(); HWND w = GameWindow(); if (w && IsIconic(w)) ShowWindowAsync(w, SW_RESTORE); else if (Foreground()) return 1; if (!w) return 0;
+static int g_keyTurn[512]; static ULONGLONG g_keyUp[512];
+API void guvr_key(int vk, int down) { bool* st = g_key; vk &= 511; if ((st[vk] == (down != 0) && (!down || g_keyTurn[vk] == g_turn)) || (down && !Foreground())) return; st[vk] = down != 0; if (down) g_keyTurn[vk] = g_turn; else g_keyUp[vk] = GetTickCount64(); INPUT i = {}; i.type = INPUT_KEYBOARD; bool ext = vk > 255 || (vk >= 0x21 && vk <= 0x2E) || vk == 0xA3 || vk == 0xA5 || vk == 0x6F; vk &= 255; i.ki.wVk = (WORD)vk; i.ki.wScan = (WORD)MapVirtualKeyW(vk, 0); i.ki.dwFlags = (down ? 0 : KEYEVENTF_KEYUP) | (ext ? KEYEVENTF_EXTENDEDKEY : 0); SendInput(1, &i, sizeof i); }
+// Is the player at the real keyboard or mouse? What we press ourselves does not count. 1: keys, 2: mouse buttons, 4: the mouse moves
+API int guvr_real_keys() {
+    if (!Foreground()) return 0; ULONGLONG now = GetTickCount64(); int r = 0; static const BYTE keys[] = {'W', 'A', 'S', 'D', 'E', 'Q', 'F', 'R', 'C', 'I', VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_SPACE, VK_RETURN, VK_SHIFT, VK_CONTROL, VK_TAB};
+    for (BYTE k : keys) if ((GetAsyncKeyState(k) & 0x8000) && !g_key[k] && now - g_keyUp[k] > 250) r |= 1; bool swap = GetSystemMetrics(SM_SWAPBUTTON) != 0; for (int b = 0; b < 2; b++) if ((GetAsyncKeyState(((b == 0) != swap) ? VK_LBUTTON : VK_RBUTTON) & 0x8000) && !g_btn[0] && !g_btn[1] && now - g_btnUp[b] > 250) r |= 2;
+    static POINT last; static int far_; POINT p; if (GetCursorPos(&p)) { if (now - g_moved < 300) far_ = 0; else { int d = abs(p.x - last.x) + abs(p.y - last.y); far_ = d > 0 ? far_ + d : max(0, far_ - 1); if (far_ > 60) { r |= 4; far_ = 60; } } last = p; } return r;
+}
+// where the mouse is in the game picture, 0..1 from the top left. 0: outside
+API int guvr_mouse_at(float* o) { HWND w = GameWindow(); RECT c; POINT p; if (!w || !GetClientRect(w, &c) || c.right < 2 || c.bottom < 2 || !GetCursorPos(&p)) return 0; ScreenToClient(w, &p); o[0] = p.x / (float)(c.right - 1); o[1] = p.y / (float)(c.bottom - 1); return o[0] >= 0 && o[1] >= 0 && o[0] <= 1 && o[1] <= 1; }
+// asked: the player pressed something on a controller, that is a clear wish to play this game. Without it only the option brings the window to the front.
+API int guvr_focus(int asked) {
+    if (!g_front && !asked) return Foreground(); HWND w = GameWindow(); if (w && IsIconic(w)) ShowWindowAsync(w, SW_RESTORE); else if (Foreground()) return 1; if (!w) return 0;
     DWORD t = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), me = GetCurrentThreadId(); if (t && t != me) AttachThreadInput(me, t, TRUE); SetForegroundWindow(w); BringWindowToTop(w); if (t && t != me) AttachThreadInput(me, t, FALSE); if (Foreground()) return 1;
     // Windows keeps the focus with the program the player used last (often GUVR's own window). A tap on Alt lifts that lock, as many programs do it.
     INPUT k[2] = {}; k[0].type = k[1].type = INPUT_KEYBOARD; k[0].ki.wVk = k[1].ki.wVk = VK_MENU; k[1].ki.dwFlags = KEYEVENTF_KEYUP; SendInput(1, &k[0], sizeof(INPUT)); SetForegroundWindow(w); SendInput(1, &k[1], sizeof(INPUT)); BringWindowToTop(w);
@@ -258,7 +284,19 @@ API int guvr_focus() {
 }
 API void guvr_log(const char* s) { Log("%s", s); }
 static DWORD WINAPI MemoryWatch(void*);
-API void guvr_init(int simulate) { if (HANDLE t = CreateThread(0, 0, MemoryWatch, 0, 0, 0)) CloseHandle(t); g_sim = simulate != 0; g_simMode = simulate; g_done = CreateEventW(0, TRUE, TRUE, 0); Log("core init, simulate=%d, %d bit", simulate, (int)sizeof(void*) * 8); if (g_sim) g_state = Connected; }
+// the machine, for the log
+static void Machine() {
+    typedef LONG(WINAPI* FVer)(OSVERSIONINFOW*); OSVERSIONINFOW v = {sizeof v}; if (auto f = (FVer)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")) f(&v); MEMORYSTATUSEX m = {sizeof m}; GlobalMemoryStatusEx(&m);
+    Log("Windows %lu.%lu.%lu, memory %.1f of %.1f GB free", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, m.ullAvailPhys / 1073741824.0, m.ullTotalPhys / 1073741824.0);
+    ComPtr<IDXGIFactory1> f; if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&f)))) { ComPtr<IDXGIAdapter1> a; for (UINT i = 0; f->EnumAdapters1(i, a.ReleaseAndGetAddressOf()) == S_OK; i++) { DXGI_ADAPTER_DESC1 d; if (SUCCEEDED(a->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) Log("graphics card %u: %ls, %.1f GB", i, d.Description, d.DedicatedVideoMemory / 1073741824.0); } }
+}
+// Video memory of this game in MB: used, and what Windows grants it at the moment. 0: not known
+API int guvr_vram(float* o) {
+    static ComPtr<IDXGIAdapter3> a; static ID3D11Device* of; if (!g_dev) return 0; if (of != g_dev.Get()) { of = g_dev.Get(); a.Reset(); ComPtr<IDXGIDevice> d; ComPtr<IDXGIAdapter> b; if (SUCCEEDED(g_dev.As(&d)) && SUCCEEDED(d->GetAdapter(&b))) b.As(&a); }
+    DXGI_QUERY_VIDEO_MEMORY_INFO i = {}; if (!a || FAILED(a->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i)) || !i.Budget) return 0; o[0] = i.CurrentUsage / 1048576.f; o[1] = i.Budget / 1048576.f; return 1;
+}
+static DWORD WINAPI StallWatch(void*);
+API void guvr_init(int simulate) { if (HANDLE t = CreateThread(0, 0, StallWatch, 0, 0, 0)) CloseHandle(t); if (HANDLE t = CreateThread(0, 0, MemoryWatch, 0, 0, 0)) CloseHandle(t); g_sim = simulate != 0; g_simMode = simulate; g_done = CreateEventW(0, TRUE, TRUE, 0); Log("core init, simulate=%d, %d bit", simulate, (int)sizeof(void*) * 8); Machine(); if (g_sim) g_state = Connected; }
 API int guvr_poll() {
     if (g_state == Waiting && !g_connecting && GetTickCount64() > g_nextTry) { g_connecting = true; g_nextTry = GetTickCount64() + 3000; std::thread(TryConnect).detach(); }
     return g_state;
@@ -294,6 +332,43 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
 // Memory of this game in MB
 static float OwnMemory() { PROCESS_MEMORY_COUNTERS_EX c = {sizeof c}; return K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&c, sizeof c) ? c.PrivateUsage / 1048576.f : 0; }
 API float guvr_memory() { return OwnMemory(); }
+// ---- the game stands still: what does it hang on? ----
+// Each thread says what it is about to do; if no new frame begins for a while, that goes into the log together with the modules on its stack and how much was read from the disk meanwhile.
+static char g_mark[64] = "the game", g_rmark[32] = "idle"; static volatile ULONGLONG g_alive; static volatile DWORD g_mainId, g_rendId; static std::atomic<int> g_open{-1}; static int g_lost;
+API void guvr_mark(const char* s) { strncpy_s(g_mark, s, _TRUNCATE); }
+static void RMark(const char* s) { strncpy_s(g_rmark, s, _TRUNCATE); }
+static void StackOf(DWORD id, char* to, size_t n) {
+    *to = 0; HANDLE t = id ? OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, id) : nullptr; if (!t) return; static ULONG_PTR s[2049]; size_t k = 0;
+    if (SuspendThread(t) != (DWORD)-1) {   // nothing but copying until it runs again: it may hold any lock
+        CONTEXT c = {}; c.ContextFlags = CONTEXT_CONTROL;
+        if (GetThreadContext(t, &c)) {
+#ifdef _WIN64
+            ULONG_PTR ip = c.Rip, sp = c.Rsp;
+#else
+            ULONG_PTR ip = c.Eip, sp = c.Esp;
+#endif
+            s[k++] = ip; MEMORY_BASIC_INFORMATION m; if (VirtualQuery((void*)sp, &m, sizeof m) && m.State == MEM_COMMIT) { size_t w = min((size_t)2048, (size_t)((ULONG_PTR)m.BaseAddress + m.RegionSize - sp) / sizeof(ULONG_PTR)); memcpy(s + 1, (void*)sp, w * sizeof(ULONG_PTR)); k += w; }
+        }
+        ResumeThread(t);
+    }
+    CloseHandle(t); HMODULE last = nullptr; int said = 0;
+    for (size_t i = 0; i < k && said < 14; i++) {
+        MEMORY_BASIC_INFORMATION m; if (s[i] < 65536 || !VirtualQuery((void*)s[i], &m, sizeof m) || m.Type != MEM_IMAGE || !(m.Protect & 0xF0)) continue; HMODULE h = (HMODULE)m.AllocationBase; if (h == last) continue; last = h;
+        char p[MAX_PATH]; if (!GetModuleFileNameA(h, p, MAX_PATH)) continue; const char* b = strrchr(p, '\\'); char one[96]; sprintf_s(one, "%s%.60s+%llx", said ? " < " : "", b ? b + 1 : p, (unsigned long long)(s[i] - (ULONG_PTR)h)); strcat_s(to, n, one); said++;
+    }
+}
+static DWORD WINAPI StallWatch(void*) {
+    static const int at[] = {1500, 6000, 20000, 60000}; int step = 0, told = 0; ULONGLONG was = 0, start = 0; IO_COUNTERS io0 = {}; FILETIME a, b, k0, u0; auto t64 = [](FILETIME f) { return ((ULONGLONG)f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e7; };
+    for (;; Sleep(100)) {
+        ULONGLONG x = g_alive, now = GetTickCount64(); if (!x || g_state != Ready) { step = 0; was = x; continue; }
+        if (x != was) {
+            if (step) { IO_COUNTERS io = {}; GetProcessIoCounters(GetCurrentProcess(), &io); FILETIME k, u; GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u); Log("the game goes on after %.1f s (read %.0f MB, processor %.1f s)", (now - start) / 1000.f, (io.ReadTransferCount - io0.ReadTransferCount) / 1048576.f, t64(k) + t64(u) - t64(k0) - t64(u0)); }
+            was = x; start = x; step = 0; GetProcessIoCounters(GetCurrentProcess(), &io0); GetProcessTimes(GetCurrentProcess(), &a, &b, &k0, &u0); continue;
+        }
+        if (step > 3 || now < x + at[step] || told > 60) continue; if (!strncmp(g_mark, "waiting for the headset", 23) && at[step] < 6000) { if (step == 0) step = 1; continue; }   // taken off, for example
+        char s[1500]; step++; told++; StackOf(g_mainId, s, sizeof s); Log("the game stands still for %.1f s, at: %s | %s", (now - x) / 1000.f, g_mark, s); if (g_rendId && g_rendId != g_mainId) { StackOf(g_rendId, s, sizeof s); Log("  its render thread, at: %s | %s", g_rmark, s); }
+    }
+}
 // Last resort: a game that has eaten nearly everything takes the whole PC down with it, only the reset button helps then.
 static DWORD WINAPI MemoryWatch(void*) {
     for (float before = 0;; Sleep(1500)) {
@@ -311,8 +386,10 @@ API void guvr_terminate() { guvr_quit(); TerminateProcess(GetCurrentProcess(), 0
 static void SetPeriod(float s);
 // Blocks until the runtime wants the next frame. Returns -1: nothing to do, else frame slot. out: 2x(pos xyz, quat xyzw), 2x(fov l r u d tangents), render flag
 API int guvr_begin_frame(float* out) {
-    if (g_state != Ready) return -1;
-    if (WaitForSingleObject(g_done, 200) != WAIT_OBJECT_0) return -1;   // render thread still owns the previous frame
+    if (g_state != Ready) return -1; g_mainId = GetCurrentThreadId();
+    // The render thread still owns the previous frame. If it is not even at it, the call to it got lost on the way (device reset, window rebuilt): without a second call both would wait for ever. -2: call it again
+    if (WaitForSingleObject(g_done, 200) != WAIT_OBJECT_0) { if (g_open >= 0 && ++g_lost >= 5) { g_lost = 0; static int said; if (said++ < 10) Log("the call to the render thread got lost, once more"); return -2; } return -1; }
+    g_lost = 0; g_alive = GetTickCount64(); guvr_mark("waiting for the headset");
     Frame& f = g_fr[g_slot = (g_slot + 1) & 3]; f = Frame(); bool fresh = true;
     if (g_sim) {
         f.render = true; for (int i = 0; i < 2; i++) { XrView v{XR_TYPE_VIEW}; v.pose.orientation.w = 1; v.pose.position.x = i ? .032f : -.032f; float a = .82f, b = .70f; v.fov = {i ? -b : -a, i ? a : b, .78f, -.78f}; 
@@ -344,7 +421,7 @@ API int guvr_begin_frame(float* out) {
     static float fx = 1, fy = 1; g_symOn = g_sym != 0; if (!g_symOn) fx = fy = 1; else if (fresh) { auto& a = g_view[0].fov; float w0 = tanf(a.angleRight) - tanf(a.angleLeft), h0 = tanf(a.angleUp) - tanf(a.angleDown); if (w0 > .1f && h0 > .1f) { float h = 0, v = 0; for (auto& e : g_view) { h = max(h, max(e.fov.angleRight, -e.fov.angleLeft)); v = max(v, max(e.fov.angleUp, -e.fov.angleDown)); } for (auto& e : g_view) e.fov = {-h, h, v, -v}; fx = 2 * tanf(h) / w0; fy = 2 * tanf(v) / h0; } }
     { int nw = (int)(g_w * fx) & ~3, nh = (int)(g_h * fy) & ~3; if (abs(nw - g_ew) > g_w / 100 || abs(nh - g_eh) > g_h / 100) { g_ew = nw; g_eh = nh; Log("eye pictures %dx%d%s", nw, nh, g_symOn ? ", same field of view for both eyes" : ""); } } { float k = min(g_out.load(), min((float)max(g_maxW, g_ew) / g_ew, (float)max(g_maxH, g_eh) / g_eh)); f.ew = (int)(g_ew * k) & ~3; f.eh = (int)(g_eh * k) & ~3; } g_beat = GetTickCount64();
     if (g_sim) SimInput(); else ReadInput(f.time);
-    ResetEvent(g_done); float* o = out;
+    ResetEvent(g_done); g_open = g_slot; g_alive = GetTickCount64(); guvr_mark("Uni2VR"); float* o = out;
     for (int i = 0; i < 2; i++) { f.view[i] = g_view[i]; auto& p = g_view[i].pose; float q[7] = {p.position.x, p.position.y, p.position.z, p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w}; memcpy(o, q, sizeof q); o += 7; }
     for (int i = 0; i < 2; i++) { auto& a = g_view[i].fov; *o++ = tanf(a.angleLeft); *o++ = tanf(a.angleRight); *o++ = tanf(a.angleUp); *o++ = tanf(a.angleDown); }
     *o = f.render ? 1.f : 0.f; return g_slot;
@@ -359,7 +436,8 @@ static std::atomic<float> g_curve{0}; API void guvr_curve(float r) { g_curve = r
 static std::atomic<float> g_period{0}; API float guvr_period() { return g_period; }
 // quads: UI and menu, each pos xyz, quat xyzw, width, height (metres, OpenXR axes). white: the panel once more on white ground.
 // more: [0] middle of the panel may go into the world, [1..12], [13..24] its centre, x and y axis as clip coordinates per eye, [25..32], [33..40] per eye: valid, rotation, position in the world
-API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) { Frame& f = g_fr[slot & 3]; void* t[5] = {l, r, ui, menu, white}; t[3] = nullptr; f.menu = menu != nullptr; f.curve = g_curve; for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i]; if (quads) memcpy(f.quad, quads, sizeof f.quad); if (more) memcpy(f.more, more, sizeof f.more); else memset(f.more, 0, sizeof f.more); }
+static void* g_gui; API int guvr_gui(void* t) { g_gui = g_dev9 || g_postState != 2 ? nullptr : t; return g_gui != nullptr; }   // the old GUI of the next frame; 0: the panel needs it drawn in
+API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) { Frame& f = g_fr[slot & 3]; void* t[5] = {l, r, ui, menu, white}; t[3] = nullptr; f.gui = (ID3D11Texture2D*)g_gui; g_gui = nullptr; f.menu = menu != nullptr; f.curve = g_curve; for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i]; if (quads) memcpy(f.quad, quads, sizeof f.quad); if (more) memcpy(f.more, more, sizeof f.more); else memset(f.more, 0, sizeof f.more); }
 
 static void SetPeriod(float s) { g_period = s; }
 static int g_scrPhase; static bool g_scrAsked; static ComPtr<ID3D11Texture2D> g_ground[2];
@@ -368,12 +446,13 @@ API void guvr_grounds(void* black, void* white) { g_ground[0] = (ID3D11Texture2D
 static void FillGrounds() { for (int i = 0; i < 2; i++) if (g_ground[i]) { D3D11_TEXTURE2D_DESC d; g_ground[i]->GetDesc(&d); CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS ? DXGI_FORMAT_B8G8R8A8_UNORM : d.Format); ComPtr<ID3D11RenderTargetView> v; if (FAILED(g_dev->CreateRenderTargetView(g_ground[i].Get(), &rd, &v))) continue; float c[4] = {(float)i, (float)i, (float)i, 0}; g_ctx->ClearRenderTargetView(v.Get(), c); } }
 static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
     if (slot >= 64) { if (slot & 2) { FillGrounds(); return; } g_scrPhase = slot & 1; g_scrAsked = true; return; }   // the window was given its ground for this frame
+    { int want = slot; if (!g_open.compare_exchange_strong(want, -1)) return; } g_rendId = GetCurrentThreadId(); RMark("starting the picture");   // called twice: only once
     Frame& f = g_fr[slot & 3]; if (g_dev9 && f.render) Cross9((IDirect3DTexture9* const*)f.tex9, f.tex); ComPtr<ID3DDeviceContextState> old; g_ctx1->SwapDeviceContextState(g_cs.Get(), &old);
     if (!g_sim) { XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO}; XrResult r = xrBeginFrame(g_ses, &bi); if (XR_FAILED(r)) Log("xrBeginFrame %d", r); }
     if (f.ew && f.render && (g_tgt[0].w != f.ew || g_tgt[0].h != f.eh)) for (int i = 0; i < 2; i++) { Target n; if (!MakeTarget(n, f.ew, f.eh)) { Log("eye pictures: new size not possible"); g_out = 1; if (n.sc) xrDestroySwapchain(n.sc); break; } g_tgt[i].rtv.clear(); if (g_tgt[i].sc) xrDestroySwapchain(g_tgt[i].sc); g_tgt[i] = n; }
     bool eyes = f.render && f.tex[0] && f.tex[1], ui = f.render && f.tex[2], menu = f.render && f.menu; if (menu) { f.tex[3] = MenuPicture(); menu = f.tex[3] != nullptr; }
-    if (ui) { MergeUi(f.tex[2].Get(), f.tex[4].Get()); FindIcon(f.more[0] > .5f); } else { g_uiOk = false; g_hole = 0; }
-    for (int i = 0; i < 4; i++) {
+    if (ui) { MergeUi(f.tex[2].Get(), f.tex[4].Get(), f.gui.Get()); g_holeX = g_holeY = 0; if (f.more[0] > 1.5f) { /* carried out of an inventory: what hangs on the cursor */ g_hole = g_uiOk ? .11f : 0; g_holeX = f.more[41]; g_holeY = f.more[42]; } else FindIcon(f.more[0] > .5f); } else { g_uiOk = false; g_hole = 0; }
+    RMark("pictures to the headset"); for (int i = 0; i < 4; i++) {
         if (i < 2 ? !eyes : i == 2 ? !ui : !menu) continue; Target& t = g_tgt[i]; uint32_t ix = 0;
         if (!g_sim) { if (XR_FAILED(XRC(xrAcquireSwapchainImage(t.sc, nullptr, &ix)))) { eyes = false; continue; } XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 1000000000; XRC(xrWaitSwapchainImage(t.sc, &wi)); }
         if (i < 2) { auto& a = f.view[i].fov; float tn[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn); DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12); } else if (i == 2 && g_uiOk) DrawPanel(t.rtv[ix].Get(), t.w, t.h); else { Blit(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i == 3 ? 3 : -1); if (i == 3) MenuDot(t.rtv[ix].Get(), t.w, t.h); } if (!g_sim) XRC(xrReleaseSwapchainImage(t.sc, nullptr));
@@ -393,10 +472,10 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
             if (g_round) { cy.layerFlags = q.layerFlags; cy.space = q.space; cy.eyeVisibility = q.eyeVisibility; cy.subImage = q.subImage; cy.pose.orientation = o; cy.pose.position = c; cy.radius = r; cy.centralAngle = all; cy.aspectRatio = q.size.width / q.size.height; ly[n++] = (XrCompositionLayerBaseHeader*)&cy; }
             else for (int k = 0; k < 12; k++) { auto& s = st[k] = q; float half = all / 24, a = (k + .5f) * 2 * half - all / 2, d = r * cosf(half); XrVector3f p = turn(d * sinf(a), -d * cosf(a)); s.pose.position = {c.x + p.x, c.y + p.y, c.z + p.z}; float sn = sinf(-a / 2), cs = cosf(a / 2); s.pose.orientation = {o.x * cs - o.z * sn, o.y * cs + o.w * sn, o.z * cs + o.x * sn, o.w * cs - o.y * sn}; s.size.width = 2 * r * sinf(half); int w = g_tgt[2].w / 12; s.subImage.imageRect = {{k * w, 0}, {w, g_tgt[2].h}}; ly[n++] = (XrCompositionLayerBaseHeader*)&s; }
         } else if (ui) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[0]; if (menu) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[1];
-        XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO}; ei.displayTime = f.time; ei.environmentBlendMode = g_blend; ei.layerCount = n; ei.layers = ly; XrResult r = xrEndFrame(g_ses, &ei);
+        XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO}; ei.displayTime = f.time; ei.environmentBlendMode = g_blend; ei.layerCount = n; ei.layers = ly; RMark("handing over to the headset"); XrResult r = xrEndFrame(g_ses, &ei);
         static XrResult last = XR_SUCCESS; if (r != last) Log("xrEndFrame %d (layers %u)", r, n); last = r; if (++g_count == 1) Log("first frame submitted");
     }
-    for (auto& x : f.tex) x.Reset(); g_ctx1->SwapDeviceContextState(old.Get(), nullptr); SetEvent(g_done);
+    for (auto& x : f.tex) x.Reset(); f.gui.Reset(); g_ctx1->SwapDeviceContextState(old.Get(), nullptr); RMark("the game"); SetEvent(g_done);
 }
 API void* guvr_render_event() { return (void*)OnRenderEvent; }
 // Unity 4 cannot call a plugin on its render thread. The game's own Present runs there, after everything that was drawn in the frame.

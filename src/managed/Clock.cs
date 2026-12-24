@@ -14,7 +14,7 @@ namespace GUVR
             if (g == null) return delegate { return 0f; };
             if (p.PropertyType == typeof(float)) return (Func<float>)Delegate.CreateDelegate(typeof(Func<float>), g);
             if (p.PropertyType == typeof(double)) { Func<double> d = (Func<double>)Delegate.CreateDelegate(typeof(Func<double>), g); Native.guvr_log("the engine counts Time." + name + " in double"); return delegate { return (float)d(); }; }
-            return delegate { return Convert.ToSingle(g.Invoke(null, null)); };
+            return delegate { return Plain.Number(g.Invoke(null, null)); };
         }
         static readonly Func<float> unscaled = Bind("unscaledTime"), game = Bind("time"), fix = Bind("fixedTime");
         public static float unscaledTime { get { return unscaled(); } }

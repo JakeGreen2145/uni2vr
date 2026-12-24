@@ -10,7 +10,7 @@
 static HINSTANCE g_self; static std::wstring g_dir, g_log; static GuvrShared* g_shm;   // g_dir: folder of this DLL
 static void Log(const char* fmt, ...) {
     char b[1024]; va_list a; va_start(a, fmt); _vsnprintf_s(b, _TRUNCATE, fmt, a); va_end(a);
-    FILE* f = nullptr; _wfopen_s(&f, g_log.c_str(), L"a"); if (f) { fprintf(f, "loader: %s\n", b); fclose(f); }
+    FILE* f = nullptr; _wfopen_s(&f, g_log.c_str(), L"a"); if (f) { SYSTEMTIME t; GetLocalTime(&t); fprintf(f, "%02d:%02d:%02d.%03d loader: %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, b); fclose(f); }
 }
 static void Status(const char* s) { Log("%s", s); if (g_shm) strncpy_s(g_shm->status, s, _TRUNCATE); }
 static std::string U8(const std::wstring& w) {
@@ -32,15 +32,18 @@ static int UnityMajor(int& minor) {
 }
 static bool g_il2cpp;
 // IL2CPP games carry no .NET runtime. The one that belongs to Windows comes in and runs GUVR next to the game.
-static void StartClr() {
-    LoadLibraryW((g_dir + L"\\openxr_loader.dll").c_str()); if (!LoadLibraryW((g_dir + L"\\guvr_core.dll").c_str())) { Log("guvr_core.dll error %lu", GetLastError()); Status("Error: guvr_core.dll does not load"); return; }
+static bool StartClr() {   // false: the game is not that far yet
+    LoadLibraryW((g_dir + L"\\openxr_loader.dll").c_str()); if (!LoadLibraryW((g_dir + L"\\guvr_core.dll").c_str())) { Log("guvr_core.dll error %lu", GetLastError()); Status("Error: guvr_core.dll does not load"); return true; }
     HMODULE m = LoadLibraryW(L"mscoree.dll"); auto make = m ? (CLRCreateInstanceFnPtr)GetProcAddress(m, "CLRCreateInstance") : nullptr; ICLRMetaHost* meta = nullptr; ICLRRuntimeInfo* info = nullptr; ICLRRuntimeHost* host = nullptr; DWORD ret = 0; HRESULT r = E_FAIL;
     if (make && SUCCEEDED(r = make(CLSID_CLRMetaHost, IID_ICLRMetaHost, (void**)&meta)) && SUCCEEDED(r = meta->GetRuntime(L"v4.0.30319", IID_ICLRRuntimeInfo, (void**)&info)) && SUCCEEDED(r = info->GetInterface(CLSID_CLRRuntimeHost, IID_ICLRRuntimeHost, (void**)&host)) && SUCCEEDED(r = host->Start()))
         r = host->ExecuteInDefaultAppDomain((g_dir + L"\\GUVR.Il2Cpp.dll").c_str(), L"GUVR.Boot", L"Start", L"", &ret);
-    if (FAILED(r)) { Log(".NET runtime: 0x%08lx", r); Status("Error: the .NET runtime does not start in the game"); } else if (ret) Status("Error at startup in the game, see log"); else Log("managed part started (IL2CPP)");
+    if (FAILED(r)) { Log(".NET runtime: 0x%08lx", r); Status("Error: the .NET runtime does not start in the game"); } else if (ret == 2) return false; else if (ret) Status("Error at startup in the game, see log"); else Log("managed part started (IL2CPP)");
+    return true;
 }
+static volatile LONG g_busy;
 static void StartManaged(P domain) {
-    if (g_il2cpp) { StartClr(); return; }
+    if (g_il2cpp) { if (!StartClr()) { g_after = GetTickCount64() + 500; g_busy = 0; } else g_started = 1; return; }
+    g_started = 1;
     LoadLibraryW((g_dir + L"\\openxr_loader.dll").c_str());
     if (!LoadLibraryW((g_dir + L"\\guvr_core.dll").c_str())) { Log("guvr_core.dll error %lu", GetLastError()); Status("Error: guvr_core.dll does not load"); return; }
     int minor = 0, major = UnityMajor(minor); const wchar_t* dll = major == 4 ? (minor < 6 ? L"\\GUVR.Managed43.dll" : L"\\GUVR.Managed4.dll") : L"\\GUVR.Managed.dll"; Log("exe version %d.%d", major, minor);
@@ -54,7 +57,7 @@ static void StartManaged(P domain) {
 }
 // Runs on the window thread = Unity's main thread, between two frames.
 static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
-    if (code >= 0 && !g_started && GetTickCount64() > g_after) { P d = m_domain_get(); if (d && InterlockedExchange(&g_started, 1) == 0) StartManaged(d); }
+    if (code >= 0 && !g_started && GetTickCount64() > g_after) { P d = m_domain_get(); if (d && InterlockedExchange(&g_busy, 1) == 0) StartManaged(d); }
     return CallNextHookEx(nullptr, code, w, l);
 }
 static HWND g_wnd;
@@ -64,10 +67,26 @@ static BOOL CALLBACK OnDialog(HWND h, LPARAM) { DWORD p = 0; GetWindowThreadProc
 // "Failed to initialize player": the game was built without the graphics interface it has been told to use
 static bool g_failed;
 static BOOL CALLBACK OnFailed(HWND h, LPARAM) { DWORD p = 0; GetWindowThreadProcessId(h, &p); wchar_t c[16] = L"", t[32] = L""; GetClassNameW(h, c, 16); GetWindowTextW(h, t, 32); if (p != GetCurrentProcessId() || !IsWindowVisible(h) || wcscmp(c, L"#32770") || wcscmp(t, L"Error") || GetDlgItem(h, 1016)) return TRUE; g_failed = true; return FALSE; }
+// Launchers hand the player's name, account and one-time password over on the command line (Epic: -AUTH_PASSWORD=..., -epicusername=...). None of that belongs in a log that gets passed on.
+static std::string Plain(const std::string& s)
+{
+    std::string r; size_t i = 0;
+    while (i < s.size())
+    {
+        size_t e = i; bool q = false; while (e < s.size() && (q || s[e] != ' ')) { if (s[e] == '"') q = !q; ++e; }
+        std::string t = s.substr(i, e - i), l = t; for (char& c : l) c = (char)tolower((unsigned char)c); size_t v = t.find('=');
+        if (v != std::string::npos) for (const char* w : { "auth", "epic", "user", "account", "token", "pass", "ticket", "login" }) { size_t p = l.find(w); if (p != std::string::npos && p < v) { t = t.substr(0, v + 1) + "..."; break; } }
+        r += t; while (e < s.size() && s[e] == ' ') { r += ' '; ++e; } i = e;
+    }
+    return r;
+}
 static DWORD WINAPI Main(void*) {
     g_shm = OpenShared(); if (!g_shm || g_shm->magic != GUVR_MAGIC) return 0;
-    wchar_t e[MAX_PATH]; GetModuleFileNameW(nullptr, e, MAX_PATH); std::wstring n = GameKey(); g_log = std::wstring(g_shm->root) + L"\\logs\\" + n + L".log"; DeleteFileW(g_log.c_str());
-    g_shm->gamePid = GetCurrentProcessId(); Log("%s, pid %lu, %d bit", U8(e).c_str(), GetCurrentProcessId(), (int)sizeof(void*) * 8);
+    wchar_t e[MAX_PATH]; GetModuleFileNameW(nullptr, e, MAX_PATH);
+    // One copy of a game in the headset is enough: two draw into each other, and everything is seen double. The first one holds this mark as long as it runs.
+    { std::wstring one = L"Local\\Uni2VR_Game_"; for (wchar_t* c = e; *c; c++) one += *c == L'\\' ? L'/' : (wchar_t)towlower(*c); HANDLE h = CreateMutexW(nullptr, FALSE, one.c_str()); if (h && GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(h); g_shm->early = 0; return 0; } }
+    std::wstring n = GameKey(); g_log = std::wstring(g_shm->root) + L"\\logs\\" + n + L".log"; { std::wstring old = std::wstring(g_shm->root) + L"\\logs\\" + n + L".previous.log"; MoveFileExW(old.c_str(), (std::wstring(g_shm->root) + L"\\logs\\" + n + L".older.log").c_str(), MOVEFILE_REPLACE_EXISTING); MoveFileExW(g_log.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING); }   /* the last two runs stay: a crash is often noticed only after the next start */
+    g_shm->gamePid = GetCurrentProcessId(); { SYSTEMTIME t; GetLocalTime(&t); Log("Uni2VR %s, %04d-%02d-%02d", GUVR_VERSION, t.wYear, t.wMonth, t.wDay); } Log("%s, pid %lu, %d bit", U8(e).c_str(), GetCurrentProcessId(), (int)sizeof(void*) * 8); Log("command line: %s", Plain(U8(GetCommandLineW())).c_str());
     // The host started the game and holds it: what must be in place before the game creates its graphics happens now, then the status lets it run.
     if (!FindMono() && !GetModuleHandleW(L"GameAssembly.dll") && g_shm->early) {
         LoadLibraryW((g_dir + L"\\openxr_loader.dll").c_str()); HMODULE c = LoadLibraryW((g_dir + L"\\guvr_core.dll").c_str()); auto f = c ? (int(*)())GetProcAddress(c, "guvr_early9") : nullptr; if (f) f(); else Log("guvr_core.dll early: error %lu", GetLastError()); g_shm->early = 0;

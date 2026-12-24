@@ -48,7 +48,7 @@ namespace GUVR
                 best = score; bestHead = h; bestModel = a != null ? a.transform : null; bestSure = c != null || Marked(r.transform); bestRoot = c != null ? c.transform : b != null ? b.transform : a != null ? a.transform : r.transform.parent != null ? r.transform.parent : r.transform; skin = r;
             }
             if (bestHead != head) { Show(); smooth = false; if (skin != null) { Vector3 e = skin.bounds.size; size = Mathf.Clamp(Mathf.Max(e.x, Mathf.Max(e.y, e.z)), .3f, 12f); } }
-            head = bestHead; root = bestRoot; model = bestModel != null && root != null && bestModel.IsChildOf(root) ? bestModel : root; sure = bestSure; if (head != lastHead) { lastHead = head; refused = 0; } string s = head == null ? "no character with a head found" : "character: " + root.name + ", head " + head.name + ", size " + size.ToString("F1"); if (s != told) { told = s; Native.guvr_log("own eyes: " + s); }
+            head = bestHead; root = bestRoot; model = bestModel != null && root != null && bestModel.IsChildOf(root) ? bestModel : root; sure = bestSure; if (head != lastHead) { lastHead = head; refused = 0; } string s = head == null ? "no character with a head found" : "character: " + root.name + ", head " + head.name + ", size " + size.Txt("F1"); if (s != told) { told = s; Native.guvr_log("own eyes: " + s); }
         }
         static Quaternion Flat(Quaternion q) { return Quaternion.Euler(0, Rig.Yaw(q), 0); }
 
@@ -72,8 +72,18 @@ namespace GUVR
             float k = size / 1.75f; eye = root.position + y * (local + new Vector3(0, Cfg.F("BodyUp", .08f), Cfg.F("BodyForward", .05f)) * k); return true;
         }
         // Skinned meshes are computed between the last script and the rendering, so the head has to shrink before that.
-        public static void Hide() { Turn(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Cfg.B("HideHead", true)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
-        public static void Show() { Unturn(); if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
+        // Option: the player's own figure is not drawn at all. What hangs on the camera (arms and weapon of a first person game) stays.
+        static readonly List<Renderer> skins = new List<Renderer>(), off = new List<Renderer>(); static Transform skinsOf; static float skinsAt; static bool saidGone;
+        static void Vanish()
+        {
+            if (off.Count > 0 || Rig.I == null || !Cfg.B("HideBody", false)) return; Transform of = Rig.I.FirstPerson ? Rig.I.PlayerBody : model, cam = Rig.I.Main == null ? null : Rig.I.Main.transform; if (of == null) return;
+            if (of != skinsOf || Time.unscaledTime > skinsAt) { skinsOf = of; skinsAt = Time.unscaledTime + 2; skins.Clear(); foreach (Renderer r in of.GetComponentsInChildren<Renderer>()) if (r != null && (cam == null || !r.transform.IsChildOf(cam))) skins.Add(r); if (!saidGone && skins.Count > 0) { saidGone = true; Native.guvr_log("player body hidden: " + of.name + ", " + skins.Count + " parts"); } }
+            foreach (Renderer r in skins) if (r != null && r.enabled) { r.enabled = false; off.Add(r); }
+        }
+        public static void Hurry() { skinsAt = 0; }
+        static void Appear() { if (off.Count == 0) return; foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
+        public static void Hide() { Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Cfg.B("HideHead", true)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
+        public static void Show() { Unturn(); Appear(); if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
         // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, about the eyes. Many games keep
         // the figure facing their own way (or turn it back), and looking down the body would stand crosswise. The game never sees the turn: right after the eyes it is back.
         static bool turnedOn; static Vector3 turnPos; static Quaternion turnRot; static Transform turnT;

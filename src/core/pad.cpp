@@ -19,8 +19,9 @@ typedef DWORD(WINAPI* FGet)(DWORD, XINPUT_STATE*); typedef DWORD(WINAPI* FSet)(D
 static const int N = 6; static FGet o_get[N]; static FSet o_set[N]; static FCaps o_caps[N]; static volatile LONG g_seen;
 // who asks what, each combination once
 static void Asked(int what, DWORD u) { static volatile LONG seen[4]; LONG bit = 1 << ((u & 3) * 2 + (g_on ? 1 : 0)); if (u < 4 && !(InterlockedOr(&seen[what], bit) & bit) && u == 0) Log("XInput %s asked, pad %s", what == 0 ? "state" : what == 1 ? "capabilities" : "extended capabilities", g_on ? "on" : "off"); }
+float g_simPad[8]; static volatile bool g_block;   // g_block: our menu is open, the game gets nothing from any gamepad
 static DWORD Get(FGet o, DWORD u, XINPUT_STATE* s) {
-    Asked(0, u);
+    Asked(0, u); if (g_block && s) { DWORD r = o ? o(u, s) : ERROR_DEVICE_NOT_CONNECTED; if (r == ERROR_SUCCESS || (!u && g_on)) { DWORD n = r == ERROR_SUCCESS ? s->dwPacketNumber : 0; ZeroMemory(s, sizeof *s); s->dwPacketNumber = n + g_packet; return ERROR_SUCCESS; } return r; }
     DWORD r = o ? o(u, s) : ERROR_DEVICE_NOT_CONNECTED; if (u || !s || !g_on) return r;
     if (InterlockedExchange(&g_seen, 1) == 0) Log("game reads the gamepad through XInput");
     if (r != ERROR_SUCCESS) ZeroMemory(s, sizeof *s);
@@ -117,13 +118,13 @@ static bool WalkAxis(P n, float& v) {
         float w = p >= 2 ? (g_walk ? g_wx : g_wlx) : (g_walk ? g_wy : g_wly); if (p == 1 || p == 2) w = -w; if (a.invert) w = -w; if (!g_waxis) Log("walking: the game takes exact directions"); if (g_walk) { g_waxis = GetTickCount(); v = w; } else v = max(-fabsf(w), min(fabsf(w), v)); return true; } return false; }
 static bool WalkHeld(int k, char& r) { if (!g_walk) return false; for (int i = 0; i < 4; i++) if (k == g_wcode[i]) { static bool said; if (!said) { said = true; Log("walking: the game asks for single keys"); } r = g_wk[i]; return true; } return false; }
 static float Mix(float a, P n) { Ask(n); if (WalkAxis(n, a)) return a; if (!g_on) return a; float b = AxisValue(Str(n)); if (b && !g_seen2) { g_seen2 = true; Log("game reads the gamepad through UnityEngine.Input"); } return fabsf(b) > fabsf(a) ? b : a; }
-static float h_ax(P n) { return Mix(o_ax(n), n); }
-static float h_axr(P n) { return Mix(o_axr(n), n); }
-static char h_b(P n) { Ask(n); return o_b(n) || (g_on && Held(g_pad, Str(n))); }
-static char h_bd(P n) { Ask(n); if (o_bd(n)) return 1; if (!g_on) return 0; std::string s = Str(n); return Held(g_pad, s) && !Held(g_prev, s); }
+static float h_ax(P n) { float v = Mix(o_ax(n), n); return g_block ? 0 : v; }
+static float h_axr(P n) { float v = Mix(o_axr(n), n); return g_block ? 0 : v; }
+static char h_b(P n) { Ask(n); if (g_block) return 0; return o_b(n) || (g_on && Held(g_pad, Str(n))); }
+static char h_bd(P n) { Ask(n); if (g_block) return 0; if (o_bd(n)) return 1; if (!g_on) return 0; std::string s = Str(n); return Held(g_pad, s) && !Held(g_prev, s); }
 static char h_bu(P n) { Ask(n); if (o_bu(n)) return 1; if (!g_on) return 0; std::string s = Str(n); return !Held(g_pad, s) && Held(g_prev, s); }
-static char h_k(int k) { AskKey(k); char w; if (WalkHeld(k, w)) return w; return o_k(k) || (g_on && Key(g_pad, k)); }
-static char h_kd(int k) { AskKey(k); return o_kd(k) || (g_on && Key(g_pad, k) && !Key(g_prev, k)); }
+static char h_k(int k) { AskKey(k); if (g_block && k >= 330) return 0; char w; if (WalkHeld(k, w)) return w; return o_k(k) || (g_on && Key(g_pad, k)); }
+static char h_kd(int k) { AskKey(k); if (g_block && k >= 330) return 0; return o_kd(k) || (g_on && Key(g_pad, k) && !Key(g_prev, k)); }
 static char h_ku(int k) { AskKey(k); return o_ku(k) || (g_on && !Key(g_pad, k) && Key(g_prev, k)); }
 // GetKey("joystick 1 button 0"): the way InControl asks for buttons
 static char (*o_ks)(P), (*o_kds)(P), (*o_kus)(P);
@@ -201,6 +202,13 @@ API void guvr_pad_early() { static volatile LONG done; if (InterlockedExchange(&
 API void guvr_pad_init(void* type) {
     guvr_pad_early();
     HMODULE mono = nullptr; for (auto n : {L"mono.dll", L"mono-2.0-bdwgc.dll", L"mono-2.0-sgen.dll", L"mono-2.0-boehm.dll"}) if (!mono) mono = GetModuleHandleW(n); if (mono && type) HookUnityInput(mono, type); else if (HMODULE g = GetModuleHandleW(L"GameAssembly.dll")) HookIl2cpp(g);
+}
+API void guvr_pad_block(int on) { g_block = on != 0; }
+// The real gamepad on the desk, untouched by us: buttons, triggers, sticks. Empty slots are asked rarely, that takes Windows long.
+API int guvr_real_pad(float* o) {
+    memset(o, 0, 7 * sizeof(float)); if (g_simPad[7]) { memcpy(o, g_simPad, 7 * sizeof(float)); return 1; } FGet f = nullptr; for (int i = 0; i < 3 && !f; i++) f = o_get[i]; if (!f) return 0; static int at = -1; static ULONGLONG next; XINPUT_STATE s;
+    if (at < 0) { if (GetTickCount64() < next) return 0; next = GetTickCount64() + 3000; for (DWORD u = 0; u < 4 && at < 0; u++) if (f(u, &s) == ERROR_SUCCESS) { at = (int)u; Log("a real gamepad is connected (number %d)", at + 1); } if (at < 0) return 0; }
+    if (f(at, &s) != ERROR_SUCCESS) { Log("the real gamepad is gone"); at = -1; return 0; } auto n = [](SHORT v) { return fabsf(v / 32767.f) < .22f ? 0 : v / 32767.f; }; auto& g = s.Gamepad; o[0] = g.wButtons; o[1] = g.bLeftTrigger / 255.f; o[2] = g.bRightTrigger / 255.f; o[3] = n(g.sThumbLX); o[4] = n(g.sThumbLY); o[5] = n(g.sThumbRX); o[6] = n(g.sThumbRY); return 1;
 }
 // Called once per frame, at its end: the next frame sees the new state, button edges last exactly one frame.
 API void guvr_pad(int on, int buttons, float lt, float rt, float lx, float ly, float rx, float ry) {

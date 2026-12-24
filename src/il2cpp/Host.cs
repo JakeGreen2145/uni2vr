@@ -7,11 +7,15 @@ namespace GUVR
 {
     public static class Boot
     {
+        static int tries;
         // started by the loader on Unity's main thread. A crash inside the game's library counts as an error like any other: it shows up in the log with the way to it.
         [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions, System.Security.SecurityCritical]
         public static int Start(string unused)
         {
             System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;   // like Unity's own: numbers with a point
+            // The window of some games is there before the game's own code is (Electrician Simulator): then its classes cannot be read yet. 2 = try again in a moment.
+            if (tries++ < 60) try { IntPtr k = Il.Class("UnityEngine.Application"); if (k == IntPtr.Zero) throw new Exception("no classes"); Il.Method(k, "get_unityVersion", 0); Il.Method(Il.Class("UnityEngine.SystemInfo"), "get_graphicsDeviceVersion", 0); }
+                catch (Exception e) { if (tries == 1) Native.guvr_log("the game is not ready yet: " + e.Message); Il.Forget(); return 2; }
             try { Il.Direct = Il.il2cpp_resolve_icall("UnityEngine.Component::get_transform_Injected") != IntPtr.Zero; Entry.Init(); return 0; }
             catch (Exception e) { Native.guvr_log("start: " + e); return 1; }
         }

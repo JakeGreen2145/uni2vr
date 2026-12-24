@@ -28,13 +28,15 @@ namespace GUVR
             for (int i = 0; i < all.Count; i++)
             {
                 Twin t = all[i]; Camera c = t.cam; if (t.inner || c == null || main == null || c == main || !c.gameObject.activeInHierarchy || c.targetTexture == null) { t.on = t.known = false; continue; }
-                if (Mathf.Abs(c.projectionMatrix[1, 1] * Mathf.Tan(fov * Mathf.Deg2Rad / 2) - 1) > .02f) { t.on = t.known = false; continue; }
+                // the lens of the player's camera: its field of view, or the very matrix when the game warps it (All the Delicate Duplicates changes it all the time, the sky camera with it)
+                if (Mathf.Abs(c.projectionMatrix[1, 1] * Mathf.Tan(fov * Mathf.Deg2Rad / 2) - 1) > .02f && !SameLens(c.projectionMatrix, main.projectionMatrix)) { t.on = t.known = false; continue; }
                 Vector3 cp = c.transform.position; Quaternion cq = c.transform.rotation; if (!t.known) { Keep(t, p, q, cp, cq); t.known = true; continue; }
                 Quaternion r = t.cq * Quaternion.Inverse(t.mq); float way = (p - t.mp).magnitude, turn = Off(q, t.mq); bool same = Off(r * q, cq) < .004f && (t.cp + r * (p - t.mp) - cp).magnitude < .01f + way * .01f;
                 if (same) { if (turn > .01f || way > .05f) { t.bad = 0; if (!t.on) { t.on = true; if (!t.told) { t.told = true; Native.guvr_log("camera " + c.name + " moves with the player's camera into a picture: drawn for each eye"); } } Keep(t, p, q, cp, cq); } }
                 else { Keep(t, p, q, cp, cq); if (++t.bad > 10) t.on = false; }   // once: the player went through the portal
             }
         }
+        static bool SameLens(Matrix4x4 a, Matrix4x4 b) { return b[1, 1] > 1e-3f && Mathf.Abs(a[0, 0] - b[0, 0]) < .02f * Mathf.Abs(b[0, 0]) && Mathf.Abs(a[1, 1] - b[1, 1]) < .02f * b[1, 1]; }
         static void Keep(Twin t, Vector3 p, Quaternion q, Vector3 cp, Quaternion cq) { t.mp = p; t.mq = q; t.cp = cp; t.cq = cq; }
         static float Off(Quaternion a, Quaternion b) { return (a * Vector3.forward - b * Vector3.forward).magnitude + (a * Vector3.up - b * Vector3.up).magnitude; }
 

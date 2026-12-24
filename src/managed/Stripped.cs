@@ -14,7 +14,7 @@ namespace GUVR
 #if !IL2CPP
             DateTime t0 = DateTime.Now; int n = 0;
             const BindingFlags all = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-            Type[] types = Types(); if (types == null) return;
+            if (!Able()) return; Type[] types = Types(); if (types == null) return;
             foreach (Type t in types)
             {
                 if (t == null || t.ContainsGenericParameters) continue; List<MethodBase> ms = new List<MethodBase>();
@@ -32,15 +32,13 @@ namespace GUVR
         // each of these may be missing itself: kept apart, so that only that piece fails
         static Type[] Types() { try { return typeof(Stripped).Assembly.GetTypes(); } catch (Exception e) { Native.guvr_log("stripping check: " + e.Message); return null; } }
         static bool Skip(MethodBase m) { try { return m.IsAbstract || m.ContainsGenericParameters || (m.Attributes & MethodAttributes.PinvokeImpl) != 0 || (m.GetMethodImplementationFlags() & MethodImplAttributes.InternalCall) != 0; } catch (Exception) { return m.IsAbstract; } }
-        // the game's .NET may lack every way to compile a method ahead (GetFunctionPointer, PrepareMethod): Mono itself does it
-        [System.Runtime.InteropServices.DllImport("mono-2.0-bdwgc.dll", EntryPoint = "mono_compile_method")] static extern IntPtr CompileNew(IntPtr m);
+        // Old Mono (Unity up to 2017): Mono itself compiles and answers 0 for a method that lacks something. The newer one ends the whole game there now and then (Golden Light),
+        // so it is asked through .NET, which turns the same thing into an exception. A game without that way is not checked: this is only for the log.
         [System.Runtime.InteropServices.DllImport("mono.dll", EntryPoint = "mono_compile_method")] static extern IntPtr CompileOld(IntPtr m);
-        static int lib;
-        static bool Compile(MethodBase m)
-        {
-            IntPtr h = m.MethodHandle.Value; if (lib == 0) { try { IntPtr r = CompileNew(h); lib = 1; return r != IntPtr.Zero; } catch (DllNotFoundException) { lib = 2; } }
-            return (lib == 1 ? CompileNew(h) : CompileOld(h)) != IntPtr.Zero;
-        }
+        static readonly bool old = Type.GetType("System.ValueTuple") == null && Environment.Version.Major < 4;
+        static bool Compile(MethodBase m) { if (old) return CompileOld(m.MethodHandle.Value) != IntPtr.Zero; Prepare(m); return true; }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static void Prepare(MethodBase m) { System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle); }
+        static bool Able() { if (old) return true; try { Prepare(typeof(Stripped).GetMethod("Check")); return true; } catch (Exception e) { Native.guvr_log("stripping check: not possible in this game, " + e.Message); return false; } }
         static void Note(Exception e, string where)
         {
             if (e == null) e = new Exception("does not compile, something it uses is missing");

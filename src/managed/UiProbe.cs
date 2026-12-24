@@ -26,9 +26,12 @@ namespace GUVR
             flat++; foreach (Camera k in cams) { if (k == null || (k.cullingMask & (1 << c.gameObject.layer)) == 0) continue; Bounds b = c.GetComponent<Collider>().bounds; Vector3 a = k.WorldToViewportPoint(b.min), e = k.WorldToViewportPoint(b.max); Spot p; p.r = new Rect(Mathf.Min(a.x, e.x), 1 - Mathf.Max(a.y, e.y), Mathf.Abs(a.x - e.x), Mathf.Abs(a.y - e.y)); p.c = c; spots.Add(p); return; }
         }
         // the pointer is on or beside something clickable, or in the middle of a menu
+        public static float wanted = -9; static readonly List<Spot> more = new List<Spot>();   // clickable things of the game's own making beside real buttons (inventory slots), only looked for where the pointer may leave the panel
+        // what is pressed can be carried away: no slider, no scroll bar
+        public static bool Loose(Vector2 uv) { foreach (Spot s in spots) if (s.c != null && sel != null && !Ty.Is(sel, Ty.Of(s.c)) && s.r.width * s.r.height < .1f && s.r.Contains(uv)) return true; foreach (Spot s in more) if (s.r.Contains(uv)) return true; return false; }
         public static bool Near(Vector2 uv)
         {
-            if (flat == 0) return false; if (spots.Count < flat) return true; const float my = .07f, mx = .04f; float x0 = 9, y0 = 9, x1 = -9, y1 = -9; foreach (Spot s in spots) { if (uv.x > s.r.xMin - mx && uv.x < s.r.xMax + mx && uv.y > s.r.yMin - my && uv.y < s.r.yMax + my) return true; x0 = Mathf.Min(x0, s.r.xMin); x1 = Mathf.Max(x1, s.r.xMax); y0 = Mathf.Min(y0, s.r.yMin); y1 = Mathf.Max(y1, s.r.yMax); }
+            if (flat == 0) return false; foreach (Spot s in more) if (uv.x > s.r.xMin - .01f && uv.x < s.r.xMax + .01f && uv.y > s.r.yMin - .02f && uv.y < s.r.yMax + .02f) return true; if (spots.Count < flat) return true; const float my = .07f, mx = .04f; float x0 = 9, y0 = 9, x1 = -9, y1 = -9; foreach (Spot s in spots) { if (uv.x > s.r.xMin - mx && uv.x < s.r.xMax + mx && uv.y > s.r.yMin - my && uv.y < s.r.yMax + my) return true; x0 = Mathf.Min(x0, s.r.xMin); x1 = Mathf.Max(x1, s.r.xMax); y0 = Mathf.Min(y0, s.r.yMin); y1 = Mathf.Max(y1, s.r.yMax); }
             return flat > 2 && (x1 - x0) * (y1 - y0) < .5f && uv.x > x0 - mx && uv.x < x1 + mx && uv.y > y0 - my && uv.y < y1 + my;
         }
         // Gamepad way through a menu: the button under the pointer becomes the selected one
@@ -59,6 +62,7 @@ namespace GUVR
         {
             foreach (CanvasGroup g in c.GetComponentsInParent<CanvasGroup>()) { if (g.alpha < .05f || !g.interactable || !g.blocksRaycasts) return false; if (g.ignoreParentGroups) break; } return true;
         }
+        public static bool Shown_(Component c) { foreach (CanvasGroup g in c.GetComponentsInParent<CanvasGroup>()) { if (g.alpha < .05f) return false; if (g.ignoreParentGroups) break; } return c.gameObject.activeInHierarchy; }
         static bool OnScreen(Camera cam, RectTransform r)
         {
             r.GetWorldCorners(corner); Vector3 m = (corner[0] + corner[2]) / 2; if ((corner[0] - corner[2]).sqrMagnitude < 1e-8f) return false; Vector3 s = cam.WorldToViewportPoint(m); return (s.z > 0 || cam.orthographic /* canvases may lie right on the plane of a UI camera */) && s.x > 0 && s.x < 1 && s.y > 0 && s.y < 1;
@@ -84,7 +88,7 @@ namespace GUVR
             foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(graphic))
             {
                 Behaviour b = (Behaviour)o; RectTransform r = b.transform as RectTransform; if (r == null || !b.enabled || (hit != null && !(bool)hit.GetValue(o, null))) continue; Transform at = b.transform; for (int up = 0; at != null && up < 4 && !Takes(at.gameObject); up++) at = at.parent; if (at == null || !Takes(at.gameObject) || done.ContainsKey(at.GetInstanceID())) continue;
-                if (!Shown(b)) continue; Canvas c = b.GetComponentInParent<Canvas>(); if (c == null || !c.enabled || (ray != null && b.GetComponentInParent(ray) == null)) continue; Canvas root = c; for (Transform q = c.transform.parent; q != null; q = q.parent) { Canvas k = q.GetComponent<Canvas>(); if (k != null) root = k; }
+                if (!Shown(b)) continue; Canvas c = b.GetComponentInParent<Canvas>(); if (c == null || !c.enabled || (ray != null && Plain.Above(b, ray) == null)) continue; Canvas root = c; for (Transform q = c.transform.parent; q != null; q = q.parent) { Canvas k = q.GetComponent<Canvas>(); if (k != null) root = k; }
                 Camera cam = Cam(root, r, main); if (cam == null || !OnScreen(cam, r)) continue; done[at.GetInstanceID()] = true;
                 if (cam == overlay || uiCams.Contains(cam)) Flat(cam, r, b); else { Target t; t.r = r; t.cam = cam; world.Add(t); }
             }
@@ -93,7 +97,7 @@ namespace GUVR
         static bool Lit(Component c, List<Camera> cams)
         {
             if (widget == null) { widget = Rig.FindType("UIWidget"); if (widget == null) return false; alpha = widget.GetProperty("finalAlpha") ?? widget.GetProperty("alpha"); } bool seen = false;
-            foreach (Component w in c.GetComponentsInChildren(widget)) { Behaviour b = w as Behaviour; if (b != null && b.enabled && (alpha == null || (float)alpha.GetValue(w, null) > .1f)) seen = true; } if (!seen) return false;
+            foreach (Component w in Plain.Below(c, widget)) { Behaviour b = w as Behaviour; if (b != null && b.enabled && (alpha == null || (float)alpha.GetValue(w, null) > .1f)) seen = true; } if (!seen) return false;
             foreach (Camera k in cams) { if (k == null || (k.cullingMask & (1 << c.gameObject.layer)) == 0) continue; Vector3 s = k.WorldToViewportPoint(c.transform.position); if (s.x > 0 && s.x < 1 && s.y > 0 && s.y < 1) return true; } return false;
         }
         // NGUI: is one of its buttons the selected one? With a gamepad in use the game may leave the mouse locked in its menus.
@@ -130,12 +134,17 @@ namespace GUVR
                 foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(sel))
                 {
                     Behaviour b = (Behaviour)o; RectTransform r = b.transform as RectTransform; if (!Live.Is(b) || r == null || !(bool)can.Invoke(b, none) || !Shown(b)) continue;
-                    Canvas c = b.GetComponentInParent<Canvas>(); if (c == null || !c.enabled) continue; if (ray != null && b.GetComponentInParent(ray) == null) continue; Canvas root = c; for (Transform q = c.transform.parent; q != null; q = q.parent) { Canvas k = q.GetComponent<Canvas>(); if (k != null) root = k; }
+                    Canvas c = b.GetComponentInParent<Canvas>(); if (c == null || !c.enabled) continue; if (ray != null && Plain.Above(b, ray) == null) continue; Canvas root = c; for (Transform q = c.transform.parent; q != null; q = q.parent) { Canvas k = q.GetComponent<Canvas>(); if (k != null) root = k; }
                     Camera cam = Cam(root, r, main); if (cam == null || !OnScreen(cam, r)) continue;
                     if (cam == overlay || uiCams.Contains(cam)) Flat(cam, r, b); else { Target t; t.r = r; t.cam = cam; world.Add(t); } if (b.gameObject == pick) chosen = true;
                 }
             }
             if (sel != null && flat + world.Count < 2 && !Mouse.Locked) Own(overlay, uiCams, main);
+            else if (sel != null && flat > 0 && !Mouse.Locked && Time.unscaledTime - wanted < 2)
+            {
+                int f = flat, n = spots.Count, w = world.Count; Own(overlay, uiCams, main); more.Clear(); for (int i = n; i < spots.Count; i++) if (spots[i].r.width * spots[i].r.height < .2f) more.Add(spots[i]); spots.RemoveRange(n, spots.Count - n); world.RemoveRange(w, world.Count - w); flat = f;
+            }
+            else more.Clear();
             // NGUI menus often switch their buttons' colliders off while a gamepad is in use: still a menu as long as the buttons can be seen
             int asleep = 0; if (ngui != null) foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(ngui)) { Behaviour b = (Behaviour)o; Collider k = b.GetComponent<Collider>(); if (!Live.Is(b) || k == null) continue; if (k.enabled) Flat(uiCams, b); else if (Lit(b, uiCams)) asleep++; } sleeping = flat == 0 && asleep > 1; if (sleeping) flat = asleep;
             Rays(uiCams);

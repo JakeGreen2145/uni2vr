@@ -24,7 +24,7 @@ namespace GUVR
         {
             try { Builtin(); } catch (Exception e) { Once("shadows: " + e.Message); }
             try { Pipeline(); } catch (Exception e) { Once("render pipeline: " + e.Message); }
-            if (Bare.Aniso != AnisotropicFiltering.ForceEnable) { Bare.Aniso = AnisotropicFiltering.ForceEnable; Once("textures at flat angles: sharp"); }
+            if (Bare.Aniso != 2) { Bare.Aniso = 2 /* AnisotropicFiltering.ForceEnable */; Once("textures at flat angles: sharp"); }
         }
         public static void ScanTrees() { try { if (Cfg.B("FullTrees", true)) Trees.Scan(); } catch (Exception) { } }   // games without terrain do not ship the class
         static readonly List<string> said = new List<string>(); static void Once(string s) { if (said.Contains(s)) return; said.Add(s); Native.guvr_log(s); }
@@ -33,7 +33,7 @@ namespace GUVR
         static void Builtin()
         {
             // "close fit" squeezes the shadow map around the view of each eye: edges crawl, and differently left and right
-            if (Bare.ShadowFit != ShadowProjection.StableFit) Bare.ShadowFit = ShadowProjection.StableFit;
+            if (Bare.ShadowFit != 1) Bare.ShadowFit = 1;   // ShadowProjection.StableFit
             if (Level > 0 && res != null && res.CanWrite && Convert.ToInt32(res.GetValue(null, null)) < 3) { res.SetValue(null, Ty.Enum(res.PropertyType, 3), null); Once("shadow resolution: very high"); }
             if (Time.unscaledTime < nextLights) return; nextLights = Time.unscaledTime + 4;
             foreach (Light l in UnityEngine.Object.FindObjectsOfType<Light>())
@@ -50,6 +50,8 @@ namespace GUVR
             foreach (PropertyInfo p in assetProps) { object a = p.GetValue(null, null); if (a != null && !a.Equals(null)) return a; } return null;
         }
         // a pipeline the game's makers wrote themselves: it draws what they had in mind and nothing else, our camera for menus stays empty
+        public static bool Hd { get { object a = Asset(); return a != null && Ty.Of(a).Name == "HDRenderPipelineAsset"; } }
+        static int urp = -1; public static bool Urp { get { if (urp < 0) { object a = Asset(); urp = a != null && Ty.Of(a).Name == "UniversalRenderPipelineAsset" ? 1 : 0; } return urp == 1; } }
         public static bool Homemade { get { object a = Asset(); if (a == null) return false; string n = Ty.Of(a).Name; return !n.Contains("Universal") && !n.Contains("HDRender") && !n.Contains("HighDefinition") && !n.Contains("Lightweight") && !n.Contains("LWRP") && !n.Contains("URP") && !n.Contains("HDRP"); } }
         public static bool OwnPipeline { get { return Asset() != null; } }
         static void Pipeline()
@@ -72,10 +74,11 @@ namespace GUVR
         static void Put(object o, string n, int v, bool raise)
         {
             FieldInfo f = Field(o, n); if (f == null) return; object now = f.GetValue(o), old; string k = Ty.Id(o) + n; if (!before.TryGetValue(k, out old)) before[k] = old = now;
-            object want = old; if (v != 0) { float a = Convert.ToSingle(old); if (!raise || a < v) want = f.FieldType.IsEnum ? Ty.Enum(f.FieldType, v) : Convert.ChangeType(v, f.FieldType); } if (!want.Equals(now)) f.SetValue(o, want);
+            object want = old; if (v != 0) { float a = Plain.Number(old); if (!raise || a < v) want = f.FieldType.IsEnum ? Ty.Enum(f.FieldType, v) : Convert.ChangeType(v, f.FieldType); } if (!want.Equals(now)) f.SetValue(o, want);
         }
     }
 
+    // Unity lights each object with only a few lights at full quality, and many games switch lights off by distance with a script. In VR both show as lights that pop in.
     // Distant terrain trees are flat pictures that turn with the camera: in VR they lean over when the head nods. Real models do not.
     static class Trees
     {

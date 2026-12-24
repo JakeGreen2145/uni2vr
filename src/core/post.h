@@ -1,13 +1,13 @@
 // Post-process anti-aliasing (FXAA, SMAA 1x) and sharpening, done in GUVR's own D3D11 pass: works with every game and render path. Included by core.cpp.
 #include "../../third_party/smaa/AreaTex.h"
 #include "../../third_party/smaa/SearchTex.h"
-static std::atomic<int> g_aa{0}; static std::atomic<float> g_sharp{0}; static std::atomic<int> g_postState{0};   // 0 not compiled, 1 compiling, 2 ready, 3 failed
+static std::atomic<int> g_aa{0}; static std::atomic<float> g_sharp{0}, g_low{0}; static std::atomic<int> g_postState{0};   // 0 not compiled, 1 compiling, 2 ready, 3 failed
 static HINSTANCE g_module;
 static ComPtr<ID3D11PixelShader> p_copy, p_fxaa, p_sharp, p_edge, p_weight, p_blend; static ComPtr<ID3D11VertexShader> v_plain; static ComPtr<ID3D11SamplerState> s_point; static ComPtr<ID3D11Buffer> g_cb; static ComPtr<ID3D11ShaderResourceView> t_area, t_search;
 struct Tmp { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11RenderTargetView> rtv, rtvS; ComPtr<ID3D11ShaderResourceView> srv, srvS; };   // S = sRGB view
-static ComPtr<ID3D11PixelShader> p_down, p_taa, p_merge, p_panel, p_probe, p_icon; static ComPtr<ID3D11VertexShader> v_icon; static ComPtr<ID3D11Buffer> g_cb2; static ComPtr<ID3D11BlendState> b_over;
+static ComPtr<ID3D11PixelShader> p_down, p_taa, p_merge, p_panel, p_probe, p_icon, p_tone; static ComPtr<ID3D11VertexShader> v_icon; static ComPtr<ID3D11Buffer> g_cb2; static ComPtr<ID3D11BlendState> b_over;
 struct Hist { Tmp t[2]; int at = 0, w = 0, h = 0; bool valid = false; float q[4], p[3]; }; static Hist g_hist[2];
-static Tmp g_ui; static int g_uiW, g_uiH; static bool g_uiOk; static float g_hole;   // the panel with its true transparency; half size of the middle part that is shown in the world (1 = panel height)
+static Tmp g_ui; static int g_uiW, g_uiH; static bool g_uiOk; static float g_hole, g_holeX, g_holeY;   // the panel with its true transparency; half size of the middle part that is shown in the world (1 = panel height)
 static Tmp g_tmp[4]; static int g_tmpW, g_tmpH;   // 0, 1 colour, 2 edges, 3 weights
 
 static const char* kPost =
@@ -28,6 +28,8 @@ static const char* kPost =
 "float4 sharp(V i):SV_Target{float4 c=t0.SampleLevel(PS,i.u,0);float3 n=t0.SampleLevel(PS,i.u,0,int2(0,-1)).rgb,s=t0.SampleLevel(PS,i.u,0,int2(0,1)).rgb,w=t0.SampleLevel(PS,i.u,0,int2(-1,0)).rgb,e=t0.SampleLevel(PS,i.u,0,int2(1,0)).rgb;\n"
 " float3 lo=min(c.rgb,min(min(n,s),min(w,e))),hi=max(c.rgb,max(max(n,s),max(w,e)));float3 a=sqrt(saturate(min(lo,1-hi)/max(hi,.0001)));float t=K.x/.6;float3 q=a*lerp(.03,.2,saturate(t)),g=4*q/(1-4*q)*max(1,t)*1.15;return float4(saturate(c.rgb+g*(c.rgb-(n+s+w+e)*.25)),c.a);}\n"
 "float4 copy(V i):SV_Target{return t0.SampleLevel(LS,i.u,0);}\n"
+// Contrast: where black lies, like r.Color.Min of the Unreal Engine. Below 0 dark tones sink into black, above 0 they are lifted; white stays.
+"float4 tone(V i):SV_Target{float4 c=t0.SampleLevel(PS,i.u,0);return float4(saturate(M.x+c.rgb*(1-M.x)),c.a);}\n"
 // Large picture -> headset picture: every pixel of the source counts, M.xy = size of one target pixel. Letting the headset shrink it would skip pixels, and edges would crawl again.
 "float4 down(V i):SV_Target{float4 s=0;float a=0;[loop]for(int y=-2;y<3;y++)[loop]for(int x=-2;x<3;x++){float2 o=float2(x,y)*.42;float w=(1.1-abs(o.x))*(1.1-abs(o.y));s+=t0.SampleLevel(LS,i.u+o*M.xy,0)*w;a+=w;}return s/a;}\n"
 // Temporal anti-aliasing per eye. The picture shifts by a fraction of a pixel every frame, the last pictures are turned to where the head looks now and mixed in. No depth needed: what moves otherwise is limited to the colours around it.
@@ -40,10 +42,10 @@ static const char* kPost =
 " float3 h=yc(cub(u)),o=h-m,k=abs(o/(v*A.z+.002));float z=max(k.x,max(k.y,k.z));if(z>1)h=m+o/z;return float4(rgb(lerp(h,y,A.x)),1);}\n"
 // The panel is drawn twice, on black and on white. What differs is transparent: right for every way of blending, also glowing pictures and cameras that leave an opaque black ground.
 "float3 lin(float3 c){return c<=0.04045?c/12.92:pow(abs(c+0.055)/1.055,2.4);}\n"
-"float4 merge(V i):SV_Target{float4 b=t0.SampleLevel(LS,i.u,0);float a=b.a;if(K.y>.5){float3 w=t1.SampleLevel(LS,i.u,0).rgb;a=1-dot(saturate(w-b.rgb),.33334);a=a<.012?0:a;}float3 c=K.x>.5?lin(saturate(b.rgb)):b.rgb;return float4(c*(a>0),a);}\n"
-"float4 panel(V i):SV_Target{float2 c=abs(i.u-.5)*float2(K.w,1);if(max(c.x,c.y)<K.z)return 0;return t0.SampleLevel(LS,float2(i.u.x,1-i.u.y),0);}\n"
+"float4 merge(V i):SV_Target{float4 b=t0.SampleLevel(LS,i.u,0);float a=b.a;if(K.y>.5){float3 w=t1.SampleLevel(LS,i.u,0).rgb;a=1-dot(saturate(w-b.rgb),.33334);a=a<.012?0:a;}if(K.z>.5){float4 g=t2.SampleLevel(LS,i.u,0);float q=saturate(max(g.a,max(g.r,max(g.g,g.b))));b.rgb=b.rgb*(a>0)*(1-q)+g.rgb;a=1-(1-a)*(1-q);}float3 c=K.x>.5?lin(saturate(b.rgb)):b.rgb;return float4(c*(a>0),a);}\n"
+"float4 panel(V i):SV_Target{float2 c=abs(i.u-.5-M.xy)*float2(K.w,1);if(max(c.x,c.y)<K.z)return 0;return t0.SampleLevel(LS,float2(i.u.x,1-i.u.y),0);}\n"
 "float4 probe(V i):SV_Target{float m=0;float2 q=floor(i.p.xy);[loop]for(int y=0;y<8;y++)[loop]for(int x=0;x<8;x++){float2 o=((q+(float2(x,y)+.5)/8)/32-.5)*.5;m=max(m,t0.SampleLevel(LS,.5+o/float2(K.w,1),0).a);}return m;}\n"
-"V vicon(uint i:SV_VertexID){V o;float2 q=float2((i==1||i==2||i==4)?1:-1,(i==2||i==4||i==5)?1:-1);o.p=C+X*q.x*A.x+Y*q.y*A.x;o.p.z=o.p.w*.5;o.u=.5+q*A.x/float2(A.y,1);return o;}\n"
+"V vicon(uint i:SV_VertexID){V o;float2 q=float2((i==1||i==2||i==4)?1:-1,(i==2||i==4||i==5)?1:-1);o.p=C+X*q.x*A.x+Y*q.y*A.x;o.p.z=o.p.w*.5;o.u=.5+A.zw+q*A.x/float2(A.y,1);return o;}\n"
 "float4 icon(V i):SV_Target{return t0.SampleLevel(LS,i.u,0);}\n";
 static const char* kSmaaHead =
 "#define SMAA_CUSTOM_SL\n#define SMAA_RT_METRICS M\n#define SMAA_PRESET_ULTRA\n#define SMAA_AREATEX_SELECT(s) s.rg\n#define SMAA_SEARCHTEX_SELECT(s) s.r\n"
@@ -65,7 +67,7 @@ static void CompilePost(ComPtr<ID3D11Device> dev) {
     auto comp = [&](const std::string& src, const char* e, const char* p) { ComPtr<ID3DBlob> b, err; if (FAILED(D3DCompile(src.data(), src.size(), 0, 0, 0, e, p, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &err))) { ok = false; Log("shader %s: %.600s", e, err ? (char*)err->GetBufferPointer() : "?"); } return b; };
     auto ps = [&](const std::string& src, const char* e, ComPtr<ID3D11PixelShader>& o) { auto b = comp(src, e, "ps_4_0"); if (b && FAILED(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), 0, &o))) ok = false; };
     auto v = comp(kPost, "vs", "vs_4_0"); if (v) dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), 0, &v_plain);
-    ps(kPost, "copy", p_copy); ps(kPost, "down", p_down); ps(kPost, "fxaa", p_fxaa); ps(kPost, "sharp", p_sharp); ps(kPost, "taa", p_taa); ps(kPost, "merge", p_merge); ps(kPost, "panel", p_panel); ps(kPost, "probe", p_probe); ps(kPost, "icon", p_icon); { auto x = comp(kPost, "vicon", "vs_4_0"); if (x) dev->CreateVertexShader(x->GetBufferPointer(), x->GetBufferSize(), 0, &v_icon); CD3D11_BUFFER_DESC d(128, D3D11_BIND_CONSTANT_BUFFER); dev->CreateBuffer(&d, nullptr, &g_cb2); D3D11_BLEND_DESC bs = {}; auto& r = bs.RenderTarget[0]; r.BlendEnable = TRUE; r.SrcBlend = r.SrcBlendAlpha = D3D11_BLEND_ONE; r.DestBlend = r.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; r.BlendOp = r.BlendOpAlpha = D3D11_BLEND_OP_ADD; r.RenderTargetWriteMask = 15; dev->CreateBlendState(&bs, &b_over); } ps(smaa, "edge", p_edge); ps(smaa, "weight", p_weight); ps(smaa, "blend", p_blend);
+    ps(kPost, "copy", p_copy); ps(kPost, "down", p_down); ps(kPost, "fxaa", p_fxaa); ps(kPost, "sharp", p_sharp); ps(kPost, "taa", p_taa); ps(kPost, "merge", p_merge); ps(kPost, "panel", p_panel); ps(kPost, "probe", p_probe); ps(kPost, "icon", p_icon); ps(kPost, "tone", p_tone); { auto x = comp(kPost, "vicon", "vs_4_0"); if (x) dev->CreateVertexShader(x->GetBufferPointer(), x->GetBufferSize(), 0, &v_icon); CD3D11_BUFFER_DESC d(128, D3D11_BIND_CONSTANT_BUFFER); dev->CreateBuffer(&d, nullptr, &g_cb2); D3D11_BLEND_DESC bs = {}; auto& r = bs.RenderTarget[0]; r.BlendEnable = TRUE; r.SrcBlend = r.SrcBlendAlpha = D3D11_BLEND_ONE; r.DestBlend = r.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; r.BlendOp = r.BlendOpAlpha = D3D11_BLEND_OP_ADD; r.RenderTargetWriteMask = 15; dev->CreateBlendState(&bs, &b_over); } ps(smaa, "edge", p_edge); ps(smaa, "weight", p_weight); ps(smaa, "blend", p_blend);
     D3D11_SAMPLER_DESC sd = {}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX; dev->CreateSamplerState(&sd, &s_point);
     CD3D11_BUFFER_DESC bd(32, D3D11_BIND_CONSTANT_BUFFER); dev->CreateBuffer(&bd, nullptr, &g_cb);
     auto tex = [&](int w, int h, DXGI_FORMAT f, const void* p, int pitch, ComPtr<ID3D11ShaderResourceView>& o) { CD3D11_TEXTURE2D_DESC d(f, w, h, 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE); D3D11_SUBRESOURCE_DATA s = {p, (UINT)pitch, 0}; ComPtr<ID3D11Texture2D> t; if (FAILED(dev->CreateTexture2D(&d, &s, &t)) || FAILED(dev->CreateShaderResourceView(t.Get(), nullptr, &o))) ok = false; };
@@ -99,10 +101,11 @@ static ComPtr<ID3D11ShaderResourceView> ViewOf(ID3D11Texture2D* src, bool& gamma
     CD3D11_SHADER_RESOURCE_VIEW_DESC sd(D3D11_SRV_DIMENSION_TEXTURE2D, f, 0, 1); ComPtr<ID3D11ShaderResourceView> v; g_dev->CreateShaderResourceView(src, &sd, &v); return v;
 }
 // Black and white picture of the panel -> colour and real transparency
-static bool MergeUi(ID3D11Texture2D* b, ID3D11Texture2D* w) {
+// g: what the old GUI (OnGUI) drew. Its colours carry their transparency already, and the transparency itself is squared there; laid over the usual way soft writing came out far too dark.
+static bool MergeUi(ID3D11Texture2D* b, ID3D11Texture2D* w, ID3D11Texture2D* g) {
     g_uiOk = false; if (!b || g_postState != 2) return false; D3D11_TEXTURE2D_DESC d; b->GetDesc(&d); if (g_uiW != (int)d.Width || g_uiH != (int)d.Height || !g_ui.t) { g_uiW = d.Width; g_uiH = d.Height; if (!MakeTex(g_ui, g_uiW, g_uiH, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)) { g_uiW = 0; return false; } }
-    bool gm, g2; auto vb = ViewOf(b, gm); ComPtr<ID3D11ShaderResourceView> vw; if (w) vw = ViewOf(w, g2); if (!vb) return false; float cb[8] = {1.f / g_uiW, 1.f / g_uiH, (float)g_uiW, (float)g_uiH, gm ? 1.f : 0.f, vw ? 1.f : 0.f, 0, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0);
-    Pass(p_merge.Get(), {vb.Get(), vw.Get()}, g_ui.rtvS.Get(), g_uiW, g_uiH); return g_uiOk = true;
+    bool gm, g2; auto vb = ViewOf(b, gm); ComPtr<ID3D11ShaderResourceView> vw; if (w) vw = ViewOf(w, g2); ComPtr<ID3D11ShaderResourceView> vg; if (g) vg = ViewOf(g, g2); if (!vb) return false; float cb[8] = {1.f / g_uiW, 1.f / g_uiH, (float)g_uiW, (float)g_uiH, gm ? 1.f : 0.f, vw ? 1.f : 0.f, vg ? 1.f : 0.f, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0);
+    Pass(p_merge.Get(), {vb.Get(), vw.Get(), vg.Get()}, g_ui.rtvS.Get(), g_uiW, g_uiH); return g_uiOk = true;
 }
 // Crosshairs, hands, frames around a held thing: whatever stands by itself in the very middle of the panel. Looks for an empty ring around it, so a line of text that merely crosses the middle stays whole.
 static Tmp g_pr; static ComPtr<ID3D11Texture2D> g_prS[3]; static unsigned g_prN; static int g_prSeen;
@@ -115,10 +118,10 @@ static void FindIcon(bool want) {
     int best = -1; bool lit = false; for (int k = 0; k < 13; k++) { lit |= ring[k]; if (lit && !ring[k + 1] && !ring[k + 2]) best = k; } if (best < 0) { if (--g_prSeen <= 0) { g_prSeen = 0; g_hole = 0; } return; }
     if (g_prSeen < 4) g_prSeen++; if (g_prSeen < 2) return; static bool told = false; if (!told) { told = true; Log("the middle of the panel goes into the world, size %d", best + 1); } g_hole = (best + 2) / 64.f;
 }
-static void DrawPanel(ID3D11RenderTargetView* dst, int W, int H) { float cb[8] = {0, 0, 0, 0, 0, 0, g_hole, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Pass(p_panel.Get(), {g_ui.srvS.Get()}, dst, W, H, true); }
+static void DrawPanel(ID3D11RenderTargetView* dst, int W, int H) { float cb[8] = {g_holeX, g_holeY, 0, 0, 0, 0, g_hole, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Pass(p_panel.Get(), {g_ui.srvS.Get()}, dst, W, H, true); }
 // c: middle of the panel, x and y: one panel height to the right and up, all as clip coordinates of this eye
 static void DrawIcon(ID3D11RenderTargetView* dst, int W, int H, const float* c) {
-    if (g_hole <= 0 || !g_uiOk) return; float cb[32] = {}; cb[16] = g_hole; cb[17] = (float)g_uiW / g_uiH; memcpy(cb + 20, c, 48); g_ctx->UpdateSubresource(g_cb2.Get(), 0, nullptr, cb, 0, 0);
+    if (g_hole <= 0 || !g_uiOk) return; float cb[32] = {}; cb[16] = g_hole; cb[17] = (float)g_uiW / g_uiH; cb[18] = g_holeX; cb[19] = -g_holeY; memcpy(cb + 20, c, 48); g_ctx->UpdateSubresource(g_cb2.Get(), 0, nullptr, cb, 0, 0);
     D3D11_VIEWPORT vp = {0, 0, (float)W, (float)H, 0, 1}; g_ctx->OMSetRenderTargets(1, &dst, nullptr); g_ctx->OMSetBlendState(b_over.Get(), nullptr, ~0u); g_ctx->OMSetDepthStencilState(nullptr, 0); g_ctx->RSSetState(g_rs.Get()); g_ctx->RSSetViewports(1, &vp); g_ctx->IASetInputLayout(nullptr); g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     g_ctx->VSSetConstantBuffers(1, 1, g_cb2.GetAddressOf()); g_ctx->VSSetShader(v_icon.Get(), 0, 0); g_ctx->PSSetShader(p_icon.Get(), 0, 0); g_ctx->PSSetSamplers(0, 1, g_smp.GetAddressOf()); g_ctx->PSSetShaderResources(0, 1, g_ui.srvS.GetAddressOf()); g_ctx->Draw(6, 0);
     ID3D11ShaderResourceView* nul = nullptr; ID3D11RenderTargetView* none = nullptr; g_ctx->PSSetShaderResources(0, 1, &nul); g_ctx->OMSetRenderTargets(1, &none, nullptr); g_ctx->OMSetBlendState(nullptr, nullptr, ~0u);
@@ -138,16 +141,18 @@ static bool Temporal(int in, int eye, const float* e, const float* fov, int w, i
 }
 // Smooths edges at the rendered size (or the output size if that is smaller), sharpens, scales. dst is the sRGB view of the headset picture.
 static void BlitEye(ID3D11Texture2D* src, ID3D11RenderTargetView* dst, int W, int H, int eye, const float* e, const float* fov) {
-    int aa = g_aa; float sh = g_sharp; D3D11_TEXTURE2D_DESC d = {}; if (src) src->GetDesc(&d); int w = d.Width, h = d.Height; bool big = w > W + W / 50 || h > H + H / 50; if (aa >= 3) sh = max(sh, aa == 5 ? .16f : .11f); /* mixing pictures costs a little sharpness */ if ((aa == 0 && sh <= 0 && !big) || !src || g_postState != 2) { Blit(src, dst, W, H); return; }
+    int aa = g_aa; float sh = g_sharp, bl = g_low; bool tone = fabsf(bl) > .001f; D3D11_TEXTURE2D_DESC d = {}; if (src) src->GetDesc(&d); int w = d.Width, h = d.Height; bool big = w > W + W / 50 || h > H + H / 50; if (aa >= 3) sh = max(sh, aa == 5 ? .16f : .11f); /* mixing pictures costs a little sharpness */ if ((aa == 0 && sh <= 0 && !big && !tone) || !src || g_postState != 2) { Blit(src, dst, W, H); return; }
     if (!MakeTmp(w, h)) { Blit(src, dst, W, H); return; }
     float cb[8] = {1.f / w, 1.f / h, (float)w, (float)h, sh, 0, 0, 0}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Blit(src, g_tmp[0].rtvS.Get(), w, h); int cur = 0;
     if (aa == 2 || aa == 4 || aa == 5) {
         Pass(p_edge.Get(), {g_tmp[0].srv.Get()}, g_tmp[2].rtv.Get(), w, h, true); Pass(p_weight.Get(), {g_tmp[2].srv.Get(), t_area.Get(), t_search.Get()}, g_tmp[3].rtv.Get(), w, h, true);
-        bool last = aa == 2 && sh <= 0 && w == W && h == H; Pass(p_blend.Get(), {g_tmp[0].srvS.Get(), g_tmp[3].srv.Get()}, last ? dst : g_tmp[1].rtvS.Get(), w, h); if (last) return; cur = 1;
+        bool last = aa == 2 && sh <= 0 && !tone && w == W && h == H; Pass(p_blend.Get(), {g_tmp[0].srvS.Get(), g_tmp[3].srv.Get()}, last ? dst : g_tmp[1].rtvS.Get(), w, h); if (last) return; cur = 1;
     } else if (aa == 1) { Pass(p_fxaa.Get(), {g_tmp[0].srv.Get()}, g_tmp[1].rtv.Get(), w, h); cur = 1; }
     if (aa >= 3 && Temporal(cur, eye, e, fov, w, h)) cur = 1 - cur;
     if (sh > 0) { Pass(p_sharp.Get(), {g_tmp[cur].srv.Get()}, g_tmp[1 - cur].rtv.Get(), w, h); cur = 1 - cur; }
+    if (tone) { float c3[8] = {bl}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, c3, 0, 0); Pass(p_tone.Get(), {g_tmp[cur].srv.Get()}, g_tmp[1 - cur].rtv.Get(), w, h); cur = 1 - cur; }
     if (big) { float c2[8] = {1.f / W, 1.f / H}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, c2, 0, 0); } Pass(big ? p_down.Get() : p_copy.Get(), {g_tmp[cur].srvS.Get()}, dst, W, H);
 }
 // aa: 0 none, 1 FXAA, 2 SMAA, 3 temporal, 4 both
+API void guvr_tone(float black) { g_low = black < -.3f ? -.3f : black > .3f ? .3f : black; }
 API void guvr_post(int aa, float sharpness) { g_aa = aa; g_sharp = sharpness < 0 ? 0 : sharpness > 1 ? 1 : sharpness; }

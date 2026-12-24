@@ -42,10 +42,11 @@ namespace GUVR
 #endif
         public static int VSync { get { return QualitySettings.vSyncCount; } set { QualitySettings.vSyncCount = value; } }
         public static float LodBias { get { return QualitySettings.lodBias; } set { QualitySettings.lodBias = value; } }
-        public static AnisotropicFiltering Aniso { get { return QualitySettings.anisotropicFiltering; } set { QualitySettings.anisotropicFiltering = value; } }
-        public static ShadowProjection ShadowFit { get { return QualitySettings.shadowProjection; } set { QualitySettings.shadowProjection = value; } }
+        public static int Aniso { get { return (int)QualitySettings.anisotropicFiltering; } set { QualitySettings.anisotropicFiltering = (AnisotropicFiltering)value; } }
+        public static int ShadowFit { get { return (int)QualitySettings.shadowProjection; } set { QualitySettings.shadowProjection = (ShadowProjection)value; } }
+        public static void Allow(Camera c, bool msaa, bool on) { }
         public static int FrameRate { get { return Application.targetFrameRate; } set { Application.targetFrameRate = value; } }
-        public static bool AnyKeyDown { get { return Input.anyKeyDown; } }
+        static bool noOldKeys; /* games on Unity's new input system alone refuse the old question */ public static bool AnyKeyDown { get { if (noOldKeys) return false; try { return Input.anyKeyDown; } catch (InvalidOperationException) { noOldKeys = true; return false; } } }
         public static bool Visible(Renderer r) { return r.isVisible; }
         public static Material[] Shared(Renderer r) { return r.sharedMaterials; }
         public static string Tag(GameObject g) { return g.tag; }
@@ -57,7 +58,7 @@ namespace GUVR
 #endif
         public static bool HasText(Component c) { return c.GetComponent<TextMesh>() != null; }
 #else
-        static bool noRender, noAll, noAspect, noPath, noOcc, noBlit, noBlitM, noEvent, noVertex, noSrgb, noDepth, noVSync, noLod, noAniso, noShadow, noRate, noKey, noVisible, noShared, noTag, noPng;
+        static bool noRender, noAll, noAspect, noPath, noOcc, noBlit, noBlitM, noEvent, noNative, noVertex, noSrgb, noDepth, noVSync, noLod, noAniso, noShadow, noRate, noKey, noVisible, noShared, noTag, noPng;
 
         public static void Render(Camera c) { if (!noRender) try { Render0(c); return; } catch (MissingMethodException) { noRender = Gone("Camera.Render"); } Nat.Render(c); }
         [MethodImpl(Apart)] static void Render0(Camera c) { c.Render(); }
@@ -83,7 +84,7 @@ namespace GUVR
         // only for Unity 2019 and later, where Unity's C# has it as well
         public static void Blit(Texture s, RenderTexture d, Vector2 scale, Vector2 offset) { Nat.Blit(s, d, scale.x, scale.y, offset.x, offset.y); }
 
-        public static void PluginEvent(IntPtr f, int id) { if (!noEvent) try { Event0(f, id); return; } catch (MissingMethodException) { noEvent = Gone("GL.IssuePluginEvent"); } Nat.Event(f, id); }
+        public static void PluginEvent(IntPtr f, int id) { if (!noEvent) try { Event0(f, id); return; } catch (MissingMethodException) { noEvent = Gone("GL.IssuePluginEvent"); } if (!noNative) try { Nat.Event(f, id); return; } catch (MissingMethodException) { noNative = true; Native.guvr_log("Unity before 5.2 has no such call at all: the picture goes out with the game's own"); } Native.guvr_queue_event(id); }
         [MethodImpl(Apart)] static void Event0(IntPtr f, int id) { GL.IssuePluginEvent(f, id); }
 
         public static void Vertex(Vector3 v) { if (!noVertex) try { Vertex0(v); return; } catch (MissingMethodException) { noVertex = Gone("GL.Vertex"); } Nat.Vertex(v.x, v.y, v.z); }
@@ -116,21 +117,24 @@ namespace GUVR
         [MethodImpl(Apart)] static float Lod0() { return QualitySettings.lodBias; }
         [MethodImpl(Apart)] static void Lod0(float v) { QualitySettings.lodBias = v; }
 
-        public static AnisotropicFiltering Aniso
+        // numbers instead of the enums: a game may lack even those types
+        public static int Aniso
         {
-            get { if (!noAniso) try { return Aniso0(); } catch (MissingMethodException) { noAniso = Gone("QualitySettings.anisotropicFiltering"); } return (AnisotropicFiltering)Nat.Aniso(); }
-            set { if (!noAniso) try { Aniso0(value); return; } catch (MissingMethodException) { noAniso = Gone("QualitySettings.anisotropicFiltering"); } Nat.Aniso((int)value); }
+            get { if (!noAniso) try { return Aniso0(); } catch (Exception) { noAniso = Gone("QualitySettings.anisotropicFiltering"); } return Nat.Aniso(); }
+            set { if (!noAniso) try { Aniso0(value); return; } catch (Exception) { noAniso = Gone("QualitySettings.anisotropicFiltering"); } Nat.Aniso(value); }
         }
-        [MethodImpl(Apart)] static AnisotropicFiltering Aniso0() { return QualitySettings.anisotropicFiltering; }
-        [MethodImpl(Apart)] static void Aniso0(AnisotropicFiltering v) { QualitySettings.anisotropicFiltering = v; }
+        [MethodImpl(Apart)] static int Aniso0() { return (int)QualitySettings.anisotropicFiltering; }
+        [MethodImpl(Apart)] static void Aniso0(int v) { QualitySettings.anisotropicFiltering = (AnisotropicFiltering)v; }
 
-        public static ShadowProjection ShadowFit
+        public static int ShadowFit
         {
-            get { if (!noShadow) try { return Shadow0(); } catch (MissingMethodException) { noShadow = Gone("QualitySettings.shadowProjection"); } return (ShadowProjection)Nat.Shadow(); }
-            set { if (!noShadow) try { Shadow0(value); return; } catch (MissingMethodException) { noShadow = Gone("QualitySettings.shadowProjection"); } Nat.Shadow((int)value); }
+            get { if (!noShadow) try { return Shadow0(); } catch (Exception) { noShadow = Gone("QualitySettings.shadowProjection"); } return Nat.Shadow(); }
+            set { if (!noShadow) try { Shadow0(value); return; } catch (Exception) { noShadow = Gone("QualitySettings.shadowProjection"); } Nat.Shadow(value); }
         }
-        [MethodImpl(Apart)] static ShadowProjection Shadow0() { return QualitySettings.shadowProjection; }
-        [MethodImpl(Apart)] static void Shadow0(ShadowProjection v) { QualitySettings.shadowProjection = v; }
+        [MethodImpl(Apart)] static int Shadow0() { return (int)QualitySettings.shadowProjection; }
+        [MethodImpl(Apart)] static void Shadow0(int v) { QualitySettings.shadowProjection = (ShadowProjection)v; }
+        // Camera.allowHDR and allowMSAA where the game kept only the reading half: with HDR on, the menu picture has no transparency
+        public static void Allow(Camera c, bool msaa, bool on) { try { if (msaa) Nat.Msaa(c, on); else Nat.Hdr(c, on); } catch (Exception) { Gone(msaa ? "Camera.allowMSAA" : "Camera.allowHDR"); } }
 
         public static int FrameRate
         {
@@ -140,7 +144,7 @@ namespace GUVR
         [MethodImpl(Apart)] static int Rate0() { return Application.targetFrameRate; }
         [MethodImpl(Apart)] static void Rate0(int v) { Application.targetFrameRate = v; }
 
-        public static bool AnyKeyDown { get { if (!noKey) try { return Key0(); } catch (MissingMethodException) { noKey = Gone("Input.anyKeyDown"); } return Nat.Key(); } }
+        public static bool AnyKeyDown { get { if (!noKey) try { return Key0(); } catch (MissingMethodException) { noKey = Gone("Input.anyKeyDown"); } catch (InvalidOperationException) { return false; } /* new input system alone */ return Nat.Key(); } }
         [MethodImpl(Apart)] static bool Key0() { return Input.anyKeyDown; }
 
         public static bool Visible(Renderer r) { if (!noVisible) try { return Visible0(r); } catch (MissingMethodException) { noVisible = Gone("Renderer.isVisible"); } return Nat.Visible(r); }
@@ -183,6 +187,8 @@ namespace GUVR
             [MethodImpl(Apart)] public static void VSync(int v) { R.QualitySettings.set_vSyncCount(v); }
             [MethodImpl(Apart)] public static float Lod() { return R.QualitySettings.get_lodBias(); }
             [MethodImpl(Apart)] public static void Lod(float v) { R.QualitySettings.set_lodBias(v); }
+            [MethodImpl(Apart)] public static void Hdr(Camera c, bool on) { R.Camera.set_allowHDR(c, on); }
+            [MethodImpl(Apart)] public static void Msaa(Camera c, bool on) { R.Camera.set_allowMSAA(c, on); }
             [MethodImpl(Apart)] public static int Aniso() { return R.QualitySettings.get_anisotropicFiltering(); }
             [MethodImpl(Apart)] public static void Aniso(int v) { R.QualitySettings.set_anisotropicFiltering(v); }
             [MethodImpl(Apart)] public static int Shadow() { return R.QualitySettings.get_shadowProjection(); }

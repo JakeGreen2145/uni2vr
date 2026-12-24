@@ -10,7 +10,7 @@ namespace GUVR
         // set before an option: only shown while this is true. Full(): the last one takes the whole width. foot: in the game these sit in the footer of the menu.
         // col: the column of the next options, read like a newspaper: the left column top to bottom, then the right one. -1: the group is split in half by itself.
         protected Cond cond; protected bool foot; protected int col = -1;
-        public const string Version = "1.16";
+        public const string Version = "1.30";
         protected abstract void Add(string tab); protected abstract void Note(string s); protected abstract void Full(); protected abstract void Button(string label, string help);
         protected abstract void Choice(string label, string key, string def, string help, params string[] o);   // value|name
         protected abstract void Slider(string label, string key, float def, float min, float max, float step, float mul, string unit, string help);
@@ -44,7 +44,6 @@ namespace GUVR
             {
                 case "FaceSprites": case "HeadEars": case "WallPush": case "WeaponSteady": case "LiftTopView": case "HudCenter": case "WalkExact": case "PadPrompts": return "1";
                 case "Pointer": case "TriggerAs": case "AimBy": return "auto";
-                case "AimSpeed": return "0.35";
                 case "ShadowQuality": return "0";   // the game's own shadows
             }
             return null;
@@ -60,9 +59,11 @@ namespace GUVR
             Toggle("Show FPS", "ShowFps", "0", "Small green frame counter at the top left of the view.");
             Right(); Choice("Anti-Aliasing", "AntiAliasing", "smaa", "SMAA: sharp and fast. SMAA Temporal: Uni2VR blends the last frames on top of SMAA, removes shimmering on stairs, fences and foliage, slightly softer. Not the game's own TAA (see Effects). SMAA Temporal Sharp: blends fewer frames and sharpens more. Supersampling: clean and sharp, more than twice the GPU load.", "none|Off", "fxaa|FXAA", "smaa|SMAA", "calmsharp|SMAA Temporal Sharp", "calm|SMAA Temporal", "ssaa|Supersampling");
             Slider("Sharpness", "Sharpness", .5f, 0, 1, .05f, 100, "%", "Sharpening filter for edges and textures.");
+            Slider("Contrast", "Contrast", 1, .5f, 1.5f, .05f, 100, "%", "Higher: dark areas become darker, black really black. Lower: dark areas become brighter. White stays white.");
             Stats();
             Group("View");
             Left(); Toggle("First Person View", "BodyView", "0", "Third-person games in first person: the camera sits in the character's head, the head is hidden.");
+            Toggle("Hide Player Body", "HideBody", "0", "Makes the player's character invisible, with everything it wears and carries. Weapons in your hand stay.");
             cond = delegate { return Cfg.B("BodyView", false); }; Slider("Eye Height Offset", "BodyUp", .08f, -.5f, .5f, .01f, 100, "cm", "First Person View only.");
             Slider("Eye Depth Offset", "BodyForward", .05f, -.5f, .6f, .01f, 100, "cm", "Move forward if neck or collar get in the way."); cond = null;
             Slider("Camera Lateral Offset", "CamX", 0, -1.5f, 1.5f, .01f, 100, "cm", "Moves the view sideways from where the game puts its camera.");
@@ -78,7 +79,7 @@ namespace GUVR
             Choice("HUD Follows View", "HudMode", "follow", "On: the HUD moves with your head without lag. Off: it stays in the room. Game Position: as large and where the game draws it, so markers sit exactly on things in the world.", "follow|On", "room|Off", "world|Game Position");
             Slider("Curvature", "UiCurve", 0, 0, 1, .05f, 100, "%", "Bends the HUD panel around you. At 70 % every point is equally far away.");
             Right(); Slider("Size", "UiScale", 1, .4f, 2, .05f, 100, "%", "Size of the HUD panel.");
-            Slider("Height", "UiHeight", .1f, -1, 1.5f, .05f, 100, "cm", "Center of the HUD panel above eye level.");
+            Slider("Height", "UiHeight", 0, -1, 1.5f, .05f, 100, "cm", "Center of the HUD panel above eye level.");
             Slider("Distance", "UiDistance", 2.5f, 1, 6, .1f, 100, "cm", "Distance of the HUD panel.");
             Group("Effects");
             string[] fx = { "motionblur|Motion Blur", "dof|Depth of Field", "blur|Menu Blur", "grain|Film Grain", "chromatic|Chromatic Aberration", "vignette|Vignette", "distortion|Lens Distortion", "temporal|Game TAA", "ssr|Screen Space Reflections", "lensdirt|Lens Dirt" };
@@ -99,6 +100,7 @@ namespace GUVR
             Left(); Choice("Show", "ReticleShow", "always", "The crosshair sits in the world where the shot lands.", "always|Always", "never|Never", "aim|While Aiming (LT)", "walk|While Walking", "stand|While Standing");
             Choice("Shape", "ReticleShape", "dot", "Shape of the crosshair in the world.", "ring|Ring + Dot", "circle|Ring", "dot|Dot", "cross|Cross");
             Choice("In-Game Crosshair", "HideCrosshair", "1", "The game's flat crosshair is in the wrong place in VR.", "1|Off", "0|On");
+            Slider("Pointer Speed", "AimSpeed", .35f, .05f, .95f, .05f, 100, "%", "How fast the crosshair follows the hand. Lower: calmer. If it overshoots or trembles, lower it.");
             Right(); Slider("Size", "ReticleSize", .005f, .002f, .05f, .001f, 1000, "", "Size of the crosshair in the world.");
             Choice("Color", "ReticleColor", "white", "Color of the crosshair in the world. A dark edge keeps it visible on bright ground.", "white|White", "green|Green", "red|Red", "cyan|Cyan", "yellow|Yellow", "magenta|Magenta");
             Tab("Controls");
@@ -126,10 +128,11 @@ namespace GUVR
             // the title bar of the menu in the game
             Button("Re-Center", "Resets view direction and position.");
             Button("Recalibrate", "Finds the character again, relearns walking and remeasures aiming. After changing key bindings or the mouse sensitivity, or when First Person View sits on the wrong character.");
+            Button("Diagnosis", "How well does this game run, and what does not work? The same list as in the Uni2VR window.");
             Button("Quit Game", "Unsaved progress is lost.");
             foot = true; Section("System");
             Toggle("Keep Game in Foreground", "KeepFront", "0", "Brings the game window back to the front when another window takes the focus. For games that only take input while in front.");
-            Toggle("Freeze Game", "PauseInMenu", "1", "Pauses the game while this menu is open. Turn off for online games.");
+            Toggle("Freeze Game", "PauseInMenu", "0", "Pauses the game while this menu is open. Turn off for online games.");
             Button("Reset to Defaults", "Discards all menu settings for this game."); foot = false;
         }
     }

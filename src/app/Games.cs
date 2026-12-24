@@ -12,7 +12,7 @@ namespace GUVR.App
 {
     class Game
     {
-        public string Name, Exe, AppId = "", Unity = "?", Note = ""; public bool X64, Il2Cpp, Vr, AntiCheat; public int Pid;
+        public string Name, Exe, AppId = "", StoreApp = "", Unity = "?", Note = ""; public bool X64, Il2Cpp, Vr, AntiCheat; public int Pid;
         // profile and log name; same rule in the loader. Names like game.exe say nothing, there the folder comes first.
         static readonly string[] vague = { "game", "main", "app", "start", "play", "client", "windows", "win64", "build", "launcher", "player" };
         public string Key { get { string n = Path.GetFileNameWithoutExtension(Exe); return vague.Contains(n.ToLowerInvariant()) ? Path.GetFileName(Path.GetDirectoryName(Exe)) + " " + n : n; } }
@@ -24,11 +24,13 @@ namespace GUVR.App
         {
             try
             {
-                string dir = Path.GetDirectoryName(exe), data = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + "_Data"); if (!File.Exists(exe) || !Directory.Exists(data)) return null;
-                string head = new[] { "globalgamemanagers", "mainData", "data.unity3d" }.Select(f => Path.Combine(data, f)).FirstOrDefault(File.Exists); if (head == null) return null;
-                Game g = new Game { Exe = exe, Name = name ?? Path.GetFileNameWithoutExtension(exe) };
-                byte[] b = new byte[4096]; using (FileStream s = new FileStream(head, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) s.Read(b, 0, b.Length); Match m = Regex.Match(Encoding.ASCII.GetString(b), @"\d+\.\d+\.\d+[abfp]\d+"); if (m.Success) g.Unity = m.Value;
-                using (BinaryReader r = new BinaryReader(new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) { r.BaseStream.Position = 60; int o = r.ReadInt32(); r.BaseStream.Position = o + 4; g.X64 = r.ReadUInt16() == 0x8664; }
+                string dir = Path.GetDirectoryName(exe), data = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + "_Data"); bool store = Store.Is(exe); if (!Directory.Exists(data)) data = Path.Combine(dir, "Data"); if (!File.Exists(exe) && !store || !Directory.Exists(data) && !store) return null;
+                string head = new[] { "globalgamemanagers", "mainData", "data.unity3d" }.Select(f => Path.Combine(data, f)).FirstOrDefault(File.Exists); if (head == null && !store) return null;
+                Game g = new Game { Exe = exe, Name = name ?? (store ? Store.Title(dir) : null) ?? Path.GetFileNameWithoutExtension(exe), X64 = true };
+                // Windows locks some files of its store games even against reading: what cannot be read stays unknown, the running game tells the rest
+                byte[] b = new byte[4096]; if (head != null) try { using (FileStream s = new FileStream(head, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) s.Read(b, 0, b.Length); } catch (Exception e) when (store && (e is IOException || e is UnauthorizedAccessException)) { }
+                Match m = Regex.Match(Encoding.ASCII.GetString(b), @"\d+\.\d+\.\d+[abfp]\d+"); if (m.Success) g.Unity = m.Value;
+                try { using (BinaryReader r = new BinaryReader(new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) { r.BaseStream.Position = 60; int o = r.ReadInt32(); r.BaseStream.Position = o + 4; g.X64 = r.ReadUInt16() == 0x8664; } } catch (Exception e) when (store && (e is IOException || e is UnauthorizedAccessException)) { }
                 g.Il2Cpp = File.Exists(Path.Combine(dir, "GameAssembly.dll"));
                 string[] vr = { "openvr_api.dll", "ovrplugin.dll", "oculusplugin.dll", "openxr_loader.dll", "unityopenxr.dll", "oculusxrplugin.dll", "xrsdkopenvr.dll", "unity.xr.oculus.dll", "unity.xr.openxr.dll", "unity.xr.openvr.dll" };
                 foreach (string sub in new[] { "Plugins", "Managed" }) { string q = Path.Combine(data, sub); if (Directory.Exists(q)) g.Vr |= Directory.GetFiles(q, "*.dll", SearchOption.AllDirectories).Any(f => vr.Contains(Path.GetFileName(f).ToLower())); }
@@ -37,6 +39,8 @@ namespace GUVR.App
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
         }
+        // the player picked an exe that is no Unity game itself (a launcher, a crash reporter): the game often lies below it
+        public static Game Near(string exe) { return FromExe(exe) ?? FindExes(Path.GetDirectoryName(exe), 3).Select(e => FromExe(e)).FirstOrDefault(g => g != null); }
         static IEnumerable<string> FindExes(string dir, int depth)
         {
             string[] data, subs; try { data = Directory.GetDirectories(dir, "*_Data"); subs = depth > 0 ? Directory.GetDirectories(dir) : new string[0]; } catch (Exception) { yield break; }
@@ -48,9 +52,9 @@ namespace GUVR.App
         static bool KnownVr(HashSet<string> known, Game g) { return known.Count > 0 && g.AppId != "" ? known.Contains(g.AppId) : g.Vr; }
         static HashSet<string> vrKnown;
         // a game that is already running, with its name from the Steam library it lies in
-        public static Game FromRunning(string exe)
+        public static Game FromRunning(string exe, int pid = 0)
         {
-            Game g = FromExe(exe); if (g == null) return null; Match m = Regex.Match(exe, @"^(.*\\steamapps)\\common\\([^\\]+)\\", RegexOptions.IgnoreCase); if (!m.Success) return g;
+            Game g = FromExe(exe); if (g == null) return null; if (pid != 0) { g.Pid = pid; g.X64 = Proc.Is64(pid) ?? g.X64; g.StoreApp = Store.AppOf(pid); } Match m = Regex.Match(exe, @"^(.*\\steamapps)\\common\\([^\\]+)\\", RegexOptions.IgnoreCase); if (!m.Success) return g;
             foreach (string acf in Directory.GetFiles(m.Groups[1].Value, "appmanifest_*.acf"))
             {
                 string t; try { t = File.ReadAllText(acf); } catch (IOException) { continue; } Func<string, string> v = k => Regex.Match(t, "\"" + k + "\"\\s+\"([^\"]*)\"").Groups[1].Value; if (!v("installdir").Equals(m.Groups[2].Value, StringComparison.OrdinalIgnoreCase)) continue;
@@ -119,8 +123,58 @@ namespace GUVR.App
         }
     }
 
+    // Games from the Microsoft Store and Game Pass: Windows starts them by an app id, not by their exe, and locks their exe against reading.
+    // Games of the Epic launcher: many ask it who is playing. Started by their exe alone they wait for that forever and stay black (Infinifactory).
+    static class Epic
+    {
+        static string Field(string json, string name) { Match m = Regex.Match(json, "\"" + name + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""); return m.Success ? Regex.Unescape(m.Groups[1].Value) : ""; }
+        // the address the launcher starts this game with, "" if the game is not one of its own
+        public static string LinkOf(string exe)
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests"), full = Path.GetFullPath(exe);
+            try
+            {
+                if (Directory.Exists(dir)) foreach (string file in Directory.GetFiles(dir, "*.item"))
+                {
+                    string j = File.ReadAllText(file), at = Field(j, "InstallLocation").Replace('/', '\\').TrimEnd('\\'), app = Field(j, "AppName"), space = Field(j, "CatalogNamespace"), item = Field(j, "CatalogItemId");
+                    if (at == "" || app == "" || !full.StartsWith(at + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                    return "com.epicgames.launcher://apps/" + (space != "" && item != "" ? Uri.EscapeDataString(space + ":" + item + ":" + app) : Uri.EscapeDataString(app)) + "?action=launch&silent=true";
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { Engine.Log("Epic games: " + e.Message); }
+            return "";
+        }
+    }
+    static class Store
+    {
+        public static bool Is(string exe) { return Regex.IsMatch(exe, @"\\(WindowsApps|XboxGames)\\", RegexOptions.IgnoreCase) || File.Exists(Path.Combine(Path.GetDirectoryName(exe), "MicrosoftGame.config")); }
+        public static string Title(string dir)
+        {
+            try { string f = Path.Combine(dir, "MicrosoftGame.config"); if (File.Exists(f)) { Match m = Regex.Match(File.ReadAllText(f), "DefaultDisplayName\\s*=\\s*\"([^\"]+)\""); if (m.Success && !m.Groups[1].Value.StartsWith("ms-resource")) return System.Net.WebUtility.HtmlDecode(m.Groups[1].Value); } } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            try { string f = Path.Combine(dir, "AppxManifest.xml"); if (File.Exists(f)) { Match m = Regex.Match(File.ReadAllText(f), "<DisplayName>([^<]+)</DisplayName>"); if (m.Success && !m.Groups[1].Value.StartsWith("ms-resource")) return System.Net.WebUtility.HtmlDecode(m.Groups[1].Value); } } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            Match x = Regex.Match(dir, @"\\XboxGames\\([^\\]+)", RegexOptions.IgnoreCase); return x.Success ? x.Groups[1].Value : null;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr p, ref int n, StringBuilder s); [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid); [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, int access, out IntPtr t); [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int what, out int v, int size, out int got);
+        // empty for every ordinary program
+        public static string AppOf(int pid) { IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return ""; try { int n = 260; StringBuilder s = new StringBuilder(n); return GetApplicationUserModelId(h, ref n, s) == 0 ? s.ToString() : ""; } finally { CloseHandle(h); } }
+        // the old kind of store app runs locked up: no files, no headset, nothing comes in
+        public static bool Boxed(int pid) { IntPtr h = OpenProcess(0x1000, false, pid), t = IntPtr.Zero; if (h == IntPtr.Zero) return false; try { int v, n; return OpenProcessToken(h, 8, out t) && GetTokenInformation(t, 29, out v, 4, out n) && v != 0; } finally { if (t != IntPtr.Zero) CloseHandle(t); CloseHandle(h); } }
+        [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IActivation { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string app, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out int pid); }
+        [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] class Activation { }
+        public static string Start(string app, string args, out int pid) { int r = ((IActivation)new Activation()).ActivateApplication(app, args, 0, out pid); return r >= 0 ? null : Lang.T("Start failed:") + " " + new System.ComponentModel.Win32Exception(r).Message; }
+    }
+
     static class Proc
     {
+        [DllImport("kernel32.dll")] static extern bool IsWow64Process(IntPtr h, out bool wow);
+        public static bool Is64(IntPtr h) { bool w; return IsWow64Process(h, out w) && !w; }
+        public static bool? Is64(int pid) { IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return null; try { return Is64(h); } finally { CloseHandle(h); } }
+        // how a game ended; the handle has to be taken while it still runs
+        public static IntPtr Watch(int pid) { return OpenProcess(0x1000, false, pid); }
+        public static string EndOf(IntPtr h) { int c; if (h == IntPtr.Zero) return "ended"; try { return !GetExitCodeProcess(h, out c) ? "ended" : c == 0 ? "ended normally" : "ended with code 0x" + c.ToString("X8") + (c == unchecked((int)0xC0000005) ? " (crash: access violation)" : c == unchecked((int)0xC0000409) ? " (crash: aborted)" : c == unchecked((int)0xC0000374) ? " (crash: damaged memory)" : c == unchecked((int)0xC00000FD) ? " (crash: stack overflow)" : ""); } finally { CloseHandle(h); } }
+        delegate bool EachWindow(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow f, IntPtr l); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+        static HashSet<int> UnityWindows() { HashSet<int> r = new HashSet<int>(); StringBuilder s = new StringBuilder(64); EachWindow f = (h, l) => { if (GetClassName(h, s, 64) > 0 && s.ToString() == "UnityWndClass") { int p; GetWindowThreadProcessId(h, out p); r.Add(p); } return true; }; EnumWindows(f, IntPtr.Zero); GC.KeepAlive(f); return r; }
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int a, bool i, int pid);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int f, StringBuilder s, ref int n);
@@ -130,11 +184,13 @@ namespace GUVR.App
         static bool Ended(int pid) { IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return false; try { int c; return GetExitCodeProcess(h, out c) && c != 259; } finally { CloseHandle(h); } }
         public static DateTime Started(int pid) { try { using (Process p = Process.GetProcessById(pid)) return p.StartTime; } catch (Exception) { return DateTime.MinValue; } }
         public static string CommandLine(int pid) { using (System.Management.ManagementObjectSearcher s = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId=" + pid)) foreach (System.Management.ManagementBaseObject o in s.Get()) using (o) return (o["CommandLine"] as string) ?? ""; return ""; }
+        // 0 = this program does not run
+        public static int Running(string exe) { if (string.IsNullOrEmpty(exe)) return 0; string f; try { f = Path.GetFullPath(exe); } catch (Exception) { return 0; } int r = 0; foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(f))) using (p) if (r == 0 && !Ended(p.Id) && PathOf(p.Id).Equals(f, StringComparison.OrdinalIgnoreCase)) r = p.Id; return r; }
         // pid -> exe of everything that looks like a running Unity game
         public static Dictionary<int, string> UnityGames()
         {
-            Dictionary<int, string> r = new Dictionary<int, string>();
-            foreach (Process p in Process.GetProcesses()) using (p) { if (p.Id < 8 || p.SessionId == 0 || Ended(p.Id)) continue; string e = PathOf(p.Id); if (e.Length > 4 && Directory.Exists(e.Substring(0, e.Length - 4) + "_Data")) r[p.Id] = e; }
+            Dictionary<int, string> r = new Dictionary<int, string>(); HashSet<int> windows = UnityWindows();
+            foreach (Process p in Process.GetProcesses()) using (p) { if (p.Id < 8 || p.SessionId == 0 || Ended(p.Id)) continue; string e = PathOf(p.Id); if (e.Length > 4 && (Directory.Exists(e.Substring(0, e.Length - 4) + "_Data") || Store.Is(e) && (windows.Contains(p.Id) || File.Exists(Path.Combine(Path.GetDirectoryName(e), "UnityPlayer.dll"))))) r[p.Id] = e; }
             return r;
         }
     }

@@ -14,6 +14,8 @@ namespace UnityEngine
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern int get_actualRenderingPath(object self);
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern bool get_useOcclusionCulling(object self);
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern void set_useOcclusionCulling(object self, bool on);
+        [MethodImpl(MethodImplOptions.InternalCall)] public static extern void set_allowHDR(object self, bool on);
+        [MethodImpl(MethodImplOptions.InternalCall)] public static extern void set_allowMSAA(object self, bool on);
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern int GetAllCamerasCount();
         [MethodImpl(MethodImplOptions.InternalCall)] public static extern int GetAllCamerasImpl(object cameras);
     }
