@@ -8,18 +8,24 @@ namespace GUVR
 {
     static class Twins
     {
-        class Twin { public Camera cam; public Vector3 mp, cp; public Quaternion mq, cq; public bool on, known, told, inner; public int bad; }
+        class Twin { public Camera cam; public Vector3 mp, cp; public Quaternion mq, cq; public bool on, known, told, inner, menu; public int bad; }
         static readonly List<Twin> all = new List<Twin>(); public delegate Matrix4x4 Lens(int eye, float near, float far);
 
         public static void Scan()
         {
-            all.RemoveAll(delegate(Twin t) { return t.cam == null || t.cam.targetTexture == null; }); if (!Fixes.On(Fix.TwinCameras)) { all.Clear(); return; } bool added = false;
+            all.RemoveAll(delegate(Twin t) { return t.cam == null || t.cam.targetTexture == null; }); if (!Fixes.On(Fix.TwinCameras)) { all.Clear(); return; } bool added = false; Canvas[] cs = null;
             foreach (Camera c in UnityEngine.Object.FindObjectsOfType<Camera>()) { if (c == null || c.orthographic || Rig.Own(c.targetTexture) || c.targetTexture == null || all.Exists(delegate(Twin t) { return t.cam == c; })) continue; Twin n = new Twin(); n.cam = c; all.Add(n); added = true; }
-            if (added) { all.Sort(delegate(Twin a, Twin b) { return a.cam.depth.CompareTo(b.cam.depth); }); string l = ""; foreach (Twin t in all) l += " " + t.cam.name + (t.cam.enabled ? "" : "(off)") + " " + t.cam.targetTexture.width + "x" + t.cam.targetTexture.height; Native.guvr_log("cameras into pictures:" + l); }
+            foreach (Twin t in all) { if (cs == null) cs = UnityEngine.Object.FindObjectsOfType<Canvas>(); bool m = Menu(t.cam, cs); if (m && !t.menu) Native.guvr_log("camera " + t.cam.name + " draws only the menus into its picture: left as the game draws it"); t.menu = m; if (m) t.on = t.known = false; }
+            if (added) { all.Sort(delegate(Twin a, Twin b) { return a.cam.depth.CompareTo(b.cam.depth); }); string l = ""; foreach (Twin t in all) l += " " + t.cam.name + (t.cam.enabled ? "" : "(off)") + " mask=" + t.cam.cullingMask.ToString("X") + " " + t.cam.targetTexture.width + "x" + t.cam.targetTexture.height; Native.guvr_log("cameras into pictures:" + l); }
+        }
+        // Fear The Spotlight: the HUD and the menus go into a picture of their own, drawn by a camera that hangs on the player's camera. Drawn for the eyes the canvas would slide out of its picture.
+        static bool Menu(Camera c, Canvas[] cs)
+        {
+            if (c.cullingMask == 1 << 5) return true; if ((c.cullingMask & 1) != 0) return false; foreach (Canvas v in cs) if (v != null && v.enabled && v.renderMode == RenderMode.ScreenSpaceCamera && v.worldCamera == c) return true; return false;
         }
         // A camera the game draws by itself while the player's camera draws (from a script of that camera) already follows each eye. Drawn again by us it would be culled within its own culling: Unity refuses that, and some games crash (ReCore).
         public static void Inside(Camera c) { for (int i = 0; i < all.Count; i++) { Twin t = all[i]; if (t.cam != c || t.inner) continue; t.inner = true; t.on = false; Native.guvr_log("camera " + c.name + " is drawn by the game within the player's camera: it follows the eyes by itself"); } }
-        public static void Hook(Action<Camera> h) { for (int i = 0; i < all.Count; i++) if (all[i].cam != null && !all[i].inner) h(all[i].cam); }
+        public static void Hook(Action<Camera> h) { for (int i = 0; i < all.Count; i++) if (all[i].cam != null && !all[i].inner && !all[i].menu) h(all[i].cam); }
         public static bool Has(Camera c) { for (int i = 0; i < all.Count; i++) if (all[i].on && all[i].cam == c) return true; return false; }
 
         // Once per frame, while all cameras stand where the game left them: does it still move like the player's camera?
@@ -27,7 +33,7 @@ namespace GUVR
         {
             for (int i = 0; i < all.Count; i++)
             {
-                Twin t = all[i]; Camera c = t.cam; if (t.inner || c == null || main == null || c == main || !c.gameObject.activeInHierarchy || c.targetTexture == null) { t.on = t.known = false; continue; }
+                Twin t = all[i]; Camera c = t.cam; if (t.inner || t.menu || c == null || main == null || c == main || !c.gameObject.activeInHierarchy || c.targetTexture == null) { t.on = t.known = false; continue; }
                 // the lens of the player's camera: its field of view, or the very matrix when the game warps it (All the Delicate Duplicates changes it all the time, the sky camera with it)
                 if (Mathf.Abs(c.projectionMatrix[1, 1] * Mathf.Tan(fov * Mathf.Deg2Rad / 2) - 1) > .02f && !SameLens(c.projectionMatrix, main.projectionMatrix)) { t.on = t.known = false; continue; }
                 Vector3 cp = c.transform.position; Quaternion cq = c.transform.rotation; if (!t.known) { Keep(t, p, q, cp, cq); t.known = true; continue; }

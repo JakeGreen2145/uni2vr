@@ -24,9 +24,11 @@ namespace GUVR
         HandAimThird,        // third person: the left trigger lets the hand aim
         HeadEars,            // hearing follows the head
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
+        HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
         HelperCameras,       // cameras that prepare pictures for the main camera look where the head looks
         HideFlares,          // lens flares drawn by a camera of their own
         HideHead,            // first person view: the figure's own head is not drawn
+        HudButtons,          // buttons that also stay on the screen while playing belong to the HUD, no menu (Sunkenland)
         HudCenter,           // marks the game draws in the middle of the picture lie in the middle of the view
         Insets,              // a map or mirror drawn as a small picture lies on the panel
         LiftTopView,         // games seen from high above: the view is lifted so nobody has to look down all the time
@@ -51,6 +53,7 @@ namespace GUVR
         StillGrass,          // grass does not turn with the head
         SureClicks,          // a button that did not feel the mouse click is pressed directly
         TwinCameras,         // cameras that copy the main one for a picture follow the eyes (portals)
+        UiLast,              // HDRP: the panel is drawn after the eyes, else its camera takes the light of the sky from them (Sunkenland: one eye flashed)
         UiOnce,              // the game's interface is drawn once per frame
         VehicleParts,        // parts of a vehicle are never taken for something in the hand (Outer Wilds, cockpit)
         WalkExact,           // walking with keys goes exactly where the stick points

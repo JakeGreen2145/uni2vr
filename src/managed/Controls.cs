@@ -175,7 +175,7 @@ namespace GUVR
             bool any = handValid || L(0) > 0.5f; if (!any) desk = true; if (desk && !menu.open) { any = handValid = false; } if (!any) { steady = rayOn = false; Release(); if (!menu.open) Handless(haveWorld); Native.guvr_pad(unplugged ? 0 : 1, 0, 0, 0, 0, 0, 0, 0); /* the gamepad stays plugged in: games that look only once would never see it, others pause when it goes */ if (menu.open) { menu.Update(v, dt); return; } if (!hasView && haveWorld) { viewYaw = Rig.Yaw(camRot); hasView = true; } FollowGame(camRot); return; }
 
             NeedFocus(); padKnown = PadKnown(dt); rayOn = false; Chord(); if (!menu.open) Combos(); else { comboBits = 0; comboLT = comboRT = 0; } Aiming = L(15) > .3f; Walking = new Vector2(L(17), L(18)).magnitude > .3f; int plug = unplugged ? 0 : 1; if (menu.open) { cursorOn = false; Native.guvr_pad(plug, 0, 0, 0, 0, 0, 0, 0); menu.Update(v, dt); return; }
-            AutoCursor(haveWorld, camRot, dt);
+            if (!wasKeys && (padBusy || Mathf.Abs(L(17)) + Mathf.Abs(L(18)) > .35f)) UiProbe.padAt = Time.unscaledTime; WalksInMenu(haveWorld, Rig.Untilt * Feet(camPos), dt); AutoCursor(haveWorld, camRot, dt);
             string ptr = Cfg.S("Pointer", "auto").ToLower(); bool real = !haveWorld || Time.timeScale == 0f || ((Mouse.Visible || cursorGame) && !Mouse.Locked) || UiProbe.menu || rig.GameCursor; bool menuOpen = ptr == "always" || (ptr != "off" && MenuNow(real, haveWorld));
             string view = Cfg.S("View", "auto").ToLower(); bool fp = view == "first" || (view != "third" && firstPerson);
             headAim = Cfg.S("Aim", "hand").ToLower() == "head"; Body.Ride(L(17) * L(17) + L(18) * L(18) < .02f, dt); bool eyes = rig.InBody && !Body.Riding; if (menuOpen && ptr != "always" && Talk(real, haveWorld, fp || eyes, dt)) menuOpen = false; steady = !fp && !eyes && !menuOpen && forced != 2 && SteadyNow(haveWorld, camRot, dt);
@@ -240,6 +240,13 @@ namespace GUVR
         }
         float handSeen = -9, realSince = -1, stickAt; bool cursorOn0, byStick; static Vector3 Feet(Vector3 cam) { return Body.On && Body.Figure ? Body.At : cam; }
         // Games show the mouse for a blink when the player changes between mouse and keys. While walking only a real menu counts at once: a stopped game, or no 3D world.
+        // Buttons on the screen, but the stick makes the player walk: that is the HUD, no menu.
+        Vector3 hudFrom; float hudRest, hudPush; void WalksInMenu(bool haveWorld, Vector3 at, float dt)
+        {
+            if (!haveWorld || Time.timeScale == 0 || !Mouse.Locked || !UiProbe.menu) { hudRest = hudPush = 0; return; }
+            Vector3 d = at - hudFrom; d.y = 0; float u = Mathf.Max(rig.worldScale, .01f); if (Mathf.Abs(L(17)) + Mathf.Abs(L(18)) < .3f) { hudPush = 0; if (d.magnitude > .03f * u) { hudRest = 0; hudFrom = at; } else hudRest += dt; return; }
+            if (hudRest < .3f) return; hudPush += dt; if (hudPush < 2.5f && d.magnitude > .7f * u) { hudRest = 0; UiProbe.Playing("the player walks"); }
+        }
         bool MenuNow(bool real, bool haveWorld)
         {
             float now = Time.unscaledTime; if (real) menuSeen = now; if (!real) realSince = -1; else if (realSince < 0) realSince = now; if (mode == Mode.Menu) return real || now - menuSeen < .35f;

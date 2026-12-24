@@ -140,12 +140,24 @@ namespace GUVR
             }
             return false;
         }
+        // Some games leave buttons on the screen while playing (quick bar, hints). After a real menu they must not keep it alive: neither look nor aim would work.
+        static readonly List<int> free = new List<int>(), ids = new List<int>(); static readonly Dictionary<int, bool> hud = new Dictionary<int, bool>(); static bool playing, toldHud; static float lockAt = -1; public static float padAt = -9;
+        public static void Playing(string why)
+        {
+            if (playing || !Fixes.On(Fix.HudButtons)) return; playing = true; menu = sleeping = sure = false; foreach (int i in ids) hud[i] = true; if (!toldHud) Native.guvr_log(ids.Count + " buttons stay on the screen while playing, no menu: " + why); toldHud = true;
+        }
+        static void Closed(Camera main)
+        {
+            float now = Time.unscaledTime; if (!Mouse.Locked) { free.Clear(); free.AddRange(ids); return; } if (main == null || Time.timeScale == 0 || lockAt < 0 || now - lockAt > 1.5f || ids.Count == 0) return;
+            if (lockAt - padAt > 1) { Playing("the game locked the mouse by itself"); return; }   // menus that lock the mouse do so when they see the gamepad
+            int more = 0, gone = 0; foreach (int i in ids) if (!free.Contains(i)) more++; foreach (int i in free) if (!ids.Contains(i)) gone++; if (more == 0 && gone * 3 > free.Count) Playing("the others went away with the menu");
+        }
         // uiCams: cameras whose picture lands on the UI panel
         public static void Scan(Camera overlay, List<Camera> uiCams, Camera main)
         {
-            Find(); world.Clear(); spots.Clear(); rays.Clear(); flat = 0; bool chosen = false, stays = false;
+            Find(); if (!Mouse.Locked) { playing = false; lockAt = -1; } else if (lockAt < 0) lockAt = Time.unscaledTime; world.Clear(); spots.Clear(); ids.Clear(); rays.Clear(); flat = 0; bool chosen = false, stays = false;
             // The normal state while playing: mouse locked and no button selected. Then nothing can count as a menu, and the search through all objects is not needed.
-            if (Mouse.Locked) { object e0 = cur == null ? null : cur.GetValue(null, null); GameObject p0 = e0 == null || (e0 as UnityEngine.Object) == null || picked == null ? null : picked.GetValue(e0, null) as GameObject; if (p0 == null || !p0.activeInHierarchy) { if (NguiPick()) chosen = sure = true; else if (menu && !sleeping) stays = true; /* see below */ else { menu = sleeping = sure = false; return; } } }
+            if (Mouse.Locked) { object e0 = cur == null ? null : cur.GetValue(null, null); GameObject p0 = e0 == null || (e0 as UnityEngine.Object) == null || picked == null ? null : picked.GetValue(e0, null) as GameObject; if (p0 == null || !p0.activeInHierarchy || hud.ContainsKey(p0.GetInstanceID())) { if (NguiPick()) chosen = sure = true; else if (menu && !sleeping && !playing) stays = true; /* see below */ else { menu = sleeping = sure = false; return; } } }
             if (sel != null)
             {
                 object es = cur == null ? null : cur.GetValue(null, null); GameObject pick = es == null || (es as UnityEngine.Object) == null || picked == null ? null : picked.GetValue(es, null) as GameObject;
@@ -154,7 +166,7 @@ namespace GUVR
                     Behaviour b = (Behaviour)o; RectTransform r = b.transform as RectTransform; if (!Live.Is(b) || r == null || !(bool)can.Invoke(b, none) || !Shown(b)) continue;
                     Canvas c = b.GetComponentInParent<Canvas>(); if (c == null || !c.enabled) continue; if (ray != null && Plain.Above(b, ray) == null) continue; Canvas root = c; for (Transform q = c.transform.parent; q != null; q = q.parent) { Canvas k = q.GetComponent<Canvas>(); if (k != null) root = k; }
                     Camera cam = Cam(root, r, main); if (cam == null || !OnScreen(cam, r)) continue;
-                    if (cam == overlay || uiCams.Contains(cam)) Flat(cam, r, b); else { Target t; t.r = r; t.cam = cam; world.Add(t); } if (b.gameObject == pick) chosen = true;
+                    if (cam == overlay || uiCams.Contains(cam)) Flat(cam, r, b); else { Target t; t.r = r; t.cam = cam; world.Add(t); } int id = b.gameObject.GetInstanceID(); ids.Add(id); if (b.gameObject == pick && !(Mouse.Locked && hud.ContainsKey(id))) chosen = true;
                 }
             }
             if (sel != null && flat + world.Count < 2 && !Mouse.Locked) Own(overlay, uiCams, main);
@@ -168,7 +180,7 @@ namespace GUVR
             Rays(uiCams);
             // while the mouse is locked for looking around, only a selected button counts: some games keep buttons in the HUD
             // A menu stays one when the game locks the mouse in it, as many do the moment a gamepad button is pressed: its buttons are still there, only the pointer would be gone.
-            bool m = chosen || (flat + world.Count > 1 && (!Mouse.Locked || stays)); if (m && !said) { said = true; Native.guvr_log("menu found by its buttons: " + flat + " on the panel, " + world.Count + " in the world"); } menu = m; if (!m) sure = false;
+            bool m = chosen || (flat + world.Count > 1 && (!Mouse.Locked || stays)); if (m && !said) { said = true; Native.guvr_log("menu found by its buttons: " + flat + " on the panel, " + world.Count + " in the world"); } menu = m; if (!m) sure = false; if (!chosen) Closed(main);
         }
     }
 

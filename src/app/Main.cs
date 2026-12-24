@@ -38,7 +38,7 @@ namespace GUVR.App
         static int Test(string[] a)
         {
             Game g = Game.FromExe(a[1]); if (g == null || !g.Ok) return 2; int sim = a.Length > 2 ? int.Parse(a[2]) : 0, sec = a.Length > 3 ? int.Parse(a[3]) : 60;
-            int pid; string err = null; Process[] on = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a[1])); if (on.Length > 0) pid = on[0].Id; else err = Engine.Launch(g, (Engine.Args(g) + " " + (a.Length > 4 ? a[4] : "")).Trim(), out pid, sim); if (pid == 0) return 4; Process p = Process.GetProcessById(pid); if (!Engine.Early.Contains(pid)) { Thread.Sleep(1500); err = Engine.Inject(g, pid, sim); } File.WriteAllText(Path.Combine(Engine.Root, "logs", "host_test.txt"), err ?? "ok"); if (err != null) return 3; p.WaitForExit(sec * 1000); return 0;
+            int pid; string err = null; Process[] on = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a[1])); if (on.Length > 0) pid = on[0].Id; else err = Engine.Launch(g, (Engine.Args(g) + " " + (a.Length > 4 ? a[4] : "")).Trim(), out pid, sim); if (pid == 0) return 4; Process p = Process.GetProcessById(pid); if (!Engine.Early.Contains(pid)) { Thread.Sleep(Environment.GetEnvironmentVariable("UNI2VR_DATA") != null ? 100 : 1500); /* a test comes before the Uni2VR that may be open */ err = Engine.Inject(g, pid, sim); } File.WriteAllText(Path.Combine(Engine.Root, "logs", "host_test.txt"), err ?? "ok"); if (err != null) return 3; p.WaitForExit(sec * 1000); return 0;
         }
     }
 
