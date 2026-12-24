@@ -17,6 +17,7 @@ namespace GUVR
         EffectsTwice,        // HDRP: an effect script of the game that is used up by the first picture runs again for the second eye (In Sound Mind, pink puddle)
         EvenCameraScale,     // a camera with uneven scale would shear the weapon
         FaceSprites,         // flat figures and signs turn to the head, not to the middle of the picture
+        FilmsOnPanel,        // films laid right onto a camera are shown on the panel instead of over the whole view
         FitInner,            // cameras that draw into a picture inside the world get the size of the eye
         FitWindow,           // picture and window have different sizes: set the resolution again
         FullTrees,           // trees do not turn into flat pictures close by
@@ -46,7 +47,9 @@ namespace GUVR
         SmoothSteps,         // walking in physics steps is evened out
         StackedMenus,        // URP: the menu cameras are drawn in one stack (Boxes: Lost Fragments)
         StickAgain,          // the right stick gets a second try after a film held the camera (In Sound Mind)
+        StickMoves,          // the stick of the gamepad does not move the figure although the game asks for one: keys take over
         StillGrass,          // grass does not turn with the head
+        SureClicks,          // a button that did not feel the mouse click is pressed directly
         TwinCameras,         // cameras that copy the main one for a picture follow the eyes (portals)
         UiOnce,              // the game's interface is drawn once per frame
         VehicleParts,        // parts of a vehicle are never taken for something in the hand (Outer Wilds, cockpit)

@@ -57,7 +57,7 @@ namespace GUVR
         {
             int b = 0; lt = rt = 0; for (int i = 0; i < Bind.PCount; i++)
             {
-                float x = ph[i]; if (x <= 0 || (pointer && (i == Bind.PRT || i == Bind.PRG))) continue; string to = Bind.PadFor(i); if (to == "LT") lt = Mathf.Max(lt, x); else if (to == "RT") rt = Mathf.Max(rt, x); else if (x > (i == Bind.PLG || i == Bind.PRG ? .6f : .5f)) b |= Bind.Bit(to);
+                float x = ph[i]; if (x <= 0 || (pointer && (i == Bind.PRT || i == Bind.PRG || (aClick && i == Bind.PA)))) continue; string to = Bind.PadFor(i); if (to == "LT") lt = Mathf.Max(lt, x); else if (to == "RT") rt = Mathf.Max(rt, x); else if (x > (i == Bind.PLG || i == Bind.PRG ? .6f : .5f)) b |= Bind.Bit(to);
             }
             b |= comboBits; lt = Mathf.Max(lt, comboLT); rt = Mathf.Max(rt, comboRT); return b;
         }
@@ -193,16 +193,16 @@ namespace GUVR
 
             Stick.Judge = L(17) * L(17) + L(18) * L(18) < .04f;
             float lt, rt; int dp = DPadNow(); Physical(dp); int b = Assigned(false, out lt, out rt), all = b; if (mode == Mode.Aim && (HeadTurnsBody || rig.InBody) && !steady) HoldShot(ref lt, ref rt); b = BackOut(b, newMode); if (newMode) { stale = b; newMode = false; } stale &= b;
-            float lx = L(17), ly = L(18), rx = R(17), ry = R(18), click = R(15); bool onPointer = false; string how = Cfg.S("Controls", "auto").ToLower(); bool keys = how == "keyboard" || (how == "auto" && (!padKnown || (firstPerson && OneDevice()) || unplugged)), byStick = !keys && mode == Mode.Aim && StickAims(), mixed = !keys && !byStick && how == "auto" && mode == Mode.Aim; if (keys != wasKeys) { wasKeys = keys; Native.guvr_log(keys ? (!padKnown ? "no gamepad support found" : unplugged ? "gamepad unplugged" : "keyboard chosen or game accepts only one device at a time") + ", using keyboard and mouse" : "using the gamepad"); ReleaseKeys(); walkSure = false; walkFail = walkTime = 0; walkTries = 0; if (walk == 2) walk = 0; /* what was learned about walking belongs to the other device */ }
+            float lx = L(17), ly = L(18), rx = R(17), ry = R(18), click = R(15); bool onPointer = false; string how = Cfg.S("Controls", "auto").ToLower(); bool keys = how == "keyboard" || (how == "auto" && (!padKnown || padDeaf || (firstPerson && OneDevice()) || unplugged)), byStick = !keys && mode == Mode.Aim && StickAims(), mixed = !keys && !byStick && how == "auto" && mode == Mode.Aim; if (keys != wasKeys) { wasKeys = keys; Native.guvr_log(keys ? (padDeaf ? "the stick of the gamepad does not move the figure" : !padKnown ? "no gamepad support found" : unplugged ? "gamepad unplugged" : "keyboard chosen or game accepts only one device at a time") + ", using keyboard and mouse" : "using the gamepad"); ReleaseKeys(); walkSure = false; walkFail = walkTime = 0; walkTries = 0; if (walk == 2) walk = 0; /* what was learned about walking belongs to the other device */ }
 
-            cursorOn = false;
+            cursorOn = false; yawOf = Rig.Yaw(camRot);
             if (mode == Mode.Menu)
             {
                 if (firstPerson && hasView && haveWorld) FollowTurns(camPos, camRot); else Follow(camRot, haveWorld); if (Mathf.Abs(lx) < .35f && Mathf.Abs(ly) < .35f) lx = ly = 0; /* stick drift would throw the game back into its gamepad menu */ else if (haveWorld && (firstPerson || rig.InBody) && Time.timeScale > 0) { Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y; } /* some games show their cursor while walking */
-                rayOn = handValid; bool hit = handValid && rig.PointMouse(aimPos, aimRot, click > .3f && cursorOn0, out cursor); cursorOn = hit; cursorOn0 = hit; bool picked = hit && !keys && !rig.cursorInWorld && PadMenu(click > .55f, how);
+                rayOn = handValid; bool hit = handValid && rig.PointMouse(aimPos, aimRot, (click > .3f || aClick) && cursorOn0, out cursor); cursorOn = hit; cursorOn0 = hit; bool down = false; if (hit) down = Press(click, ref cursor); else { pressing = aClick = false; heldAt = -1; aWas = R(20) > .5f; } Component over = hit && !rig.cursorInWorld ? UiProbe.At(cursor) : null; bool sure = UiProbe.Reads(over); if (sure && menuPad == 2 && !keys) try { UiProbe.Pick(over); } catch (Exception) { menuPad = -1; } /* this menu marks its choice only for the gamepad */ bool picked = hit && !sure && !keys && !rig.cursorInWorld && PadMenu(down, how);
                 if (picked) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (padClick) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); rx = ry = 0; }
-                else if (hit && !keys && how == "auto" && Native.guvr_pad_known() == 1 && !mouseGame && Mathf.Abs(L(17)) < .35f && Mathf.Abs(L(18)) < .35f && ownCursor.Steer(cursor, dt, out lx, out ly, out atCursor)) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (click > .55f && atCursor) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); }
-                else if (hit) { onPointer = true; if (click > .3f || (cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } Mouse.Free(); bool near = click > .3f || R(16) > .3f; rig.MoveCursor(cursor, near && !wasNear, OnlyPad && !near ? b != 0 || Time.unscaledTime < quietTill ? .05f : .012f : 0); if (b != 0) quietTill = Time.unscaledTime + 1.5f; wasNear = near; Native.guvr_mouse_button(0, Again(click > .55f) ? 1 : 0); Native.guvr_mouse_button(1, R(16) > .6f || keys && L(15) > .6f ? 1 : 0); /* games for mouse and keys: the left trigger is the right mouse button here too (looking at things, putting them back) */ b &= ~(all & ~Assigned(true, out lt, out rt)); if (real && !OnlyPad) { Wheel(ry); ry = 0; /* sideways it may still turn things the game shows, scrolling only needs up and down */ } }
+                else if (hit && !keys && how == "auto" && Native.guvr_pad_known() == 1 && !mouseGame && Mathf.Abs(L(17)) < .35f && Mathf.Abs(L(18)) < .35f && ownCursor.Steer(cursor, dt, out lx, out ly, out atCursor)) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (down && atCursor) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); }
+                else if (hit) { onPointer = true; if (click > .3f || aClick || (cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } Mouse.Free(); bool near = click > .3f || aClick || R(16) > .3f; rig.MoveCursor(cursor, near && !wasNear, OnlyPad && !near ? b != 0 || Time.unscaledTime < quietTill ? .05f : .012f : 0); if (b != 0) quietTill = Time.unscaledTime + 1.5f; wasNear = near; Native.guvr_mouse_button(0, Again(down) ? 1 : 0); Native.guvr_mouse_button(1, R(16) > .6f || keys && L(15) > .6f ? 1 : 0); /* games for mouse and keys: the left trigger is the right mouse button here too (looking at things, putting them back) */ b &= ~(all & ~Assigned(true, out lt, out rt)); if (real && !OnlyPad) { Wheel(ry); ry = 0; /* sideways it may still turn things the game shows, scrolling only needs up and down */ } }
                 else { Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); }
             }
             else if (mode == Mode.Aim)
@@ -218,13 +218,14 @@ namespace GUVR
             // The mouse cursor stays visible in the middle of the game and nothing looks like a menu: a game for mouse and keyboard (point and click, 2.5D). It would miss the stick of a gamepad, so walking goes as keys as well.
             bool byMouse = !keys && how == "auto" && mode == Mode.Menu && haveWorld && Time.timeScale > 0 && (Mouse.Visible || cursorGame) && !Mouse.Locked && UiProbe.flat + UiProbe.world.Count <= 1;
             if (mode != Mode.Menu) mouseGame = false; byMouseFor = byMouse ? byMouseFor + dt : 0; if (byMouse) { if (byMouseFor > 4) mouseGame = true; /* intros and loading screens often show it for a moment */ Move(lx, ly); if (!saidByMouse) { saidByMouse = true; Native.guvr_log("the game is played with a visible mouse cursor, walking also with keys"); } } else if (wasByMouse) ReleaseKeys(); wasByMouse = byMouse; if (mouseGame && !keys && mode == Mode.Menu) { Native.guvr_key(0x1B, b & Start); b &= ~Start; }
-            Digits(keys || (mode == Mode.Aim && walk != 2 && !OnlyPad) ? b & 15 : 0); if (keys) { b &= ~stale; if (mode == Mode.Aim) { FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); if (walk == 2) walk = 0; } Keyboard(b, lt, rt, lx, ly); Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); } else
+            Digits(keys || (mode == Mode.Aim && walk != 2 && !OnlyPad) ? b & 15 : 0); if (keys) { b &= ~stale; if (mode == Mode.Aim) { FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); if (walk == 2) walk = 0; DeafAgain(); } Keyboard(b, lt, rt, lx, ly); Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); } else
             {
                 // Many games use another look sensitivity as soon as a gamepad stick moves. Hand aim needs the mouse, so walking and shooting go the same way.
                 if (mixed)
                 {
                     FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); bool stick = walk == 2; float px = lx, py = ly; Move(lx, ly); Native.guvr_key(0x10, b & LS); bool ls = (b & LS) != 0; if (ls && !wasLs) lsPulse = .12f; wasLs = ls; lsPulse -= dt; bool asPad = Cfg.S("TriggerAs", "auto") == "pad"; int mb = asPad ? 0 : (rt > .5f ? 1 : 0) | (lt > .5f ? 2 : 0); Native.guvr_mouse_button(0, mb & 1); Native.guvr_mouse_button(1, mb & 2); KeepHints(mb, ref rx); if (lsPulse <= 0) b &= ~LS; if (!asPad) lt = rt = 0; lx = stick ? px : 0; ly = stick ? py : 0; }
                 if (byStick && Cfg.S("TriggerAs", "auto") == "mouse") { Native.guvr_mouse_button(0, rt > .5f ? 1 : 0); Native.guvr_mouse_button(1, lt > .5f ? 1 : 0); lt = rt = 0; }
+                if (!mixed && how == "auto" && mode != Mode.Menu && haveWorld) StickMoves(lx, ly, lt > .5f || rt > .5f, camPos, dt); else StickRest();
                 Missing(b); Triggers(ref lt, ref rt);
                 padBusy = b != 0 || (mode == Mode.Aim && (lx != 0 || ly != 0 || lt > .1f || rt > .1f)); Native.guvr_pad(1, b, lt, rt, lx, ly, rx, ry);
             }
@@ -356,6 +357,34 @@ namespace GUVR
         bool padBusy;
         // Players rebind keys, so nobody knows how a game wants to be walked: try WASD, arrow keys, gamepad stick until the character goes where the stick points.
         static readonly string[] walkNames = { "wasd", "arrows", "pad" }; int walk = Math.Max(0, Array.IndexOf(walkNames, Cfg.S("Walk", "wasd"))); bool walkKnown = Cfg.S("Walk", "") != "", wasLs; float walkTime, walkFail, lsPulse; Vector3 walkFrom; float walkDir;
+        // That a game asks for a gamepad says little: many input libraries always do, and some listen to another one, a virtual one of a streaming program for example, that lies still. What counts is whether the figure moves.
+        // The stick is held and nothing moves for a while: the same way goes out as keys too. Then the keys pause for a moment: if the figure walks on, it was the gamepad after all, or a film had just ended. Only when it needs the keys twice, they take over for good. A wall or a film stops both.
+        bool padDeaf = Cfg.S("PadMoves", "") == "0", padSure = Cfg.S("PadMoves", "") == "1", byKeys, keysWon, keysChecked, deafAgain; int padHits, keyHits, keyTries; float moveT, moveWait, movePace; Vector3 moveFrom, moveBody; float moveDir;
+        void StickRest() { moveT = 0; if (byKeys) { byKeys = keysWon = keysChecked = false; ReleaseKeys(); } }
+        void StickMoves(float x, float y, bool trigger, Vector3 cam, float dt)
+        {
+            if (padSure || !Fixes.On(Fix.StickMoves)) return; Vector3 body = Body.Figure ? Body.At : cam; float now = Time.unscaledTime, dir = yawOf + Mathf.Atan2(x, y) * Mathf.Rad2Deg;
+            if (x * x + y * y < .36f || Time.timeScale == 0 || Body.Riding || trigger /* a car drives with the triggers */) { StickRest(); return; }
+            if (moveT == 0 || Mathf.Abs(Mathf.DeltaAngle(dir, moveDir)) > 50 && !keysWon) { bool k = byKeys; StickRest(); if (k) moveWait = now + .5f; moveT = .0001f; moveFrom = cam; moveBody = body; moveDir = dir; return; }
+            moveT += Mathf.Min(dt, .1f); if (byKeys) { if (walk == 2) walk = 0; if (!keysWon || keysChecked || moveT < .4f) Move(x, y); if (keysWon) { CheckKeys(cam, body); return; } } Vector3 d = Untilted(cam - moveFrom), e = Untilted(body - moveBody); d.y = e.y = 0; if (e.magnitude > d.magnitude) d = e; float far = d.magnitude; bool right = far > .25f && Mathf.Abs(Mathf.DeltaAngle(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, dir)) < 60;
+            if (!byKeys)
+            {
+                if (right) { keyHits = 0; if (++padHits >= 3) { padSure = true; Cfg.Save("PadMoves", "1"); Native.guvr_log("the stick of the gamepad moves the figure"); } moveT = 0; return; }
+                if (far > .12f && moveT > .3f) { moveT = 0; return; } if (moveT < .7f || now < moveWait) return; byKeys = true; keysWon = false; moveT = .0001f; moveFrom = cam; moveBody = body; return;
+            }
+            if (right) { keysWon = true; keysChecked = false; keyTries = 0; moveT = .0001f; moveFrom = cam; moveBody = body; movePace = 0; return; }
+            if (moveT > 1) { StickRest(); moveWait = now + (++keyTries < 3 ? 1 : 8); }
+        }
+        void CheckKeys(Vector3 cam, Vector3 body)
+        {
+            if (keysChecked) return; float far = Mathf.Max((cam - moveFrom).magnitude, (body - moveBody).magnitude); if (moveT < .4f) { movePace = far / moveT; return; } if (keyUp || keyDown || keyLeft || keyRight) ReleaseKeys();
+            if (moveT < .65f) { moveFrom = cam; moveBody = body; return; } if (moveT < .95f) return; keysChecked = true;   // it needs a moment to come to rest
+            if (far > movePace * .3f * .4f) { keyHits = 0; StickRest(); return; }
+            if (++keyHits >= 2) { padDeaf = true; Cfg.Save("PadMoves", "0"); Native.guvr_log("fix StickMoves: only keys move the figure, keyboard and mouse take over"); } else Native.guvr_log("the figure stood still with the gamepad and moves with keys");
+        }
+        // the choice was wrong if the keys do not move the figure either
+        void DeafAgain() { if (!padDeaf || deafAgain || walkSure || walkTries < 3) return; deafAgain = true; padDeaf = false; padHits = keyHits = 0; Cfg.Save("PadMoves", ""); Native.guvr_log("keys do not move the figure either, back to the gamepad"); }
+        float yawOf; static Vector3 Untilted(Vector3 v) { return Rig.Untilt * v; }
         bool arrowsWalk; int walkTries; void FindWalk(float x, float y, Vector3 pos, float camYaw, float dt)
         {
             float dir = camYaw + Mathf.Atan2(x, y) * Mathf.Rad2Deg; if (x * x + y * y < .36f) { walkTime = 0; return; }
@@ -409,7 +438,28 @@ namespace GUVR
             if (mode != Mode.Menu) { Native.guvr_mouse_button(0, rt > .5f ? 1 : 0); Native.guvr_mouse_button(1, lt > .5f ? 1 : 0); Native.guvr_key(0x09, b & RB); }
         }
         // Buttons that sleep while a gamepad is in use: the first click only wakes them up. If they are all still there afterwards, the click is repeated.
-        bool clickWas; float clickTwice; int clickCount; bool Again(bool d)
+        // One press, one click. The trigger and A do the same on whatever the pointer is on. While pressing, the hand always moves a little: the pointer stays where it was when the press began, unless it is clearly dragged.
+        // Then a look at the button itself: if it did not feel the mouse (another window over the game, a menu that only listens to the gamepad), it is pressed directly.
+        bool aClick, pressing, dragged, pressDone, mouseSeen, saidDirect; float heldAt = -1, downAt, upAt; int downFrames; Vector2 pressUv; Component pressOn;
+        Component Under(Vector2 at) { return rig.cursorInWorld ? null : UiProbe.At(at); }
+        bool Press(float trigger, ref Vector2 at)
+        {
+            float now = Time.unscaledTime; bool a = R(20) > .5f; if (!a) aClick = false; else if (!aWas && !ownCursor.Follows && (Under(at) != null || rig.OnWorldButton)) aClick = true; aWas = a;
+            bool touch = trigger > .12f || aClick; if (!touch) { heldAt = -1; if (!pressing && !dragged && now - upAt < .08f) at = pressUv; /* the game must see the release where the press was: a pointer that jumps back to the hand in the same picture loses the click */ if (!pressing) dragged = false; else if (!dragged) at = pressUv; } else if (heldAt < 0) { heldAt = now; pressUv = at; dragged = false; }
+            if (touch && !dragged) { Vector2 d = at - pressUv; d.x *= Screen.width / (float)Mathf.Max(1, Screen.height); if (d.magnitude > .045f) { if (pressing) dragged = true; else pressUv = at; } if (!dragged) at = pressUv; }
+            bool down = pressing ? trigger > .3f || aClick : trigger > .45f || aClick; if (down && !pressing) { pressing = true; pressDone = false; downAt = now; downFrames = 0; pressOn = Under(at); }
+            if (!down && pressing && (now - downAt > .05f && downFrames > 1)) { pressing = false; upAt = now; if (!dragged) at = pressUv; } if (!pressing) return false; downFrames++; if (pressDone) return false;
+            if (pressOn != null && !dragged && UiProbe.Reads(pressOn))
+            {
+                if (UiProbe.Held(pressOn)) { mouseSeen = true; pressOn = null; }
+                else if (now - downAt > .15f && downFrames > 5)
+                {
+                    bool front = Native.guvr_focus(0) != 0; int lies = UiProbe.MouseOver(); if ((!front || lies == 0 || lies < 0 && !mouseSeen) && Fixes.On(Fix.SureClicks)) { pressDone = UiProbe.Submit(pressOn); if (pressDone && !saidDirect) { saidDirect = true; Native.guvr_log("the button " + pressOn.name + " did not feel the mouse" + (front ? "" : ", the game is not in front") + ": pressed directly"); } } pressOn = null;
+                }
+            }
+            return !pressDone;
+        }
+        bool aWas; bool clickWas; float clickTwice; int clickCount; bool Again(bool d)
         {
             float now = Time.unscaledTime; if (d && !clickWas) { clickTwice = UiProbe.sleeping ? now + 1f : 0; clickCount = UiProbe.flat; } clickWas = d; if (clickTwice == 0) return d;
             if (!d && now > clickTwice - .7f && now < clickTwice && !UiProbe.sleeping) { if (UiProbe.flat == clickCount) { clickTwice = -(now + .12f); Native.guvr_log("the menu woke up for the mouse, clicking again"); } else clickTwice = 0; } if (clickTwice > 0 && now > clickTwice) clickTwice = 0;
@@ -492,7 +542,7 @@ namespace GUVR
         void FollowGame(Quaternion camRot) { slip = 0; viewYaw = Rig.Yaw(camRot); }
         void Turn(float x, float dt)
         {
-            if (Cfg.S("Turn", "snap").ToLower() == "smooth") { if (Mathf.Abs(x) > .2f) rig.TurnView(x * Cfg.F("TurnSpeed", 120) * dt); return; }
+            if (Cfg.S("Turn", "smooth").ToLower() == "smooth") { if (Mathf.Abs(x) > .2f) rig.TurnView(x * Cfg.F("TurnSpeed", 120) * dt); return; }
             if (Mathf.Abs(x) < .4f) snapped = false; else if (!snapped && Mathf.Abs(x) > .7f) { snapped = true; rig.TurnView(Mathf.Sign(x) * Cfg.F("TurnAngle", 30)); }
         }
 

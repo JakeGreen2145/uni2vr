@@ -34,6 +34,24 @@ namespace GUVR
             if (flat == 0) return false; foreach (Spot s in more) if (uv.x > s.r.xMin - .01f && uv.x < s.r.xMax + .01f && uv.y > s.r.yMin - .02f && uv.y < s.r.yMax + .02f) return true; if (spots.Count < flat) return true; const float my = .07f, mx = .04f; float x0 = 9, y0 = 9, x1 = -9, y1 = -9; foreach (Spot s in spots) { if (uv.x > s.r.xMin - mx && uv.x < s.r.xMax + mx && uv.y > s.r.yMin - my && uv.y < s.r.yMax + my) return true; x0 = Mathf.Min(x0, s.r.xMin); x1 = Mathf.Max(x1, s.r.xMax); y0 = Mathf.Min(y0, s.r.yMin); y1 = Mathf.Max(y1, s.r.yMax); }
             return flat > 2 && (x1 - x0) * (y1 - y0) < .5f && uv.x > x0 - mx && uv.x < x1 + mx && uv.y > y0 - my && uv.y < y1 + my;
         }
+        // the clickable thing under the pointer, the smallest one where several lie over each other
+        public static Component At(Vector2 uv) { Component best = null; float small = 9; foreach (Spot s in spots) if (s.c != null && s.r.Contains(uv) && s.r.width * s.r.height < small) { small = s.r.width * s.r.height; best = s.c; } return best; }
+        // Unity's own buttons know whether the mouse is pressed on them. So nobody has to guess whether a click has arrived.
+        const BindingFlags Deep = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic; static PropertyInfo heldP; static FieldInfo heldF; static bool heldSought;
+        public static bool Reads(Component c)
+        {
+            if (c == null || sel == null || !Ty.Is(sel, Ty.Of(c))) return false; if (!heldSought) { heldSought = true; try { heldP = sel.GetProperty("isPointerDown", Deep); if (heldP != null && !heldP.CanRead) heldP = null; if (heldP == null) heldF = sel.GetField("<isPointerDown>k__BackingField", Deep); } catch (Exception) { } if (heldP == null && heldF == null) Native.guvr_log("buttons do not tell whether they are pressed"); }
+            return heldP != null || heldF != null;
+        }
+        public static bool Held(Component c) { try { return (bool)(heldP != null ? heldP.GetValue(c, null) : heldF.GetValue(c)); } catch (Exception) { return true; } }
+        // Does the game's mouse lie on anything of its interface? 1 yes, 0 no, -1 it does not say. Yes, but the button felt nothing: something else covers it.
+        static bool overSought; static PropertyInfo evNow; static MethodInfo evOver;
+        public static int MouseOver() { try { if (!overSought) { overSought = true; Type t = Rig.FindType("UnityEngine.EventSystems.EventSystem"); if (t != null) { evNow = t.GetProperty("current"); foreach (MethodInfo m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public)) if (m.Name == "IsPointerOverGameObject" && m.GetParameters().Length == 0) evOver = m; } } if (evNow == null || evOver == null) return -1; object e = evNow.GetValue(null, null); return e == null ? -1 : (bool)evOver.Invoke(e, null) ? 1 : 0; } catch (Exception) { return -1; } }
+        // presses it without mouse and gamepad, the way Unity does it for the Enter key
+        public static bool Submit(Component c)
+        {
+            foreach (MethodInfo m in Ty.Of(c).GetMethods(BindingFlags.Instance | BindingFlags.Public)) if (m.Name == "OnSubmit" && m.GetParameters().Length == 1) try { m.Invoke(c, new object[] { null }); return true; } catch (Exception e) { Native.guvr_log("pressing " + c.name + ": " + (e.InnerException ?? e).Message); return true; } return false;
+        }
         // Gamepad way through a menu: the button under the pointer becomes the selected one
         static Type button; static MethodInfo select; public static Component ButtonAt(Vector2 uv)
         {

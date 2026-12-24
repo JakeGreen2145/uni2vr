@@ -257,7 +257,8 @@ static void Raise(HWND w) { if (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOPMOST) 
 static volatile bool g_front = false; API void guvr_front(int on) { g_front = on != 0; }   // option: may GUVR bring the game window to the front?
 static bool OverGame() {
     auto ours = [] { POINT p; DWORD q = 0; if (!GetCursorPos(&p)) return true; GetWindowThreadProcessId(WindowFromPoint(p), &q); return q == GetCurrentProcessId(); }; if (ours()) return true; HWND w = GameWindow(); static ULONGLONG next; if (!w || GetTickCount64() < next) return false; next = GetTickCount64() + 500;
-    if (!g_front) return false; static int said; if (said < 5) { said++; Log("another window lies over the game, bringing the game to the top"); } Raise(w); return ours();
+    static int said;   // a press on the controller is a clear wish, the option is not needed for it
+    if (said < 5) { said++; Log("another window lies over the game, bringing the game to the top"); } Raise(w); return ours();
 }
 static bool g_btn[5]; static volatile ULONGLONG g_beat;
 static DWORD WINAPI Watch(void*) { for (;;) { Sleep(250); if ((g_btn[0] || g_btn[1]) && GetTickCount64() - g_beat > 1500) for (int b = 0; b < 2; b++) if (g_btn[b]) { g_btn[b] = false; INPUT i = {}; i.type = INPUT_MOUSE; i.mi.dwFlags = b ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP; SendInput(1, &i, sizeof i); Log("game stands still, mouse button released"); } } }
