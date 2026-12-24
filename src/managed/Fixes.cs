@@ -14,6 +14,7 @@ namespace GUVR
         BodyFollowsView,     // first person view: the figure turns with the view
         CalmCamera,          // first person view: the game camera only follows while something is aimed at
         CalmTurns,           // third person: the view does not swing along when the game turns its camera
+        DrawnCross,          // a flat crosshair a script of the game draws right into the picture is left out (Valley)
         EffectsTwice,        // HDRP: an effect script of the game that is used up by the first picture runs again for the second eye (In Sound Mind, pink puddle)
         EvenCameraScale,     // a camera with uneven scale would shear the weapon
         FaceSprites,         // flat figures and signs turn to the head, not to the middle of the picture
@@ -33,11 +34,14 @@ namespace GUVR
         HudCenter,           // marks the game draws in the middle of the picture lie in the middle of the view
         Insets,              // a map or mirror drawn as a small picture lies on the panel
         KeyGame,             // games that know only the sticks of a gamepad and read everything else from the keyboard: auto takes the keyboard (Sunkenland)
+        KeepDepth,           // the old post processing stack asks for the depth picture only while one of its effects needs it: switching that effect off took it from the game's fog and glass too (Waking)
         LedView,             // the game drives or turns the player by itself: the view goes along instead of staying behind (Those Who Remain, car ride)
         LiftTopView,         // games seen from high above: the view is lifted so nobody has to look down all the time
         MemoryGuard,         // films that never end give their memory back
         MemorySafe,          // less resolution before the video memory is full
         OwnGravity,          // small planets: "up" is where the figure has its head (Outer Wilds)
+        PadPlays,            // a visible mouse cursor is no menu while the player walks with the gamepad: all buttons go to the game, no keys, no mouse (Too Many Weapons, Tormented Souls)
+        PadStays,            // input device "Gamepad": after the stick was used, the pointer sends no mouse until it is really used again (Tormented Souls)
         PadPrompts,          // the game shows the prompts of the device in use
         HandMenu,            // a menu camera the game's script draws, with no world behind it, is drawn to the panel too (title of Gone Home)
         PanelFeatures,       // URP: fog and the like, made for the world, stay off the panel when they paint it shut (Schedule I)

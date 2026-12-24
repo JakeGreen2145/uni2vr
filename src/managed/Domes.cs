@@ -13,9 +13,9 @@ namespace GUVR
 
         static bool Sky(Renderer r)
         {
-            string n = r.name; if (r.transform.parent != null) n += " " + r.transform.parent.name; bool back = false;
-            foreach (Material m in Bare.Shared(r)) { if (m == null) return false; if (m.renderQueue >= 2450 && m.renderQueue < 2500) return false; if (m.renderQueue < 1500) back = true; if (m.shader != null) n += " " + m.shader.name; }
-            if (back) return true; n = n.ToLower(); foreach (string w in words) if (n.Contains(w)) return true; return false;
+            string n = r.name; if (r.transform.parent != null) n += " " + r.transform.parent.name; bool back = false, solid = false;
+            foreach (Material m in Bare.Shared(r)) { if (m == null) return false; if (m.renderQueue >= 2450 && m.renderQueue < 2500) return false; if (m.renderQueue < 1500) back = true; else if (m.renderQueue < 2500) solid = true; if (m.shader != null) n += " " + m.shader.name; }
+            if (back) return true; n = n.ToLower(); if (solid) return n.Contains("skydome") || n.Contains("skysphere") || n.Contains("skybox"); /* rocks and sails of a ship called "Cloud Catcher" are no clouds (Yonder) */ foreach (string w in words) if (n.Contains(w)) return true; return false;
         }
         // Now and then: what surrounds the game's camera?
         public static IEnumerator Scan()
@@ -30,13 +30,15 @@ namespace GUVR
             }
         }
         // Once per frame, before the eyes, with everything where the game left it. real: the game's camera
+        static Vector3 before;
         public static void Look(Vector3 real)
         {
+            bool jump = (real - before).sqrMagnitude > 25; before = real;   // loaded, or a big world set back to its middle: everything jumps along
             for (int i = 0; i < all.Count; i++)
             {
-                Dome d = all[i]; if (d.t == null) continue; Vector3 o = d.t.position - real, m = o - d.off; float way = (real - d.from).magnitude; m.y = 0;
-                if (m.magnitude > .1f + way * .02f) { d.off = o; d.from = real; if (++d.bad > 5) d.on = false; continue; }   // it stands in the world
-                d.off = o; if (way < 1 && (d.on || new Vector2(o.x, o.z).magnitude > .01f)) continue;   /* exactly in the camera: no accident */ d.bad = 0; d.from = real; if (d.on || !Fixes.May(Fix.SkyDomes, d.t.name)) continue; d.on = true; if (!d.told) { d.told = true; Native.guvr_log("sky around the game's camera, centred on each eye: " + d.t.name); }
+                Dome d = all[i]; if (d.t == null) continue; Vector3 o = d.t.position - real, m = o - d.off, w = real - d.from; m.y = w.y = 0; float way = w.magnitude; if (jump) { d.off = o; d.from = real; continue; }
+                if (m.magnitude > .1f + way * .02f) { d.off = o; d.from = real; if (way > .05f && ++d.bad > 5) d.on = false; continue; }   // it stands in the world
+                if (way < 1 && (d.on || new Vector2(o.x, o.z).magnitude > .01f)) continue;   /* exactly in the camera: no accident. The old distance stays until then: step by step everything would seem to come along */ d.bad = 0; d.off = o; d.from = real; if (d.on || !Fixes.May(Fix.SkyDomes, d.t.name)) continue; d.on = true; if (!d.told) { d.told = true; Native.guvr_log("sky around the game's camera, centred on each eye: " + d.t.name); }
             }
         }
         static bool Below(Transform t) { for (Transform u = t.parent; u != null; u = u.parent) for (int i = 0; i < all.Count; i++) if (all[i].on && all[i].t == u) return true; return false; }

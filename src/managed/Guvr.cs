@@ -91,7 +91,7 @@ namespace GUVR
     public class CamHook : MonoBehaviour
     {
         Camera c; void Awake() { c = GetComponent<Camera>(); }
-        void OnPreCull() { if (Rig.I == null) return; Rig.I.KeepProjection(c); Rig.I.SeenRendering(c); }
+        void OnPreCull() { if (Rig.I == null) return; Rig.I.KeepProjection(c); Rig.I.SeenRendering(c); Effects.KeepDepth(c); }
         void OnPreRender() { if (Rig.I != null) Rig.I.KeepProjection(c); }
     }
 #endif
@@ -661,7 +661,11 @@ namespace GUVR
         }
         string inspected = ""; void Inspect()
         {
-            string want = Cfg.S("Inspect", ""); if (want == inspected) return; inspected = want; if (want == "") return; if (want == "cameras" || want == "textures") { trace = true; return; } List<Renderer> all = new List<Renderer>(); foreach (Renderer r in FindObjectsOfType<Renderer>()) if (r.enabled && Bare.Visible(r)) all.Add(r);
+            string want = Cfg.S("Inspect", ""); if (want == inspected) return; inspected = want; if (want == "") return;
+#if DEV && !IL2CPP
+            if (want == "cross") { CrossPaint.Tell(); return; }
+#endif
+            if (want == "cameras" || want == "textures") { trace = true; return; } List<Renderer> all = new List<Renderer>(); foreach (Renderer r in FindObjectsOfType<Renderer>()) if (r.enabled && Bare.Visible(r)) all.Add(r);
             foreach (Canvas c in FindObjectsOfType<Canvas>()) { string s = "  canvas " + c.name + " " + c.renderMode + " cam " + (c.worldCamera != null ? c.worldCamera.name : "-") + " on " + c.enabled + " layer " + c.gameObject.layer + " at " + c.transform.position.Txt("F1") + " scale " + c.transform.lossyScale.Txt("F3") + " dist " + c.planeDistance + " order " + c.sortingOrder + (c.isRootCanvas ? " root" : "") + ":"; foreach (CanvasRenderer cr in c.GetComponentsInChildren<CanvasRenderer>()) if (s.Length < 900) s += " " + cr.name + " " + cr.GetAlpha().Txt("F1") + " " + cr.transform.position.Txt("F0"); Log(s); }
             Log("  ui camera mask " + uiCam.cullingMask.ToString("X") + " path " + Bare.ActualPath(uiCam) + " size " + uiCam.orthographicSize + " rect " + uiCam.rect + " " + uiCam.pixelWidth + "x" + uiCam.pixelHeight + " at " + uiCam.transform.position + " near " + uiCam.nearClipPlane + " far " + uiCam.farClipPlane + " flags " + uiCam.clearFlags + " msaa " + QualitySettings.antiAliasing + " screen " + Screen.width + "x" + Screen.height + " rt " + uiRT.width + "x" + uiRT.height + " aspect " + uiCam.aspect + " proj " + uiCam.projectionMatrix.Txt("F3").Replace("\n", "|") + " ui cams " + ui.Count);
             Trees.Tell(); if (want != "1") { foreach (Renderer r in all) if (r.name == want) { r.enabled = false; Log("hidden: " + want); } return; }
@@ -1270,6 +1274,7 @@ namespace GUVR
             if (between == null) { between = new RenderTexture(w, h, 24, RenderTextureFormat.ARGBHalf); between.antiAliasing = eye[0].antiAliasing; between.hideFlags = HideFlags.HideAndDontSave; Log("several HDR cameras share one picture"); }
             if (!between.IsCreated()) between.Create(); return between;
         }
+        public static bool Crossish(string n) { return n != null && IsCross(n); }
         public static bool Own(RenderTexture t) { Rig r = I; return r != null && (t == r.eye[0] || t == r.eye[1] || t == r.between || t == r.uiRT || t == r.uiWT || t == r.guiRT || t == r.mirRT); }
         RenderTexture Gone() { if (between != null) { between.Release(); Destroy(between); between = null; } return null; }
         void DrawTwins(int i, Vector3 hp, Quaternion hr) { int ms = MainShot(); if (ms < 0) return; Shot s = world[ms]; Quaternion a = Anchor(s); rendering = twinDraw = true; try { Twins.Draw(i, s.pos + a * hp, a * hr, Projection, s.cam.nearClipPlane, Near(s.cam.nearClipPlane, s.cam.farClipPlane)); } finally { rendering = twinDraw = false; } } bool twinDraw;
@@ -1390,7 +1395,7 @@ namespace GUVR
         IEnumerator FindCrosshair()
         {
             if (Cfg.S("HideCrosshair", "1") == "0") { foreach (CanvasRenderer r in hidden) if (r != null) r.SetAlpha(1f); hidden.Clear(); foreach (Behaviour x in drawnCross) if (x != null) x.enabled = true; drawnCross.Clear(); yield break; }
-            DrawnCross(); yield return null;
+            DrawnCross(); yield return null; IEnumerator painted = CrossPaint.Scan(); while (painted.MoveNext()) yield return null;
             // the sleeping ones too: many games wake their crosshair only while aiming, and it must be gone from its first picture on
             if (crossNamed.Count > 200000) crossNamed.Clear();
             // the list itself cannot be fetched in steps: where that takes long, it is used several times, unless new menus came
@@ -1437,7 +1442,7 @@ namespace GUVR
                 x.enabled = false; drawnCross.Add(x); if (!saidDrawn) { saidDrawn = true; Log("flat crosshair of the game off: " + Ty.Of(x).Name + " (drawn with OnGUI)"); }
             }
         }
-        bool crossLogged; void HideUi() { Veil.Apply(); bool on = CrossOff; foreach (CanvasRenderer c in hidden) if (c != null) { bool dot = dotPicture.Count > 0 && dotPicture.ContainsKey(c.GetInstanceID()); c.SetAlpha((on || dot && ctl.mode == Controls.Mode.Aim) && (!dot || Same(c, c.GetInstanceID())) ? 0f : 1f); } }
+        bool crossLogged; void HideUi() { Veil.Apply(); bool on = CrossOff; CrossPaint.Apply(on); foreach (CanvasRenderer c in hidden) if (c != null) { bool dot = dotPicture.Count > 0 && dotPicture.ContainsKey(c.GetInstanceID()); c.SetAlpha((on || dot && ctl.mode == Controls.Mode.Aim) && (!dot || Same(c, c.GetInstanceID())) ? 0f : 1f); } }
         // Objects parented to the camera (weapon, arms, lamp) must stay where the game put them, otherwise they are glued to each eye: no depth, head locked.
         // With a tracked hand the weapon moves from the face into the hand.
         struct Kid { public Transform t, cam; public float size; public Vector3 pos, lp, ls; public Quaternion rot, lr; public bool isCam; }

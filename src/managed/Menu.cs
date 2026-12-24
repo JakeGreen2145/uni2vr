@@ -69,6 +69,12 @@ namespace GUVR
         void Toast(string s) { toast = s; toastUntil = Time.unscaledTime + 4 + s.Length / 25f; }   // long messages stay longer
 
         // ---- values ----
+        // another value than Uni2VR comes with: its name gets a colour
+        static bool Changed(Item i)
+        {
+            if (i == null || i.key == null || i.kind == Kind.Tick || i.kind == Kind.Steps) return false; if (i.kind == Kind.Slider) return Mathf.Abs(Num(i) - float.Parse(i.def, CultureInfo.InvariantCulture)) > i.step * .01f; if (i.kind == Kind.Effect) return Index(i) != 0; if (i.vals == null) return false;
+            return Index(i) != Math.Max(0, Find(i.vals, i.defNow != null ? i.defNow() : i.def)) || Changed(i.second);
+        }
         static float Num(Item i) { return Cfg.F(i.key, float.Parse(i.def, CultureInfo.InvariantCulture)); }
         static int Index(Item i)
         {
@@ -248,7 +254,7 @@ namespace GUVR
         void SetTab(int t) { tab = (t + tabs.Count) % tabs.Count; cur = tabs[tab]; drag = null; list = null; seen = null; resetAsked = quitAsked = false; Layout(); }
 
         // ---- picture: only a list of boxes and texts, the core paints it ----
-        const uint Bg = 0xD813161C, Solid = 0xFF171B23, Line = 0xFF292E3B, Fg = 0xFFEDF0F5, Dim = 0xFF9EA8BA, Acc = 0xFF9268FF, Hov = 0xFF3D475C, White = 0xFFFFFFFF;
+        const uint Bg = 0xD813161C, Solid = 0xFF171B23, Line = 0xFF292E3B, Fg = 0xFFEDF0F5, Dim = 0xFF9EA8BA, Acc = 0xFF9268FF, Hov = 0xFF3D475C, White = 0xFFFFFFFF, Other = 0xFFF2C97A;
         static void Box(float x, float y, float w, float h, uint c, float round) { Native.guvr_menu_box(x, y, w, h, round, c); }
         static void Text(float x, float y, float w, float h, string s, int size, uint c, int align) { Native.guvr_menu_text(x, y, w, h, s, size, c, align, 0); }
         bool In(float x, float w) { return pointing && px.x >= x && px.x < x + w; }
@@ -286,7 +292,7 @@ namespace GUVR
                     if (i.kind == Kind.Note) { Text(c.x + 14, y, c.w - 20, RowH, Lang.T(i.label), 19, 0xFFC4B0FF, 0); continue; }
                     if (i.kind == Kind.Stats) { Text(c.x + 14, y, c.w - 20, RowH, Lang.F("{0} per eye", rig.EyeInfo()) + "     " + Mathf.RoundToInt(fpsShown) + " FPS", 19, Dim, 0); continue; }
                     if (i.kind == Kind.Section) { Native.guvr_menu_text(c.x + 6, y + 4, c.w - 12, RowH - 6, Lang.T(i.label), 21, 0xFFFF8866, 0, 1); Box(c.x + 4, y + RowH - 5, c.w - 8, 2, 0xFF4A3A55, 0); continue; }
-                    Box(c.x, y + 2, c.w, c.h - 4, on ? 0xF0263550 : 0xC01E222C, 7); Text(c.x + 14, y, c.w - 20, RowH, Lang.T(i.label), 20, Fg, 0);
+                    Box(c.x, y + 2, c.w, c.h - 4, on ? 0xF0263550 : 0xC01E222C, 7); Text(c.x + 14, y, c.w - 20, RowH, Lang.T(i.label), 20, Changed(i) ? Other : Fg, 0);
                     if (i.kind == Kind.Steps) { for (int n = 0; n < i.steps.Length; n++) { float sx = StepX(c, n); bool me = Cfg.Runs == n + 1, over = on && In(sx, StepW - 6); Frame(2, 0, i.steps[n], sx, y + 5, StepW - 6, RowH - 10, 7); Box(sx, y + 5, StepW - 6, RowH - 10, me ? Diagnosis.Colors[n] : over ? Hov : Line, 7); Text(sx, y, StepW - 6, RowH, Lang.T(i.steps[n].label), 19, me ? White : Fg, 1); } continue; }
                     if (i.kind == Kind.Pair) { float fw = (PairW(c) - 24) / 2; Frame(2, 0, i, x, y + 5, fw, RowH - 10, 7); Frame(2, 0, i.second, x + fw + 24, y + 5, fw, RowH - 10, 7); } else if (i.check) Frame(2, 0, i, c.x + c.w - 72, y + 8, 58, 30, 15); else if (i.kind == Kind.Choice) Frame(2, 0, i, x, y + 5, Ctl - 6, RowH - 10, 7);
                     if (i.kind == Kind.Slider) { int sp = Mathf.Max(1, stopPart); if (stopItem == i) Frame(2, 0, i, x + (sp == 1 ? 0 : Ctl - 96 - Nudge), y + RowH / 2 - 14, Nudge, 28, 6); float val = Num(i), w = Ctl - 96, tx = TrackX(x), trw = TrackW, bx = tx + Mathf.Clamp01((val - i.min) / (i.max - i.min)) * trw; bool lo = on && In(x - 14, Nudge + 14), hi = on && In(x + w - Nudge, Nudge + 4); Box(x, y + RowH / 2 - 14, Nudge, 28, lo ? Acc : Line, 6); Text(x, y - 2, Nudge, RowH, "‹", 26, Fg, 1); Box(x + w - Nudge, y + RowH / 2 - 14, Nudge, 28, hi ? Acc : Line, 6); Text(x + w - Nudge, y - 2, Nudge, RowH, "›", 26, Fg, 1); Box(tx, y + RowH / 2 - 3, trw, 6, 0xFF424D5E, 3); if (bx > tx + 6) Box(tx, y + RowH / 2 - 3, bx - tx, 6, Acc, 3); Box(bx - 7, y + RowH / 2 - 13, 14, 26, White, 5); Text(x + w + 2, y, 84, RowH, Mathf.RoundToInt(val * i.mul) + (i.unit == "" ? "" : " " + i.unit), 20, Fg, 2); }
@@ -306,7 +312,7 @@ namespace GUVR
             int ft = free ? FootAt() : -1; for (int n = 0; n < foots.Count; n++)
             {
                 Item i = foots[n]; float x = FootX(n); bool on = n == ft; Frame(3, n, i, x, FootY, i.kind == Kind.Button ? FootB : FootW, 40, 7); if (i.kind == Kind.Button) { Box(x, FootY, FootB, 40, on ? Acc : Line, 7); Text(x, FootY, FootB, 40, Lang.T(i.label), 18, on ? White : Fg, 1); continue; }
-                bool yes = Index(i) == 1; Box(x, FootY, FootW, 40, on ? 0xF0263550 : 0xC01E222C, 7); Text(x + 12, FootY, FootW - 90, 40, Lang.T(i.label), 18, Fg, 0); Switch(x + FootW - 68, FootY + 5, i, yes, on);
+                bool yes = Index(i) == 1; Box(x, FootY, FootW, 40, on ? 0xF0263550 : 0xC01E222C, 7); Text(x + 12, FootY, FootW - 90, 40, Lang.T(i.label), 18, Changed(i) ? Other : Fg, 0); Switch(x + FootW - 68, FootY + 5, i, yes, on);
             }
             Text(L + 12, HintY, R - L - 24, 30, Lang.T(byPad ? "D-Pad: move     A: select     B: close     LB / RB: tabs     Right stick: scroll     L3 + R3 (0.5 s): open / close" : mouseRules ? "Mouse button: select     Wheel: scroll     Del / right mouse button: close     Drag title bar: move" : "Trigger / A: select     Sticks: scroll     B: close     RGrip / LGrip: move     LStick + RStick (0.5 s) / Ins, Del: open / close"), 17, Dim, 0);
             Native.guvr_menu_end(); Native.guvr_menu_dot(pointing ? px.x : -1, px.y);

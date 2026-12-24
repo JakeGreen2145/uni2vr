@@ -66,6 +66,8 @@ namespace GUVR.App
             if (i.kind == Kind.Effect) return Kept().Contains(i.key) ? 1 : 0;
             string d = Def(i), v = Cfg.S(i.key, d); if (v == "true") v = "1"; if (v == "false") v = "0"; int n = Array.FindIndex(i.vals, q => q.Equals(v, StringComparison.OrdinalIgnoreCase)); return n >= 0 ? n : Math.Max(0, Array.FindIndex(i.vals, q => q.Equals(d, StringComparison.OrdinalIgnoreCase)));
         }
+        // another value than Uni2VR comes with: its name gets a colour
+        static bool Changed(Item i) { if (i == null || i.kind == Kind.Tab || i.kind == Kind.Section || i.kind == Kind.Note || i.key == null) return false; if (i.kind == Kind.Slider) return Math.Abs(Num(i) - float.Parse(i.def, CultureInfo.InvariantCulture)) > i.step * .01f; if (i.kind == Kind.Effect) return Index(i) != 0; return Index(i) != Math.Max(0, Array.IndexOf(i.vals, Def(i))) || Changed(i.second); }
         static float Num(Item i) { float v; return float.TryParse(Cfg.S(i.key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : float.Parse(i.def, CultureInfo.InvariantCulture); }
         void SetIndex(Item i, int n)
         {
@@ -97,7 +99,7 @@ namespace GUVR.App
                 if (i.kind == Kind.Section) { Theme.Text(g, Lang.T(i.label).ToUpper(), small, new RectangleF(r.X + 4 * k, r.Y + 8 * k, r.Width, r.Height - 8 * k), Theme.Accent2, Theme.Left); continue; }
                 if (i.kind == Kind.Note) { if (!string.IsNullOrEmpty(i.label)) Theme.Text(g, Lang.T(i.label), Font, new RectangleF(r.X + 10 * k, r.Y, r.Width - 12 * k, r.Height), Theme.Dim, Theme.Left); continue; }
                 Theme.Fill(g, new RectangleF(r.X, r.Y + 2 * k, r.Width, r.Height - 4 * k), on ? Theme.Hover : Theme.Surface, Theme.Radius * k);
-                bool mine = Own(i); RectangleF a = Ctl(c); float lw = a.X - r.X - (mine ? 42 : 16) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
+                bool mine = Own(i); RectangleF a = Ctl(c); float lw = a.X - r.X - (mine ? 42 : 16) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Changed(i) ? Theme.Mix(Theme.Fg, Theme.Warn, .7f) : Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
                 if (mine) { RectangleF u = UndoBox(c); bool uh = on && part == 9; if (uh) Theme.Fill(g, u, Theme.Raised, 4 * k); Theme.Text(g, "×", Font, u, uh ? Theme.Fg : Theme.Dim, Theme.Center); }
                 if (i.kind == Kind.Slider) Slider(g, i, a, on);
                 else if (i.Check)

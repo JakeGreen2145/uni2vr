@@ -176,15 +176,29 @@ namespace GUVR
                 Remember("temporal", b, n, delegate { if (f != null) f.SetValue(b, v); else p.SetValue(b, v, null); }); object o = Ty.Parse(e, pick); if (f != null) f.SetValue(b, o); else p.SetValue(b, o, null); Once("anti-aliasing: temporal -> " + pick); return;
             }
         }
+        // The stack sets the depth picture of its camera anew before every picture, from the effects that are on. Fog, glass and particles of the game live on it as well, so it stays when one of these is switched off.
+#if IL2CPP
+        static void NeedDepth(Camera c, string effect) { }
+#else
+        static readonly Dictionary<Camera, DepthTextureMode> depth = new Dictionary<Camera, DepthTextureMode>();
+        static void NeedDepth(Camera c, string effect)
+        {
+            if (c == null) return; string n = Norm(effect); DepthTextureMode m = n == "motionblur" || n == "antialiasing" ? DepthTextureMode.Depth | Vectors : n == "depthoffield" ? DepthTextureMode.Depth : DepthTextureMode.None; if (m == DepthTextureMode.None) return;
+            DepthTextureMode was; depth.TryGetValue(c, out was); if ((was | m) != was && Fixes.May(Fix.KeepDepth, c.name + " (" + effect + ")")) depth[c] = was | m;
+        }
+        const DepthTextureMode Vectors = (DepthTextureMode)4;   // MotionVectors, not known to old versions of Unity
+        public static void KeepDepth(Camera c) { DepthTextureMode m; if (depth.Count > 0 && c != null && depth.TryGetValue(c, out m) && (c.depthTextureMode & m) != m) c.depthTextureMode |= m; }
+#endif
         // Post Processing Stack v1: one component, effects are models inside a profile (changed in memory only)
+        static readonly List<object> taken = new List<object>();
         static void Stack1(MonoBehaviour b)
         {
             FieldInfo pf = Ty.Of(b).GetField("profile"); UnityEngine.Object prof = pf == null ? null : pf.GetValue(b) as UnityEngine.Object; if (prof == null) return;
             foreach (FieldInfo fi in Ty.Of(prof).GetFields())
             {
-                object m = fi.GetValue(prof); PropertyInfo en = m == null ? null : Ty.Of(m).GetProperty("enabled"); if (en == null || !en.CanWrite || !(bool)en.GetValue(m, null)) continue; bool bad = Bad(fi.Name);
+                object m = fi.GetValue(prof); PropertyInfo en = m == null ? null : Ty.Of(m).GetProperty("enabled"); if (en == null || !en.CanWrite) continue; if (!(bool)en.GetValue(m, null)) { if (taken.Contains(m)) NeedDepth(b.GetComponent<Camera>(), fi.Name); /* cameras often share one profile */ continue; } bool bad = Bad(fi.Name);
                 if (temporal && fi.Name == "antialiasing") { object st = Ty.Of(m).GetProperty("settings").GetValue(m, null); FieldInfo mf = Ty.Of(st).GetField("method"); bad = mf != null && mf.GetValue(st).ToString().StartsWith("Taa"); }
-                if (bad) { en.SetValue(m, false, null); string gr = Group(fi.Name); Remember(gr == null ? "temporal" : gr, m, "enabled", delegate { en.SetValue(m, true, null); }); Once("effect off: post stack v1 " + fi.Name); }
+                if (bad) { en.SetValue(m, false, null); if (!taken.Contains(m)) taken.Add(m); NeedDepth(b.GetComponent<Camera>(), fi.Name); string gr = Group(fi.Name); Remember(gr == null ? "temporal" : gr, m, "enabled", delegate { en.SetValue(m, true, null); }); Once("effect off: post stack v1 " + fi.Name); }
             }
         }
         // Post Processing v2 ("settings") and URP/HDRP volumes ("components"): list of effects inside a shared profile
