@@ -184,7 +184,7 @@ namespace GUVR.App
         public readonly TableLayoutPanel View = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0) };
         readonly Sheet sheet = new Sheet { Dock = DockStyle.Fill, Margin = new Padding(0) }; readonly Label title = new Label(), help = new Label(); readonly Panel manual = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false, Margin = new Padding(0) };
         readonly Func<string> sel; Ini own, rule, all; Item last;
-        public readonly Btn Reset = new Btn(), All = new Btn(), Language = new Btn(); public readonly Switch Dev = new Switch(); public bool Helping { get { return manual.Visible; } }
+        public readonly Btn Reset = new Btn(), All = new Btn(), Language = new Btn(); public bool Helping { get { return manual.Visible; } }
 
         public Profile(Func<string> selected, string text)
         {
@@ -196,9 +196,8 @@ namespace GUVR.App
             TableLayoutPanel btn = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) }; btn.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); for (int n = 0; n < 3; n++) btn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
             Btn[] bs = { All, Reset, Language }; for (int n = 0; n < 3; n++) { bs[n].Margin = new Padding(n == 0 ? 0 : 4, 0, n == 2 ? 0 : 4, 0); btn.Controls.Add(bs[n], n, 0); } View.Controls.Add(btn, 0, 3);
             Language.Text = Lang.Codes.First(c => c.StartsWith(Lang.Code + "|")).Split('|')[1]; Language.Icon = Flags.Make(Lang.Code, 21, 14); Tell(Language, "Language of Uni2VR and of the menu in the game."); Tell(All, "Copies this profile's values into the settings for all games."); Tell(Reset, "Back to the defaults.");
-            // the manual, with the developer switch at its end
+            // the manual
             LinkLabel m = new LinkLabel { AutoSize = true, MaximumSize = new Size(760, 0), Text = text, ForeColor = Theme.Fg, LinkColor = Theme.Accent, ActiveLinkColor = Theme.Accent2, VisitedLinkColor = Theme.Accent, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(0), Location = new Point(4, 4) }; m.Links.Clear(); foreach (System.Text.RegularExpressions.Match u in System.Text.RegularExpressions.Regex.Matches(text, @"https://\S+|\S+@\S+\.\w+")) m.Links.Add(u.Index, u.Length, u.Value.Contains("@") && !u.Value.StartsWith("http") ? "mailto:" + u.Value : u.Value); m.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start((string)e.Link.LinkData); } catch (Exception) { } }; manual.Controls.Add(m); Theme.Scrollbars(manual);
-            Dev.Text = Lang.T("Developer: voice notes per game"); Dev.Size = new Size(460, 30); manual.Controls.Add(Dev); m.SizeChanged += (s, e) => Dev.Location = new Point(4, m.Bottom + 24);
             Build(); cond = null; col = -1; Choice("Auto Attach", "AutoAttach", "1", "Off: Uni2VR leaves this game alone until you click Attach Now in this window.", "0|Off", "1|On"); Choice("Legacy Graphics (Direct3D 9)", "Dx9", "1", "Only for older games. Applies at the next start.", "0|Force Direct3D 11", "1|Game Default");
         }
         void Tell(Control c, string text) { c.MouseEnter += (s, e) => help.Text = Lang.T(text); }

@@ -26,7 +26,7 @@ namespace GUVR
             try { Pipeline(); } catch (Exception e) { Once("render pipeline: " + e.Message); }
             if (Bare.Aniso != 2) { Bare.Aniso = 2 /* AnisotropicFiltering.ForceEnable */; Once("textures at flat angles: sharp"); }
         }
-        public static void ScanTrees() { try { if (Cfg.B("FullTrees", true)) Trees.Scan(); } catch (Exception) { } }   // games without terrain do not ship the class
+        public static void ScanTrees() { try { if (Fixes.On(Fix.FullTrees)) Trees.Scan(); } catch (Exception) { } }   // games without terrain do not ship the class
         static readonly List<string> said = new List<string>(); static void Once(string s) { if (said.Contains(s)) return; said.Add(s); Native.guvr_log(s); }
 
         static readonly PropertyInfo res = typeof(QualitySettings).GetProperty("shadowResolution", BindingFlags.Static | BindingFlags.Public), custom = typeof(Light).GetProperty("shadowCustomResolution");
@@ -98,7 +98,7 @@ namespace GUVR
                 float g = t.detailObjectDistance; if (g > 1 && g < 100 && !grass.Contains(t)) { grass.Add(t); t.detailObjectDistance = Mathf.Min(g * 2, 100); Native.guvr_log("grass appears at " + (int)t.detailObjectDistance + " instead of " + (int)g); }
 #if !IL2CPP
                 // Billboard grass turns to face the camera: in VR every blade swings round with the head. Standing grass keeps its place.
-                if (Cfg.B("StillGrass", true) && t.terrainData != null && !stood.Contains(t.terrainData)) try { StillGrass(t); } catch (Exception) { stood.Add(t.terrainData); }   /* a game without terrain grass in its C# */
+                if (Fixes.On(Fix.StillGrass) && t.terrainData != null && !stood.Contains(t.terrainData)) try { StillGrass(t); } catch (Exception) { stood.Add(t.terrainData); }   /* a game without terrain grass in its C# */
 #endif
                 float want = Mathf.Min(t.treeDistance, Cfg.F("TreeDistance", 2000)); if (t.treeBillboardDistance >= want - .5f && t.treeMaximumFullLODCount >= 5000) continue;
                 if (!told) { told = true; Native.guvr_log("terrain trees: real models up to " + (int)want + " instead of " + (int)t.treeBillboardDistance + " (max " + t.treeMaximumFullLODCount + ")"); } t.treeBillboardDistance = want; t.treeMaximumFullLODCount = 5000;

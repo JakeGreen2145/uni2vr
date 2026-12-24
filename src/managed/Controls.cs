@@ -125,7 +125,7 @@ namespace GUVR
             }
             if (mx != 0 || my != 0) Native.guvr_mouse_move((int)(mx * Mathf.Abs(mx) * 280 * Cfg.F("MouseX", 5) * dt), (int)(my * Mathf.Abs(my) * 200 * Cfg.F("MouseY", 5) * dt), 0);
             int w = Bind.KeyFor(Bind.PCount), o = Bind.PCount; bool wasd = w == 'W' && Bind.KeyFor(o + 1) == 'S' && Bind.KeyFor(o + 2) == 'A' && Bind.KeyFor(o + 3) == 'D', arrows = w == 0x26 && Bind.KeyFor(o + 1) == 0x28 && Bind.KeyFor(o + 2) == 0x25 && Bind.KeyFor(o + 3) == 0x27;
-            Native.guvr_walk(Cfg.B("WalkExact", true) && (wasd || arrows) && (rowOn[o] || rowOn[o + 1] || rowOn[o + 2] || rowOn[o + 3]) ? 1 : 0, lx, ly, arrows ? 1 : 0, Bend(lx, ly)); SendKeys(pointer);
+            Native.guvr_walk(Fixes.On(Fix.WalkExact) && (wasd || arrows) && (rowOn[o] || rowOn[o + 1] || rowOn[o + 2] || rowOn[o + 3]) ? 1 : 0, lx, ly, arrows ? 1 : 0, Bend(lx, ly)); SendKeys(pointer);
         }
         void SendKeys(bool pointer)
         {
@@ -141,7 +141,7 @@ namespace GUVR
         // Many games show key names for the device used last. After a mouse click of ours the gamepad says something harmless: the right stick twitches for two frames, once to each side.
         float hintAt; int hintStep, lastMouse; void KeepHints(int mouse, ref float rx)
         {
-            if (mouse != lastMouse) { lastMouse = mouse; if (Cfg.B("PadPrompts", true)) { hintAt = Time.unscaledTime + .06f; hintStep = 0; } }
+            if (mouse != lastMouse) { lastMouse = mouse; if (Fixes.On(Fix.PadPrompts)) { hintAt = Time.unscaledTime + .06f; hintStep = 0; } }
             if (hintAt > 0 && Time.unscaledTime > hintAt) { rx = hintStep < 2 ? .4f : -.4f; if (++hintStep > 3) hintAt = 0; }
         }
         public bool Aiming, Walking;   // for the reticle
@@ -264,7 +264,7 @@ namespace GUVR
         // ---- third person: hold the aim trigger and the hand aims. The view stays still; when the trigger is released the camera first comes back to where the player looks. ----
         bool SteadyNow(bool haveWorld, Quaternion camRot, float dt)
         {
-            bool want = haveWorld && handValid && !headAim && Body.Figure && Cfg.B("HandAimThird", true) && L(15) > .5f && Mathf.Abs(Pitch(camRot)) < 70; if (want) { steadyEnd = 0; if (!steady) { if ((steadyWait += dt) < .12f) return false; viewYaw = Rig.Yaw(camRot) - slip; hasView = true; ResetLoop(); } return true; }
+            bool want = haveWorld && handValid && !headAim && Body.Figure && Fixes.On(Fix.HandAimThird) && L(15) > .5f && Mathf.Abs(Pitch(camRot)) < 70; if (want) { steadyEnd = 0; if (!steady) { if ((steadyWait += dt) < .12f) return false; viewYaw = Rig.Yaw(camRot) - slip; hasView = true; ResetLoop(); } return true; }
             steadyWait = 0; if (!steady) return false; steadyEnd += dt; return steadyEnd < .8f && Mathf.Abs(Mathf.DeltaAngle(Rig.Yaw(camRot), viewYaw)) > 2;
         }
         float steadyEnd, steadyWait;
@@ -383,7 +383,7 @@ namespace GUVR
             // a key that is down stays down a little longer: at the border between two directions a trembling hand would switch back and forth
             keyUp = y > (keyUp ? .32f : .42f); keyDown = y < -(keyDown ? .32f : .42f); keyLeft = x < -(keyLeft ? .32f : .42f); keyRight = x > (keyRight ? .32f : .42f);
             Native.guvr_key(a ? 0x26 : 'W', keyUp ? 1 : 0); Native.guvr_key(a ? 0x28 : 'S', keyDown ? 1 : 0); Native.guvr_key(a ? 0x25 : 'A', keyLeft ? 1 : 0); Native.guvr_key(a ? 0x27 : 'D', keyRight ? 1 : 0);
-            Native.guvr_walk(Cfg.B("WalkExact", true) && (keyUp || keyDown || keyLeft || keyRight) ? 1 : 0, x, y, a ? 1 : 0, Bend(x, y));
+            Native.guvr_walk(Fixes.On(Fix.WalkExact) && (keyUp || keyDown || keyLeft || keyRight) ? 1 : 0, x, y, a ? 1 : 0, Bend(x, y));
         }
         // Buttons the game does not ask the gamepad for at this moment go out as the usual keys.
         int asKeys; bool saidKeys; void Missing(int b)
@@ -466,7 +466,7 @@ namespace GUVR
         void Slip(Quaternion camRot, float lx, float ly, float rx, float headYaw, float dt)
         {
             float y = Rig.Yaw(camRot), d = Mathf.DeltaAngle(slipYaw, y); bool fresh = Time.frameCount - slipFrame > 1; slipYaw = y; slipFrame = Time.frameCount; byHand = Mathf.Abs(rx) > .15f ? .6f : byHand - dt;
-            if (firstPerson || !Body.Figure || Body.Riding || !Cfg.B("CalmTurns", true)) { slip = 0; return; } if (fresh) { slip = hasView ? Mathf.DeltaAngle(viewYaw, y) : 0; if (Mathf.Abs(slip) > 60) slip = 0; return; }
+            if (firstPerson || !Body.Figure || Body.Riding || !Fixes.On(Fix.CalmTurns)) { slip = 0; return; } if (fresh) { slip = hasView ? Mathf.DeltaAngle(viewYaw, y) : 0; if (Mathf.Abs(slip) > 60) slip = 0; return; }
             if (Mathf.Abs(d) > 25) { slip = 0; return; } if (byHand > 0 || lx * lx + ly * ly < .06f || d == 0) return; if (rig.InBody) { slip = Mathf.Repeat(slip + d + 180, 360) - 180; return; }
             float want = Mathf.DeltaAngle(y - d, headYaw); if (want * d > 0) slip = Mathf.Clamp(slip + Mathf.Sign(d) * Mathf.Min(Mathf.Abs(d), Mathf.Abs(want)), -60, 60);
         }
@@ -574,11 +574,11 @@ namespace GUVR
         void Lead(float wy, float wp, float ey, float ep, float dt)
         {
             float t = .2f / Mathf.Clamp(cx.calm, .25f, 1), way = haveWas ? Mathf.Abs(Mathf.DeltaAngle(wasYaw, wy)) + Mathf.Abs(wp - wasPitch) : 0; wasYaw = wy; wasPitch = wp; haveWas = true;
-            reach = Mathf.Min(reach * Mathf.Exp(-dt / t) + way, 180); float off = Mathf.Sqrt(ey * ey + ep * ep), k = off < .01f || !Cfg.B("AimLead", true) ? 0 : Mathf.Min(1, reach / off); leadYaw = ey * k; leadPitch = ep * k;
+            reach = Mathf.Min(reach * Mathf.Exp(-dt / t) + way, 180); float off = Mathf.Sqrt(ey * ey + ep * ep), k = off < .01f || !Fixes.On(Fix.AimLead) ? 0 : Mathf.Min(1, reach / off); leadYaw = ey * k; leadPitch = ep * k;
         }
         void AimLoop(Vector3 camPos, Quaternion camRot, float dt, bool byStick, float headYaw, float lt, float rt)
         {
-            if (lt > .4f || rt > .3f) handTill = Time.unscaledTime + .6f; bool lazy = (rig.InBody || HeadTurnsBody) && !steady && Time.unscaledTime > handTill && Cfg.B("CalmCamera", true); aimReady = false; leadYaw = leadPitch = 0; if (!havePrev) { haveWas = false; reach = 0; }
+            if (lt > .4f || rt > .3f) handTill = Time.unscaledTime + .6f; bool lazy = (rig.InBody || HeadTurnsBody) && !steady && Time.unscaledTime > handTill && Fixes.On(Fix.CalmCamera); aimReady = false; leadYaw = leadPitch = 0; if (!havePrev) { haveWas = false; reach = 0; }
             if (cx.gain != 0 && cy.gain != 0) { float q = Mathf.Abs(cx.gain / cy.gain); if (q > 4 || q < .25f) { Native.guvr_log("mouse speeds sideways " + cx.gain.Txt("F4") + " and up/down " + cy.gain.Txt("F4") + " cannot both be right, measuring again"); cx.Forget(); cy.Forget(); Cfg.Save("AimGainX", "0"); Cfg.Save("AimGainY", "0"); } }
             float yaw = Rig.Yaw(camRot), pitch = Pitch(camRot); if (!hasView) { viewYaw = yaw; hasView = true; }
             float oy = havePrev ? Mathf.DeltaAngle(prevYaw, yaw) : 0, op = havePrev ? pitch - prevPitch : 0; prevYaw = yaw; prevPitch = pitch; havePrev = true;
@@ -588,7 +588,7 @@ namespace GUVR
             bool back = steady && L(15) <= .5f; if (Rig.Tilted) back = false; Vector3 target = back ? camPos + Quaternion.Euler(0, viewYaw, 0) * Vector3.forward * 20 : headAim ? rig.HandTarget(rig.Head(), rig.HeadTurn()) : rig.HandTarget(aimPos, aimRot), d = Rig.Untilt * (target - camPos); float wy = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, wp = -Mathf.Asin(Mathf.Clamp(d.normalized.y, -1, 1)) * Mathf.Rad2Deg;
             if (lazy) frozen = false; if (frozen) { Frozen(yaw, pitch, wy, wp); if (frozen) return; }
             float ey = Mathf.DeltaAngle(yaw, wy), ep = Mathf.Clamp(wp, -70, 70) - pitch; viewYaw = Mathf.Repeat(viewYaw, 360);
-            float goX = 0, goY = 0; if (lazy || back) { haveWas = false; reach = 0; } else { if (haveWas && Cfg.B("AimLead", true)) { goX = Mathf.DeltaAngle(wasYaw, wy); goY = Mathf.Clamp(wp, -70, 70) - Mathf.Clamp(wasPitch, -70, 70); } Lead(wy, wp, ey, ep, dt); }
+            float goX = 0, goY = 0; if (lazy || back) { haveWas = false; reach = 0; } else { if (haveWas && Fixes.On(Fix.AimLead)) { goX = Mathf.DeltaAngle(wasYaw, wy); goY = Mathf.Clamp(wp, -70, 70) - Mathf.Clamp(wasPitch, -70, 70); } Lead(wy, wp, ey, ep, dt); }
             if (!lazy) aimReady = Mathf.Abs(ey) < 2.5f && Mathf.Abs(ep) < 2.5f;
             if (lazy && !(rig.InBody && !Walking)) { ey = Mathf.DeltaAngle(yaw, headYaw); ep = Mathf.Clamp(Pitch(rig.EyeTurn()), -70, 70) - pitch; chase = true; }   // like "Rotation Yaw" of UEVR: the figure turns with the head, all the time
             else if (lazy) { ey = Mathf.DeltaAngle(yaw, headYaw); float hp = Pitch(rig.EyeTurn()), low = Mathf.Clamp(hp, -25, 35); ep = Mathf.Abs(pitch - low) > 25 ? low - pitch : 0; if (Mathf.Abs(ey) > 28 || ep != 0) chase = true; else if (Mathf.Abs(ey) < 5) chase = false; if (!chase && (byStick || cx.gain != 0)) { cx.Soft(); cy.Soft(); sx.Soft(); sy.Soft(); stickX = stickY = 0; stuck = 0; return; } }
@@ -604,7 +604,7 @@ namespace GUVR
             {
                 // A film or a lesson holds the camera against stick and mouse alike, and whoever has the turn when it ends seems to be the one that works. Now the camera is free for certain: the stick gets one more try, and only then it counts for good.
                 // "1" was written before that second try existed (In Sound Mind walked with single keys, in zigzags, because of it) and no longer counts.
-                deadProof = 0; if (!stickAgain) { stickAgain = true; sx.Again(); sy.Again(); ResetLoop(); Native.guvr_log("the camera is free now, trying the right stick once more"); return; } if (Cfg.S("StickDead", "") != "2") Cfg.Save("StickDead", "2");
+                deadProof = 0; if (!stickAgain && Fixes.May(Fix.StickAgain, "a second try for the right stick")) { stickAgain = true; sx.Again(); sy.Again(); ResetLoop(); Native.guvr_log("the camera is free now, trying the right stick once more"); return; } if (Cfg.S("StickDead", "") != "2") Cfg.Save("StickDead", "2");
             }
             if (!lazy && cx.gain != 0 && Mathf.Abs(ey) > 6 && Mathf.Abs(oy) + Mathf.Abs(op) < .02f && mx != 0) { stuck += dt; if (stuck > .3f) { stuck = 0; frozen = true; frozenYaw = yaw; frozenPitch = pitch; handYaw = wy; handPitch = wp; restX = restY = 0; probe = 0; probeAt = Time.unscaledTime + 1; cx.Soft(); cy.Soft(); if (Time.unscaledTime > frozenTold) { frozenTold = Time.unscaledTime + 20; Native.guvr_log("the game holds the camera, the hand moves the mouse directly"); } return; } } else stuck = 0;
             cx.sent = mx; cy.sent = my;

@@ -35,10 +35,10 @@ namespace GUVR
         class Fx { public MonoBehaviour b; public MethodInfo m; } static readonly List<Fx> fx = new List<Fx>(); static readonly List<string> told = new List<string>();
         public static void Scan()
         {
-            fx.Clear(); if (!Quality.Hd || !Cfg.B("EffectsTwice", true)) return; foreach (MonoBehaviour b in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>())
+            fx.Clear(); if (!Quality.Hd || !Fixes.On(Fix.EffectsTwice)) return; foreach (MonoBehaviour b in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>())
             {
                 if (b == null) continue; Type t = Ty.Of(b); if (t == null) continue; string n = t.Name; if (!n.EndsWith("PostProcess") && !n.EndsWith("PostEffect") || (t.Namespace ?? "").StartsWith("Unity")) continue;
-                MethodInfo m = t.GetMethod("Update", All, null, Type.EmptyTypes, null); if (m == null) continue; Fx f = new Fx(); f.b = b; f.m = m; fx.Add(f); if (!told.Contains(n)) { told.Add(n); Rig.Log("effect made by the game, handed over for each eye: " + n); }
+                MethodInfo m = t.GetMethod("Update", All, null, Type.EmptyTypes, null); if (m == null) continue; if (!Fixes.May(Fix.EffectsTwice, n)) continue; Fx f = new Fx(); f.b = b; f.m = m; fx.Add(f);
             }
         }
         public static void Again()

@@ -82,14 +82,14 @@ namespace GUVR
         }
         public static void Hurry() { skinsAt = 0; }
         static void Appear() { if (off.Count == 0) return; foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
-        public static void Hide() { Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Cfg.B("HideHead", true)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
+        public static void Hide() { Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
         public static void Show() { Unturn(); Appear(); if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
         // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, about the eyes. Many games keep
         // the figure facing their own way (or turn it back), and looking down the body would stand crosswise. The game never sees the turn: right after the eyes it is back.
         static bool turnedOn; static Vector3 turnPos; static Quaternion turnRot; static Transform turnT;
         static void Turn()
         {
-            if (turnedOn || !On || Riding || Time.timeScale == 0 || model == null || head == null || Rig.I == null || !Rig.I.InBody || !Cfg.B("BodyFollowsView", true)) return; float d = Mathf.DeltaAngle(Rig.Yaw(model.rotation), Rig.I.LookYaw); if (Mathf.Abs(d) < .5f) return;
+            if (turnedOn || !On || Riding || Time.timeScale == 0 || model == null || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.BodyFollowsView)) return; float d = Mathf.DeltaAngle(Rig.Yaw(model.rotation), Rig.I.LookYaw); if (Mathf.Abs(d) < .5f) return;
             turnT = model; turnPos = model.position; turnRot = model.rotation; turnedOn = true; Vector3 o = head.position; /* about its own head: the eyes are placed from the head, so they stay where they are */ Quaternion q = Quaternion.Euler(0, d, 0); model.position = o + q * (turnPos - o); model.rotation = q * turnRot;
         }
         static void Unturn() { if (!turnedOn) return; turnedOn = false; if (turnT != null) { turnT.position = turnPos; turnT.rotation = turnRot; } }

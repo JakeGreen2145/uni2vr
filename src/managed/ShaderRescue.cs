@@ -30,7 +30,7 @@ namespace GUVR
         static readonly Dictionary<string, bool> dead = new Dictionary<string, bool>();
         public static string Dead(MonoBehaviour b)
         {
-            if (dead.Count == 0 || !Cfg.B("ShaderRescue", true)) return null; const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+            if (dead.Count == 0 || !Fixes.On(Fix.ShaderRescue)) return null; const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
             bool image = false; string found = null;
             for (Type t = Ty.Of(b); t != null && t != typeof(MonoBehaviour); t = t.BaseType)
             {
@@ -67,7 +67,7 @@ namespace GUVR
         }
         public static void Scan()
         {
-            if (Time.unscaledTime < next || !Cfg.B("ShaderRescue", true)) return; next = Time.unscaledTime + 2f; try { ReadLog(); } catch (Exception e) { next = float.MaxValue; Native.guvr_log("shader rescue: " + e.Message); return; } if (broken.Count == 0) return; Sweep();
+            if (Time.unscaledTime < next || !Fixes.On(Fix.ShaderRescue)) return; next = Time.unscaledTime + 2f; try { ReadLog(); } catch (Exception e) { next = float.MaxValue; Native.guvr_log("shader rescue: " + e.Message); return; } if (broken.Count == 0) return; Sweep();
             foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>()) foreach (Material m in Bare.Shared(r))
             {
                 if (m == null || m.shader == null || done.ContainsKey(m.GetInstanceID())) continue; done[m.GetInstanceID()] = true; string n = m.shader.name; if (!broken.ContainsKey(n) || !m.HasProperty("_MainTex")) continue;

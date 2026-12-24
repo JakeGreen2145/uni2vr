@@ -5,9 +5,14 @@ set ROOT=%~dp0
 set REF=%~1
 set REF4=%~2
 set REF43=%~3
+set DEF=
+if "%UNI2VR_DEV%"=="1" set DEF=/define:DEV
 set VS=C:\Program Files\Microsoft Visual Studio\18\Community
-set CSC="%VS%\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /optimize+ /langversion:7.3
+set CSC="%VS%\MSBuild\Current\Bin\Roslyn\csc.exe" /nologo /optimize+ /langversion:7.3 %DEF%
 set NET=C:\Windows\Microsoft.NET\Framework64\v4.0.30319
+rem UNI2VR_DEV=1: the developer build with switches for single fixes (see src\managed\Fixes.cs)  ->  build\Uni2VR.Dev.exe
+set EXE=Uni2VR.exe
+if "%UNI2VR_DEV%"=="1" set EXE=Uni2VR.Dev.exe
 call :native x64 || exit /b 1
 call :native x86 || exit /b 1
 set OUT=%ROOT%build
@@ -21,7 +26,7 @@ set RES=/resource:"%OUT%\GUVR.Rescue.dll",bin/GUVR.Rescue.dll /resource:"%OUT%\G
 for %%A in (x64 x86) do for %%F in (guvr_loader.dll guvr_core.dll openxr_loader.dll) do call set RES=%%RES%% /resource:"%OUT%\%%A\%%F",bin/%%A/%%F
 set RES=%RES% /resource:"%OUT%\x86\Uni2VR.Attach32.exe",bin/x86/Uni2VR.Attach32.exe
 for %%F in ("%ROOT%rules\*.ini") do call set RES=%%RES%% /resource:"%%F",rules/%%~nxF
-%CSC% /target:winexe /platform:x64 /win32manifest:"%ROOT%src\app\app.manifest" /r:"%NET%\System.Windows.Forms.dll" /r:"%NET%\System.Drawing.dll" /r:"%NET%\System.Management.dll" %RES% /out:"%OUT%\Uni2VR.exe" "%ROOT%src\app\*.cs" "%ROOT%src\shared\Options.cs" "%ROOT%src\shared\Diagnosis.cs" "%ROOT%src\shared\Lang*.cs" "%ROOT%src\managed\Bindings.cs" || exit /b 1
+%CSC% /target:winexe /platform:x64 /win32manifest:"%ROOT%src\app\app.manifest" /r:"%NET%\System.Windows.Forms.dll" /r:"%NET%\System.Drawing.dll" /r:"%NET%\System.Management.dll" %RES% /out:"%OUT%\%EXE%" "%ROOT%src\app\*.cs" "%ROOT%src\shared\Options.cs" "%ROOT%src\shared\Diagnosis.cs" "%ROOT%src\shared\Lang*.cs" "%ROOT%src\managed\Bindings.cs" || exit /b 1
 echo BUILD OK
 exit /b 0
 

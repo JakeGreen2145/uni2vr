@@ -13,7 +13,7 @@ namespace GUVR
 
         public static void Scan()
         {
-            all.RemoveAll(delegate(Twin t) { return t.cam == null || t.cam.targetTexture == null; }); if (!Cfg.B("TwinCameras", true)) { all.Clear(); return; } bool added = false;
+            all.RemoveAll(delegate(Twin t) { return t.cam == null || t.cam.targetTexture == null; }); if (!Fixes.On(Fix.TwinCameras)) { all.Clear(); return; } bool added = false;
             foreach (Camera c in UnityEngine.Object.FindObjectsOfType<Camera>()) { if (c == null || c.orthographic || Rig.Own(c.targetTexture) || c.targetTexture == null || all.Exists(delegate(Twin t) { return t.cam == c; })) continue; Twin n = new Twin(); n.cam = c; all.Add(n); added = true; }
             if (added) { all.Sort(delegate(Twin a, Twin b) { return a.cam.depth.CompareTo(b.cam.depth); }); string l = ""; foreach (Twin t in all) l += " " + t.cam.name + (t.cam.enabled ? "" : "(off)") + " " + t.cam.targetTexture.width + "x" + t.cam.targetTexture.height; Native.guvr_log("cameras into pictures:" + l); }
         }

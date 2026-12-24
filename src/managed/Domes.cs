@@ -19,7 +19,7 @@ namespace GUVR
         // Now and then: what surrounds the game's camera?
         public static void Scan()
         {
-            if (!Cfg.B("SkyDomes", true) || Rig.I == null || Rig.I.Main == null) { all.Clear(); return; } Camera c = Rig.I.Main; Vector3 p = c.transform.position; all.RemoveAll(delegate(Dome d) { return d.t == null; }); bool debug = Cfg.B("Debug", false);
+            if (!Fixes.On(Fix.SkyDomes) || Rig.I == null || Rig.I.Main == null) { all.Clear(); return; } Camera c = Rig.I.Main; Vector3 p = c.transform.position; all.RemoveAll(delegate(Dome d) { return d.t == null; }); bool debug = Cfg.B("Debug", false);
             foreach (MeshRenderer r in Object.FindObjectsOfType<MeshRenderer>())
             {
                 if (!r.enabled || (c.cullingMask & 1 << r.gameObject.layer) == 0) continue; Bounds b = r.bounds; float size = Mathf.Min(b.extents.x, b.extents.z); if (size < 3 || Mathf.Abs(b.center.x - p.x) > size || Mathf.Abs(b.center.z - p.z) > size) continue;
@@ -35,7 +35,7 @@ namespace GUVR
             {
                 Dome d = all[i]; if (d.t == null) continue; Vector3 o = d.t.position - real, m = o - d.off; float way = (real - d.from).magnitude; m.y = 0;
                 if (m.magnitude > .1f + way * .02f) { d.off = o; d.from = real; if (++d.bad > 5) d.on = false; continue; }   // it stands in the world
-                d.off = o; if (way < 1 && (d.on || new Vector2(o.x, o.z).magnitude > .01f)) continue;   /* exactly in the camera: no accident */ d.bad = 0; d.from = real; if (d.on) continue; d.on = true; if (!d.told) { d.told = true; Native.guvr_log("sky around the game's camera, centred on each eye: " + d.t.name); }
+                d.off = o; if (way < 1 && (d.on || new Vector2(o.x, o.z).magnitude > .01f)) continue;   /* exactly in the camera: no accident */ d.bad = 0; d.from = real; if (d.on || !Fixes.May(Fix.SkyDomes, d.t.name)) continue; d.on = true; if (!d.told) { d.told = true; Native.guvr_log("sky around the game's camera, centred on each eye: " + d.t.name); }
             }
         }
         static bool Below(Transform t) { for (Transform u = t.parent; u != null; u = u.parent) for (int i = 0; i < all.Count; i++) if (all[i].on && all[i].t == u) return true; return false; }

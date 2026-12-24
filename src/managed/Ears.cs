@@ -32,7 +32,7 @@ namespace GUVR
         static void Make() { if (go != null) return; go = new GameObject("GUVR ears"); UnityEngine.Object.DontDestroyOnLoad(go); go.hideFlags = HideFlags.HideAndDontSave; }
         public static void Scan()
         {
-            if (!Cfg.B("HeadEars", true)) { Back(); return; } if (!looked) { looked = true; studio = Rig.FindType("FMODUnity.StudioListener"); legacy = Rig.FindType("FMOD_Listener"); }
+            if (!Fixes.On(Fix.HeadEars)) { Back(); return; } if (!looked) { looked = true; studio = Rig.FindType("FMODUnity.StudioListener"); legacy = Rig.FindType("FMOD_Listener"); }
             AudioListener found = null; foreach (AudioListener l in UnityEngine.Object.FindObjectsOfType<AudioListener>()) if (l != mine && Live.Is(l)) found = l;
             if (found != null && !Filtered(found)) { Make(); if (mine == null) mine = go.AddComponent<AudioListener>(); theirs = found; theirs.enabled = false; mine.enabled = true; Say("heard from the head instead of " + found.name); }
             else if (found == null && mine != null && mine.enabled && (theirs == null || !theirs.gameObject.activeInHierarchy)) { mine.enabled = theirs == null; }

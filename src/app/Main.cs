@@ -49,8 +49,12 @@ namespace GUVR.App
         readonly Label head = new Label(), info = new Label(); readonly Card card = new Card(); readonly TableLayoutPanel below = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 1, Margin = new Padding(0) }; readonly Profile profile;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer(); bool loading, busy; string listed = "";
         Game now; string error; readonly HashSet<int> tried = new HashSet<int>(); Action next;
-        // developer: spoken notes per game profile, from the button until the game has ended
-        readonly Voice voice = new Voice(); string recKey; int recPid; DateTime lostAt = DateTime.MinValue;
+        // the developer build: spoken notes per game, switches for single fixes (src\managed\Fixes.cs)
+#if DEV
+        const bool Dev = true; readonly Voice voice = new Voice(); string recKey; int recPid; DateTime lostAt = DateTime.MinValue;
+#else
+        const bool Dev = false;
+#endif
 
         // buttons of one row: all the same width, the same gaps
         static TableLayoutPanel Even(TableLayoutPanel t, params Control[] cs)
@@ -61,7 +65,7 @@ namespace GUVR.App
         }
         public MainForm()
         {
-            Text = "Uni2VR v" + Options.Version + " - Unity Games in VR"; Font = new Font(Lang.Font, 9.25f); BackColor = Bg; ForeColor = Fg; AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1420, 820); MinimumSize = new Size(1180, 640); StartPosition = FormStartPosition.CenterScreen; HandleCreated += (s, e) => Theme.Frame(this);
+            Text = "Uni2VR v" + Options.Version + (Dev ? " developer build" : "") + " - Unity Games in VR"; Font = new Font(Lang.Font, 9.25f); BackColor = Bg; ForeColor = Fg; AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1420, 820); MinimumSize = new Size(1180, 640); StartPosition = FormStartPosition.CenterScreen; HandleCreated += (s, e) => Theme.Frame(this);
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(14) }; t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 600)); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); Controls.Add(t);
             TableLayoutPanel left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = new Padding(0, 0, 18, 0) }; left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foreach (RowStyle r in new[] { new RowStyle(SizeType.Absolute, 120), new RowStyle(SizeType.Absolute, 42), new RowStyle(SizeType.Absolute, 34), new RowStyle(SizeType.Percent, 100), new RowStyle(SizeType.Absolute, 48), new RowStyle(SizeType.Absolute, 34) }) left.RowStyles.Add(r); t.Controls.Add(left, 0, 0);
@@ -82,9 +86,11 @@ namespace GUVR.App
             Card lc = new Card { Dock = DockStyle.Fill, Padding = new Padding(4), Margin = new Padding(0) }; list.Dock = DockStyle.Fill; list.Font = Font; list.AllGames = Lang.T("All Games (Default)"); list.Heads = new[] { "", Lang.T("Game"), Lang.T("Diagnosis"), Lang.T("Modified") }; lc.Controls.Add(list); left.Controls.Add(lc, 0, 3);
             vr.Text = Lang.T("Start in VR"); vr.Primary = true; vr.Font = new Font(Lang.Font, 10.5f, FontStyle.Bold); flat.Text = Lang.T("Start Flat"); flat.Font = vr.Font; TableLayoutPanel start = Even(new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 1, Margin = new Padding(0, 8, 0, 6) }, vr, flat); start.ColumnStyles[0].Width = 64; start.ColumnStyles[1].Width = 36; left.Controls.Add(start, 0, 4);
             imp.Text = Lang.T("Import"); exp.Text = Lang.T("Export"); del.Text = Lang.T("Remove"); txt.Text = Lang.T("Open"); log.Text = Lang.T("Log File"); left.Controls.Add(below, 0, 5); Buttons();
-            profile = new Profile(() => Sel, Lang.T(Help) + "\n\n" + Lang.T("Developer") + "\nEisen\nhttps://eisenvibe.vercel.app\nhttps://youtube.com/@vr.injektor\nrostrausch@gmail.com"); profile.View.Margin = new Padding(0); t.Controls.Add(profile.View, 1, 0); profile.All.Text = Lang.T("Apply to All Games"); profile.Reset.Text = Lang.T("Reset to Defaults"); profile.All.Click += (s, e) => profile.ToAll();
-            profile.Dev.Checked = Ini.Global.Get("DevTools") == "1"; VoiceLabel();
-            profile.Dev.CheckedChanged += (s, e) => { Ini f = Ini.Global; f.Set("DevTools", profile.Dev.Checked ? "1" : "0"); f.Save(); VoiceLabel(); }; rec.Click += (s, e) => ToggleVoice(); FormClosing += (s, e) => voice.Stop();
+            profile = new Profile(() => Sel, Lang.T(Help) + "\n\n" + Names(Lang.T(Tips)) + "\n\n" + Lang.T("Developer") + "\nEisen\nhttps://eisenvibe.vercel.app\nhttps://youtube.com/@vr.injektor\nrostrausch@gmail.com"); profile.View.Margin = new Padding(0); t.Controls.Add(profile.View, 1, 0); profile.All.Text = Lang.T("Apply to All Games"); profile.Reset.Text = Lang.T("Reset to Defaults"); profile.All.Click += (s, e) => profile.ToAll();
+            VoiceLabel();
+#if DEV
+            rec.Click += (s, e) => ToggleVoice(); FormClosing += (s, e) => voice.Stop();
+#endif
             profile.Language.Click += (s, e) => { ContextMenuStrip m = Theme.Menu(this); m.ShowImageMargin = true; m.ImageScalingSize = new Size(24, 16); foreach (string c in Lang.Codes) { string code = c.Split('|')[0]; ToolStripMenuItem i = new ToolStripMenuItem(c.Split('|')[1], Flags.Make(code, 24, 16)) { Font = code == Lang.Code ? new Font(Font, FontStyle.Bold) : Font }; i.Click += (o, a) => { if (code == Lang.Code) return; Ini f = Ini.Global; f.Set("Language", code); f.Save(); Again = true; Close(); }; m.Items.Add(i); } m.Show(profile.Language, new Point(0, 0), ToolStripDropDownDirection.AboveRight); };
             mode.Click += (s, e) => { Ini f = Ini.Global; f.Set("Theme", Theme.Light ? "dark" : "light"); f.Save(); Again = true; Close(); };
             help.Click += (s, e) => { profile.ShowHelp(!profile.Helping); help.Active = profile.Helping; help.Invalidate(); };
@@ -96,7 +102,7 @@ namespace GUVR.App
             log.Click += (s, e) => { string k = Sel ?? (now == null ? "" : now.Key), f = Path.Combine(Engine.Root, "logs", k + ".log"); Open(File.Exists(f) ? f : Path.Combine(Engine.Root, "logs")); };
             timer.Interval = 1000; timer.Tick += async (s, e) => await Tick(); Shown += async (s, e) => { Engine.Log("Uni2VR " + Options.Version + ", " + Environment.OSVersion.VersionString + ", automatic VR " + (auto.Checked ? "on" : "off")); Fill(); await Tick(); if (!IsDisposed) timer.Start(); }; FormClosed += (s, e) => timer.Dispose(); Show(Fg, Lang.T("Looking for running games..."), "", null, null); LoadOptions();
         }
-        bool recShown; void Buttons() { recShown = rec.Visible; if (rec.Visible) Even(below, imp, exp, del, txt, log, rec); else Even(below, imp, exp, del, txt, log); }
+        void Buttons() { if (Dev) Even(below, imp, exp, del, txt, log, rec); else Even(below, imp, exp, del, txt, log); }
         static void Open(string p) { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); }
         void Show(Color c, string h, string i, string button, Action a)
         {
@@ -193,11 +199,12 @@ namespace GUVR.App
             string k = Sel; if (k != null && now != null && now.Key == k) { waitUntil = DateTime.Now.AddSeconds(8); Show(Warn, now.Name, Lang.T("The game is already running. Quit it first."), null, null); return; }
             if (k != null) auto.Checked = false; await StartVr(true);
         }
+#if DEV
         // ---- spoken notes (developer) ----
         void ToggleVoice()
         {
             if (voice.Running) { voice.Stop(); VoiceLabel(); return; }
-            string k = now != null ? now.Key : Sel; if (k == null) { MessageBox.Show(this, Lang.T("Pick a game in the list first, or start it."), "Uni2VR"); return; }
+            string k = now != null ? now.Key : Sel; if (k == null) { MessageBox.Show(this, "Pick a game in the list first, or start it.", "Uni2VR"); return; }
             string err = voice.Start(Path.Combine(Engine.Root, "notes", k, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss") + ".wav")); if (err != null) { MessageBox.Show(this, err, "Uni2VR"); return; }
             recKey = k; recPid = now != null && now.Key == k ? now.Pid : 0; lostAt = DateTime.MinValue; VoiceLabel();
         }
@@ -210,9 +217,12 @@ namespace GUVR.App
         }
         void VoiceLabel()
         {
-            rec.Visible = profile.Dev.Checked || voice.Running; if (rec.Visible != recShown) Buttons(); rec.Text = voice.Running ? "\u25A0 " + Lang.T("Stop Voice Note") + "  " + (DateTime.Now - voice.Started).ToString(@"m\:ss") : "\u25CF " + Lang.T("Record Voice Note");
+            rec.Text = voice.Running ? "\u25A0 " + "Stop Voice Note" + "  " + (DateTime.Now - voice.Started).ToString(@"m\:ss") : "\u25CF " + "Record Voice Note";
             rec.Danger = voice.Running; rec.Invalidate();
         }
+#else
+        void Recording() { } void VoiceLabel() { }
+#endif
         // Starts the selected game, through Steam or Epic if it comes from there. Everything else happens when the running game is found.
         public static string Carry; string wanted = Taken(); DateTime waitUntil; static string Taken() { string k = Carry; Carry = null; return k; }
         async Task StartVr(bool plain = false)
@@ -284,6 +294,9 @@ namespace GUVR.App
         // status lines of the game, written in English: shown in the chosen language
         static string Status(string st) { const string va = "VR active ("; if (st.StartsWith(va) && st.EndsWith(" per eye)")) return Lang.F("VR active ({0} per eye)", st.Substring(va.Length, st.Length - va.Length - 9)); return Lang.T(st); }
         public static bool Again;
+        // {name of an option}: shown as it is called in the language of the window
+        const string Tips = "Tips\n• The controls do not respond: change \"{Input Device}\" or \"{Game Type}\" on the \"{Controls}\" page.\n• Re-center at the press of a button: switch on \"{Hotkeys}\" on the \"{Controls}\" page and choose the buttons for \"{Re-Center}\".\n• Aiming or turning feels wrong: \"{Recalibrate}\" in the title bar of the menu in the game.\n• The crosshair overshoots or trembles: lower \"{Pointer Speed}\".\n• HUD or menus sit in the wrong place: change \"{Height}\", \"{Size}\" and \"{Distance}\" under HUD.\n• The world looks too large or too small: change \"{World Scale}\".\n• The picture stutters: lower \"{Resolution Scale}\" or switch on \"{Dynamic Resolution}\".\n• The picture is too dark: check the brightness or gamma in the game's own settings first, then lower \"{Contrast}\".\n• The game stops responding once another window is in front: switch on \"{Keep Game in Foreground}\".\n• An old game shows wrong colors or stays black: change \"{Legacy Graphics (Direct3D 9)}\" and restart the game.";
+        static string Names(string t) { return System.Text.RegularExpressions.Regex.Replace(t, @"\{(.+?)\}", m => Lang.T(m.Groups[1].Value)); }
         const string Help = "Settings in game\nHold both sticks pressed for 0.5 seconds, or press Home on the keyboard: the menu then also appears on the monitor and works with the mouse. Everything applies at once and is saved per game. Changes in this window also apply to the running game.\n\nKeyboard in game\nHome = menu\nEnd = recenter\nPage Up, Page Down = world scale\n\nTouch controllers\nSticks, triggers, A/B/X/Y like an Xbox pad, grips = LB/RB\nMenu button short = Start\n\nIn menus: the main hand controller is the mouse, trigger = click, Xbox B = back (X on the controller), also closes inventory and map\n\nIn first person: the main hand aims, right/left trigger = fire/aim, right stick turns\n\nIn third person: hold the left trigger, then the hand aims";
     }
 }

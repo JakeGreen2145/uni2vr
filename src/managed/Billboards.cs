@@ -22,7 +22,7 @@ namespace GUVR
         // the list of candidates now and then (a search over all renderers costs time in big scenes), their turning every half second
         public static void Scan(Transform cam, float camYaw)
         {
-            if (!Cfg.B("FaceSprites", true) || cam == null) { all.Clear(); used.Clear(); return; }
+            if (!Fixes.On(Fix.FaceSprites) || cam == null) { all.Clear(); used.Clear(); return; }
             if (Time.unscaledTime > nextList)
             {
                 System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew(); List<Board> fresh = new List<Board>(); Dictionary<Transform, Board> old = new Dictionary<Transform, Board>(); foreach (Board b in all) if (b.t != null && !old.ContainsKey(b.t)) old[b.t] = b;

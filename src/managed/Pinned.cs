@@ -11,7 +11,7 @@ namespace GUVR
         static readonly List<Pin> pins = new List<Pin>(); static readonly List<int> said = new List<int>();
         public static void Scan(Canvas[] all, Camera ui, List<Camera> flat)
         {
-            pins.Clear(); if (!Cfg.B("PinCanvas", true)) return;
+            pins.Clear(); if (!Fixes.On(Fix.PinCanvas)) return;
             foreach (Canvas v in all)
             {
                 if (!v.isRootCanvas || !v.enabled || v.renderMode != RenderMode.ScreenSpaceCamera) continue; Camera c = v.worldCamera; if (c == null || c == ui || flat.Contains(c) || c.orthographic || c.targetTexture != null) continue;

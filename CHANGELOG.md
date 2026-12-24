@@ -52,6 +52,7 @@
 **Changed**
 - Each profile has a folder of its own, named after the game. Existing profiles are moved there at the first start. Older versions do not find them there.
 - New defaults: HUD height 0 cm (was 10 cm), Freeze Game off.
+- The help page has tips for common problems. Voice notes are no longer part of the program.
 
 **Logs**
 - If a game stands still for more than 1.5 seconds, the log says where it hangs and when it goes on.

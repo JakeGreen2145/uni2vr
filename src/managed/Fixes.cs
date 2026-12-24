@@ -1,0 +1,105 @@
+// Every correction Uni2VR makes on its own, without an option for the player. One name each, so a side effect in another game can be traced to one of them.
+// The program for players has them all built in as they stand here and reads no switches. Only the developer build (build.cmd with UNI2VR_DEV=1) reads dev.ini, see the end of this file.
+// To take a fix out for good: delete its name here, the compiler then points at every place that belongs to it.
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace GUVR
+{
+    enum Fix
+    {
+        // name: what it does (games it was made for or seen in)
+        AimLead,             // the game camera follows the hand without lagging behind (Golden Light)
+        BodyFollowsView,     // first person view: the figure turns with the view
+        CalmCamera,          // first person view: the game camera only follows while something is aimed at
+        CalmTurns,           // third person: the view does not swing along when the game turns its camera
+        EffectsTwice,        // HDRP: an effect script of the game that is used up by the first picture runs again for the second eye (In Sound Mind, pink puddle)
+        EvenCameraScale,     // a camera with uneven scale would shear the weapon
+        FaceSprites,         // flat figures and signs turn to the head, not to the middle of the picture
+        FitInner,            // cameras that draw into a picture inside the world get the size of the eye
+        FitWindow,           // picture and window have different sizes: set the resolution again
+        FullTrees,           // trees do not turn into flat pictures close by
+        HandAimThird,        // third person: the left trigger lets the hand aim
+        HeadEars,            // hearing follows the head
+        HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
+        HelperCameras,       // cameras that prepare pictures for the main camera look where the head looks
+        HideFlares,          // lens flares drawn by a camera of their own
+        HideHead,            // first person view: the figure's own head is not drawn
+        HudCenter,           // marks the game draws in the middle of the picture lie in the middle of the view
+        Insets,              // a map or mirror drawn as a small picture lies on the panel
+        LiftTopView,         // games seen from high above: the view is lifted so nobody has to look down all the time
+        MemoryGuard,         // films that never end give their memory back
+        MemorySafe,          // less resolution before the video memory is full
+        OwnGravity,          // small planets: "up" is where the figure has its head (Outer Wilds)
+        PadPrompts,          // the game shows the prompts of the device in use
+        PauseByRect,         // the flat cameras rest by an empty picture area instead of being switched off
+        PictureWorld,        // a world that arrives as a finished picture is drawn by its own camera again
+        PinCanvas,           // signs in the world made of overlay canvases stay in their place
+        SameEyes,            // both eyes with the same shadows and effects
+        ShaderRescue,        // materials whose shader does not work here get one that does
+        SharedHdr,           // several HDR cameras draw into one picture
+        SkipCovered,         // a camera hidden behind a menu's background is not drawn
+        SkyDomes,            // skies the game carries along with its camera are centred on each eye (All the Delicate Duplicates)
+        SkyParallax,         // a sky with a camera of its own moves as little as the sky should
+        SmoothSteps,         // walking in physics steps is evened out
+        StackedMenus,        // URP: the menu cameras are drawn in one stack (Boxes: Lost Fragments)
+        StickAgain,          // the right stick gets a second try after a film held the camera (In Sound Mind)
+        StillGrass,          // grass does not turn with the head
+        TwinCameras,         // cameras that copy the main one for a picture follow the eyes (portals)
+        UiOnce,              // the game's interface is drawn once per frame
+        VehicleParts,        // parts of a vehicle are never taken for something in the hand (Outer Wilds, cockpit)
+        WalkExact,           // walking with keys goes exactly where the stick points
+        WalkPerStep,         // keys between two directions change with the physics steps
+        WallPush,            // the view does not slip through a wall when the player leans into it
+        WeaponRest,          // the hand holds the weapon at its place of rest, not where the game swings it
+        WeaponTurnsWithHand, // the weapon points where the controller points
+        WideCulling,         // nothing vanishes at the edge of the view
+    }
+
+    static class Fixes
+    {
+        // A new detection first only reports what it would do. Name it here until its log lines from several games are right, then take it out: from then on it acts.
+        static bool Trial(Fix f) { return false; }
+
+#if DEV
+        static readonly int[] state = Read(null); static string file, game; static long stamp;   // 0 off, 1 only reports, 2 acts
+#endif
+        // Does this fix do its work? A fix on trial still searches, but asks May() before it acts.
+        public static bool On(Fix f)
+        {
+#if DEV
+            return state[(int)f] > 0;
+#else
+            return true;
+#endif
+        }
+        static readonly List<string> told = new List<string>();
+        // Asked right where a detection strikes. The log names every case once, so two versions can be compared line by line.
+        public static bool May(Fix f, string what)
+        {
+            bool act = !Trial(f);
+#if DEV
+            if (state[(int)f] == 0) return false; act = state[(int)f] == 2;
+#endif
+            string s = "fix " + f + (act ? ": " : " would act: ") + what; if (told.Count < 200 && !told.Contains(s)) { told.Add(s); Native.guvr_log(s); } return act;
+        }
+
+        [System.Diagnostics.Conditional("DEV")] public static void Look()
+        {
+#if DEV
+            if (file == null) { game = Marshal.PtrToStringUni(Native.guvr_game()); file = System.IO.Path.Combine(Marshal.PtrToStringUni(Native.guvr_root()), "dev.ini"); } long t = Disk.Exists(file) ? Disk.Changed(file) : 1; if (t == stamp) return; stamp = t; string[] l = t == 1 ? null : Disk.Lines(file); int[] n = Read(l, game); string s = ""; for (int i = 0; i < n.Length; i++) { state[i] = n[i]; if (n[i] < 2) s += " " + (Fix)i + (n[i] == 0 ? "=off" : "=watch"); }
+            Native.guvr_log("developer build, fixes not in use:" + (s == "" ? " none" : s));
+#endif
+        }
+#if DEV
+        // dev.ini in the data folder, read again whenever it changes:  SkyDomes=off   SkyDomes=watch   SkyDomes=on   OuterWilds.SkyDomes=off (one game only)
+        static int[] Read(string[] lines, string game = "")
+        {
+            string[] names = Enum.GetNames(typeof(Fix)); int[] r = new int[names.Length]; for (int i = 0; i < r.Length; i++) r[i] = Trial((Fix)i) ? 1 : 2;
+            if (lines != null) foreach (string pre in new[] { "", game + "." }) foreach (string x in lines) for (int i = 0; i < r.Length; i++) { string k = pre + names[i] + "="; if (!x.Trim().StartsWith(k, StringComparison.OrdinalIgnoreCase)) continue; string v = x.Trim().Substring(k.Length).Trim().ToLower(); r[i] = v == "off" || v == "0" ? 0 : v == "watch" ? 1 : 2; }
+            return r;
+        }
+#endif
+    }
+}

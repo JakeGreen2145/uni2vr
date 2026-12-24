@@ -1,3 +1,4 @@
+#if DEV
 // Spoken notes while a game is tested: the default microphone goes into a plain WAV file, 16 kHz mono (small, and what speech recognition wants).
 // Windows' own wave input, no extra software. The file is readable at any time, also if GUVR ends unexpectedly.
 using System;
@@ -29,7 +30,7 @@ namespace GUVR
         public string Start(string path)
         {
             Format f = new Format { tag = 1, channels = 1, rate = Rate, bytesPerSec = Rate * 2, align = 2, bits = 16 };
-            int r = waveInOpen(out dev, 0xFFFFFFFF, ref f, IntPtr.Zero, IntPtr.Zero, 0); if (r != 0) { dev = IntPtr.Zero; return Lang.T("No microphone found (error") + " " + r + ")."; }
+            int r = waveInOpen(out dev, 0xFFFFFFFF, ref f, IntPtr.Zero, IntPtr.Zero, 0); if (r != 0) { dev = IntPtr.Zero; return "No microphone found (error" + " " + r + ")."; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)); file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read); File_ = path; data = 0; Header();
             for (int i = 0; i < Bufs; i++)
             {
@@ -37,7 +38,7 @@ namespace GUVR
                 Marshal.WriteIntPtr(hdr[i], 0, Marshal.AllocHGlobal(BufBytes)); Marshal.WriteInt32(hdr[i], 8, BufBytes);
                 waveInPrepareHeader(dev, hdr[i], Hdr); waveInAddBuffer(dev, hdr[i], Hdr);
             }
-            if (waveInStart(dev) != 0) { Stop(); return Lang.T("The microphone cannot be started."); }
+            if (waveInStart(dev) != 0) { Stop(); return "The microphone cannot be started."; }
             Started = DateTime.Now; stop = false; pump = new Thread(Pump) { IsBackground = true, Priority = ThreadPriority.BelowNormal }; pump.Start(); return null;
         }
         void Pump()
@@ -72,3 +73,4 @@ namespace GUVR
         public void Dispose() { Stop(); }
     }
 }
+#endif

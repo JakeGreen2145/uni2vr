@@ -37,7 +37,7 @@ namespace GUVR
             float rate = (m - mb.Peek()) / Mathf.Max(1, now - at.Peek()), last = -1; foreach (float x in mb) { if (x < last) return; last = x; } if (rate < 60 || m < 1500) return;   // steady growth only, loading a level goes up and down
             if (now > told) { told = now + 20; Native.guvr_log("memory grows by " + (int)rate + " MB per second, now " + (int)m + " MB"); }
             if (!searched) { searched = true; movie = typeof(Texture).Assembly.GetType("UnityEngine.MovieTexture") ?? Rig.FindType("UnityEngine.MovieTexture"); if (movie != null) { playing = movie.GetProperty("isPlaying"); loop = movie.GetProperty("loop"); pause = movie.GetMethod("Pause"); } }
-            if (movie == null || playing == null || loop == null || pause == null || !Cfg.B("MemoryGuard", true)) return;
+            if (movie == null || playing == null || loop == null || pause == null || !Fixes.On(Fix.MemoryGuard)) return;
             foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(movie)) if ((bool)playing.GetValue(o, null) && (bool)loop.GetValue(o, null)) { pause.Invoke(o, null); mb.Clear(); at.Clear(); Native.guvr_log("background video stopped, it loses memory: " + o.name); }
         }
     }
