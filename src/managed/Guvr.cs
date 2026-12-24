@@ -723,15 +723,21 @@ namespace GUVR
         }
 
         // First person: the camera sits inside the player's body, or carries a weapon / arms
-        static string whyNot = "", inFront; bool IsFirstPerson(Camera c)
+        static string whyNot = "", inFront; float manLog; CharacterController saidSeat; bool IsFirstPerson(Camera c)
         {
-            whyNot = "";            Vector3 p = c.transform.position; foreach (CharacterController k in FindObjectsOfType<CharacterController>()) if (Near(k.bounds, p)) { who = k; bodyRoot = k.transform; return true; } who = null; bodyRoot = null;
+            whyNot = "";            Vector3 p = c.transform.position; foreach (CharacterController k in FindObjectsOfType<CharacterController>()) if (Near(k.bounds, p)) { who = k; bodyRoot = k.transform; return true; } who = null; bodyRoot = null; if (Cfg.B("Debug", false) && Time.unscaledTime > manLog) { manLog = Time.unscaledTime + 5; string ml = "figures:"; foreach (CharacterController k in FindObjectsOfType<CharacterController>()) ml += " | " + k.name + (k.enabled ? "" : " (off)") + " feet " + (p - k.transform.position).Txt("F2") + " below the camera, bounds " + k.bounds.center.Txt("F2") + " size " + k.bounds.size.Txt("F2"); Log(ml); }
             for (Transform t = c.transform.parent; t != null; t = t.parent) { CapsuleCollider k = t.GetComponent<CapsuleCollider>(); if (k != null && !k.isTrigger) { Bounds b = k.bounds; b.Expand(.5f); if (Plain.Holds(b, p)) { bodyRoot = t; return true; } } }
             foreach (Renderer r in c.GetComponentsInChildren<Renderer>()) if ((r is MeshRenderer || r is SkinnedMeshRenderer) && r.enabled && (r.bounds.center - p).magnitude < 1.5f) return true;
             // The body may be switched off, lie on another branch or carry an odd shape. A camera that stands right above the feet of something that moves like a player looks out of its eyes.
             if (Above(c, c.transform, p)) return true;
             // Some cameras do not hang on the player but run after a second camera that does, to glide more smoothly. Same place, same direction: it counts for both.
             foreach (Camera o in Bare.AllCameras) if (o != c && !o.orthographic && o.transform.parent != null && (o.transform.position - p).sqrMagnitude < .02f * worldScale * worldScale && Vector3.Angle(o.transform.rotation * Vector3.forward, c.transform.rotation * Vector3.forward) < 6 && Above(c, o.transform, p)) return true;
+            // While the figure sits, lies or wakes up the game switches its CharacterController off: it has no size then and holds nothing, and the camera of such games hangs on nothing at all. But it still stands right below the eyes.
+            if (Fixes.On(Fix.SeatedFigure)) foreach (CharacterController k in FindObjectsOfType<CharacterController>())
+            {
+                if (k.enabled) continue; Vector3 d = p - k.transform.position; float u = worldScale; if (d.y < .2f * u || d.y > 2.2f * u || new Vector2(d.x, d.z).magnitude > .45f * u || InFront(c, k.transform)) continue;
+                who = k; bodyRoot = k.transform; if (saidSeat != k) { saidSeat = k; Log("the figure " + k.name + " is switched off right below the camera, still first person"); } return true;
+            }
             /* learned in an earlier session: this camera turned on the spot */ if (c != spins && Cfg.S("SpinCam", "") == c.name) { spins = c; Log("the camera " + c.name + " turned on the spot before, seen as first person"); }
             return c == spins;
         }
@@ -954,12 +960,20 @@ namespace GUVR
         // Games that move the player in FixedUpdate (UFPS and many controllers) move the camera only when a physics step ran: at 50 steps and 90 headset pictures it stands still
         // in some pictures and jumps twice as far in others, walking judders. Found by watching it; then the place is drawn between the last two steps, like Rigidbody interpolation.
         Vector3 paceA, paceB, paceLast; float paceFixed = -1, paceStepAt; int paceFor, paceAgainst, paceFrames, paceStill, paceMoved; bool paced, saidPace; float paceLog;
+        // Below the rate of the physics steps no picture stands still: some get one step, some two, and walking judders all the same. There the way fits the number of steps, not the time that went by.
+        float slowAt; int slowN, slowMixed, slowFirst, slowSure; readonly float[] slowSum = new float[4]; bool SlowSteps(float way, int n)
+        {
+            float dt = Time.time - slowAt; slowAt = Time.time; if (n < 1 || n > 6 || dt <= 0 || way < .5f * worldScale * dt) { slowN = 0; return false; } if (slowN == 0) { slowFirst = n; slowMixed = 0; for (int i = 0; i < 4; i++) slowSum[i] = 0; }
+            float a = way / n, b = way / dt; slowN++; if (n != slowFirst) slowMixed++; slowSum[0] += a; slowSum[1] += a * a; slowSum[2] += b; slowSum[3] += b * b; if (slowN < 30) return false;
+            float ma = slowSum[0] / slowN, mb = slowSum[2] / slowN, ca = Mathf.Sqrt(Mathf.Max(0, slowSum[1] / slowN - ma * ma)) / ma, cb = Mathf.Sqrt(Mathf.Max(0, slowSum[3] / slowN - mb * mb)) / mb; bool yes = slowMixed >= 3 && slowN - slowMixed >= 3 && cb > .08f && ca < cb * .35f; slowN = 0; slowSure = yes ? slowSure + 1 : 0; return slowSure >= 2;
+        }
         Vector3 Paced(Vector3 to, Vector3 p)
         {
             if (!Fixes.On(Fix.SmoothSteps) || Time.timeScale == 0 || ctl.mode == Controls.Mode.Menu) { paceFixed = -1; return to; } float u = worldScale; /* height too: on a slope it changes in the same physics steps */ bool step = Time.fixedTime != paceFixed, moved = (p - paceLast).sqrMagnitude > 1e-8f;
             if (paceFixed < 0 || (p - paceLast).magnitude > 1.5f * u) { paceFixed = Time.fixedTime; paceA = paceB = paceLast = p; paceStepAt = Time.fixedTime; return to; }
+            int steps = step ? Mathf.Max(1, Mathf.RoundToInt((Time.fixedTime - paceFixed) / Mathf.Max(Time.fixedDeltaTime, .001f))) : 0; if (!paced && step && SlowSteps((p - paceLast).magnitude, steps)) paceFor = 21;
             paceFixed = Time.fixedTime; paceLast = p;
-            if (step) { if (moved) { paceA = paceB; paceB = p; paceStepAt = Time.fixedTime; } }
+            if (step) { if (moved) { paceA = p - (p - paceB) / steps; /* only the last of several steps */ paceB = p; paceStepAt = Time.fixedTime; } }
             else if (moved) { paceAgainst++; paceFor = 0; } else if ((paceB - paceA).sqrMagnitude > 1e-6f && Time.fixedTime - paceStepAt < .1f) paceFor++;   // standing between steps while walking
             if (paceAgainst > 0 && paced) { paced = false; Log("the camera moves in every picture again, no in-between places"); } if (paceAgainst > 0) { paceAgainst = 0; paceFor = 0; }
             if (!paced && paceFor > 20) { paced = true; if (!saidPace) { saidPace = true; Log("the player moves only in physics steps (" + Mathf.RoundToInt(1 / Time.fixedDeltaTime) + " per second): drawn between them"); } }
@@ -1058,7 +1072,7 @@ namespace GUVR
         float tall; Vector3 walkAt; CharacterController who; readonly List<float> heights = new List<float>(); readonly List<bool> steps = new List<bool>(); void AutoScale()
         {
             if (!ctl.firstPerson || !Cfg.B("WorldScaleAuto", true)) { if (!bodyOn) autoScale = 1; return; } if (ctl.mode != Controls.Mode.Aim || main == null) return; Vector3 p = main.transform.position; float eye;
-            if (who != null && who.enabled && Near(who.bounds, p)) { if (!who.isGrounded) return; eye = p.y - who.bounds.min.y; } else { eye = Cast(p, -Up, 12); if (eye >= 12) return; } if (eye < .2f) return;
+            if (who != null && !who.enabled && who == saidSeat) return; /* sitting or lying: no measure for the size of the world */ if (who != null && who.enabled && Near(who.bounds, p)) { if (!who.isGrounded) return; eye = p.y - who.bounds.min.y; } else { eye = Cast(p, -Up, 12); if (eye >= 12) return; } if (eye < .2f) return;
             Vector3 w = Untilt * (p - walkAt); w.y = 0; walkAt = p; heights.Add(eye); steps.Add(w.magnitude > .1f && w.magnitude < 5); if (heights.Count > 15) { heights.RemoveAt(0); steps.RemoveAt(0); } if (heights.Count < 15) return;
             List<float> l = new List<float>(heights); l.Sort(); float m = l[7]; if (l[12] - l[2] > .08f * m) return; int walked = 0; foreach (bool b in steps) if (b) walked++;
             if (m < 1.32f && walked < 8) return; /* lying or sitting: a small world only counts when the player walks around at this height */ if (tall > 0 && (Mathf.Abs(m - tall) < tall * .04f || (m < tall && m > tall * .45f))) return; /* crouching */

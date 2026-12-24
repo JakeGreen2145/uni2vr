@@ -197,7 +197,7 @@ namespace GUVR
             feetNow = Rig.Untilt * Feet(camPos); yawNow = Rig.Yaw(camRot); bool km = Cfg.B("KeyMap", false); if (!km) Unmap(); if (shift) { if (km) { Array.Clear(ph, 0, ph.Length); Shortcuts(dt); for (int i = 0; i < 4; i++) ph[Bind.PUp + i] = (dpad & (1 << i)) != 0 ? 1 : 0; Mapped(false, 0, 0, 0, 0, dt); Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); return; } if (mode == Mode.Aim) { ReleaseKeys(); Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); } Shortcuts(dt); Digits(mode == Mode.Aim && walk != 2 ? dpad : 0); Native.guvr_pad(plug, dpad, 0, 0, 0, 0, 0, 0); return; }
             for (int i = 0; i < 4; i++) was[i] = false;
 
-            Stick.Judge = L(17) * L(17) + L(18) * L(18) < .04f;
+            Stick.Judge = L(17) * L(17) + L(18) * L(18) < .04f; Stick.Held = led || ledCarried > 0; /* what a car does to the camera says nothing about the stick */
             float lt, rt; int dp = DPadNow(); Physical(dp); int b = Assigned(false, out lt, out rt), all = b; if (mode == Mode.Aim && (HeadTurnsBody || rig.InBody) && !steady) HoldShot(ref lt, ref rt); b = BackOut(b, newMode); if (newMode) { stale = b; newMode = false; } stale &= b;
             float lx = L(17), ly = L(18), rx = R(17), ry = R(18), click = R(15); bool onPointer = false; string how = Cfg.S("Controls", "auto").ToLower(); bool keys = how == "keyboard" || (how == "auto" && (!padKnown || padDeaf || (firstPerson && OneDevice()) || unplugged)), byStick = !keys && mode == Mode.Aim && StickAims(), mixed = !keys && !byStick && how == "auto" && mode == Mode.Aim; if (keys != wasKeys) { wasKeys = keys; Native.guvr_log(keys ? (padDeaf ? "the stick of the gamepad does not move the figure" : !padKnown ? "no gamepad support found" : unplugged ? "gamepad unplugged" : "keyboard chosen or game accepts only one device at a time") + ", using keyboard and mouse" : "using the gamepad"); ReleaseKeys(); walkSure = false; walkFail = walkTime = 0; walkTries = 0; if (walk == 2) walk = 0; /* what was learned about walking belongs to the other device */ }
 
@@ -653,6 +653,7 @@ namespace GUVR
             if (cx.gain != 0 && cy.gain != 0) { float q = Mathf.Abs(cx.gain / cy.gain); if (q > 4 || q < .25f) { Native.guvr_log("mouse speeds sideways " + cx.gain.Txt("F4") + " and up/down " + cy.gain.Txt("F4") + " cannot both be right, measuring again"); cx.Forget(); cy.Forget(); Cfg.Save("AimGainX", "0"); Cfg.Save("AimGainY", "0"); } }
             float yaw = Rig.Yaw(camRot), pitch = Pitch(camRot); if (!hasView) { viewYaw = yaw; hasView = true; }
             float oy = havePrev ? Mathf.DeltaAngle(prevYaw, yaw) : 0, op = havePrev ? pitch - prevPitch : 0; prevYaw = yaw; prevPitch = pitch; havePrev = true;
+            if (Led(camPos, yaw, Mathf.Abs(pitch) > 80 ? 0 : oy, dt)) return;
             if (Mathf.Abs(pitch) > 80) oy = 0;   // yaw is meaningless when the camera looks straight up or down
             else if (byStick ? !sx.moved && sx.dead : cx.wraps > 0) { if (!rig.InBody || !Walking || Mathf.Abs(oy) > 25) viewYaw += oy; }   // game never reacted to the mouse so far
             else if (Mathf.Abs(oy) > 25 && (byStick ? sx.moved && !steady : Mathf.Abs(cx.sent * cx.gain) < 8 && cx.gain != 0 && !Late(oy))) { viewYaw += oy; oy = 0; }     // teleport, cutscene cut
@@ -662,7 +663,8 @@ namespace GUVR
             float goX = 0, goY = 0; if (lazy || back) { haveWas = false; reach = 0; } else { if (haveWas && Fixes.On(Fix.AimLead)) { goX = Mathf.DeltaAngle(wasYaw, wy); goY = Mathf.Clamp(wp, -70, 70) - Mathf.Clamp(wasPitch, -70, 70); } Lead(wy, wp, ey, ep, dt); }
             if (!lazy) aimReady = Mathf.Abs(ey) < 2.5f && Mathf.Abs(ep) < 2.5f;
             if (lazy && !(rig.InBody && !Walking)) { ey = Mathf.DeltaAngle(yaw, headYaw); ep = Mathf.Clamp(Pitch(rig.EyeTurn()), -70, 70) - pitch; chase = true; }   // like "Rotation Yaw" of UEVR: the figure turns with the head, all the time
-            else if (lazy) { ey = Mathf.DeltaAngle(yaw, headYaw); float hp = Pitch(rig.EyeTurn()), low = Mathf.Clamp(hp, -25, 35); ep = Mathf.Abs(pitch - low) > 25 ? low - pitch : 0; if (Mathf.Abs(ey) > 28 || ep != 0) chase = true; else if (Mathf.Abs(ey) < 5) chase = false; if (!chase && (byStick || cx.gain != 0)) { cx.Soft(); cy.Soft(); sx.Soft(); sy.Soft(); stickX = stickY = 0; stuck = 0; return; } }
+            else if (lazy) { ey = Mathf.DeltaAngle(yaw, headYaw); float hp = Pitch(rig.EyeTurn()), low = Mathf.Clamp(hp, -25, 35); ep = Mathf.Abs(pitch - low) > 25 ? low - pitch : 0; if (Mathf.Abs(ey) > 28 || ep != 0) chase = true; else if (Mathf.Abs(ey) < 5) chase = false; ledErr = ey; if (!chase && (byStick || cx.gain != 0)) { cx.Soft(); cy.Soft(); sx.Soft(); sy.Soft(); stickX = stickY = 0; stuck = 0; return; } }
+            ledErr = ey;
             if (byStick)
             {
                 sx.steep = false; sy.steep = Mathf.Abs(pitch) > 60; stickX = Mathf.Abs(pitch) > 80 ? 0 : sx.Step(ey, oy, dt); stickY = sy.Step(-ep, -op, dt);
@@ -680,6 +682,24 @@ namespace GUVR
             if (!lazy && cx.gain != 0 && Mathf.Abs(ey) > 6 && Mathf.Abs(oy) + Mathf.Abs(op) < .02f && mx != 0) { stuck += dt; if (stuck > .3f) { stuck = 0; frozen = true; frozenYaw = yaw; frozenPitch = pitch; handYaw = wy; handPitch = wp; restX = restY = 0; probe = 0; probeAt = Time.unscaledTime + 1; cx.Soft(); cy.Soft(); if (Time.unscaledTime > frozenTold) { frozenTold = Time.unscaledTime + 20; Native.guvr_log("the game holds the camera, the hand moves the mouse directly"); } return; } } else stuck = 0;
             cx.sent = mx; cy.sent = my;
             lateAt = (lateAt + 1) % late.Length; late[lateAt] = mx * cx.gain; lateTime[lateAt] = Time.unscaledTime;
+        }
+        // A car ride, a boat, a scene seen through the eyes of the figure: the game moves the player without the stick and turns the camera, whatever the hand asks for. The view stands still while aiming, so it would
+        // look out of the side window soon, and the loop would pull at the camera all the time. Known by both together: carried along, and the camera turns away from the hand. Then the view goes with the camera
+        // and nothing is steered, until the camera has been quiet for a while or the player walks.
+        bool led, saidLed; float ledGo, ledErr, ledWay, ledCarried, ledQuiet, ledRest; Vector3 ledAt; int ledFrame;
+        bool Led(Vector3 p, float yaw, float oy, float dt)
+        {
+            Vector3 way = Rig.Untilt * (p - ledAt); way.y = 0; bool fresh = Time.frameCount - ledFrame > 1; ledAt = p; ledFrame = Time.frameCount; float u = rig.worldScale;
+            if (fresh || !firstPerson || steady || Walking && !(led && ledQuiet < .3f) || Time.timeScale == 0 || !Fixes.On(Fix.LedView)) { led = false; ledGo = ledWay = ledCarried = ledErr = 0; return false; }
+            if (!led)
+            {
+                if (way.magnitude < 2 * u) ledGo = Mathf.Lerp(ledGo, way.magnitude / Mathf.Max(dt, .001f), 1 - Mathf.Exp(-dt * 6)); /* in physics steps some pictures stand still */ ledCarried = Mathf.Clamp(ledCarried + (ledGo > .5f * u ? dt : -dt), 0, 1);
+                if (Mathf.Abs(oy) > 25) ledWay = 0; else if (Mathf.Abs(ledErr) > 8 && oy * ledErr < 0) ledWay += Mathf.Abs(oy); else ledWay = Mathf.Max(0, ledWay - Mathf.Abs(oy) * 2);
+                if (ledWay < 12 || ledCarried < .4f) return false;
+                led = true; ledQuiet = 0; ledRest = Mathf.DeltaAngle(viewYaw, yaw) - oy; sx.Soft(); sy.Soft(); cx.Soft(); cy.Soft(); frozen = false; stuck = 0; if (!saidLed) { saidLed = true; Native.guvr_log("the game leads the player and turns the camera: the view goes along"); }
+            }
+            ledQuiet = Mathf.Abs(oy) < 1.5f * dt ? ledQuiet + dt : 0; float k = Mathf.Clamp(ledRest, -40 * dt, 40 * dt); ledRest -= k; viewYaw = Mathf.Repeat(viewYaw + oy + k, 360);
+            stickX = stickY = 0; cx.sent = cy.sent = 0; haveWas = false; reach = 0; aimReady = false; if (ledQuiet > 2.5f) { led = false; ledWay = ledCarried = ledErr = 0; } return true;
         }
         // The game holds its camera, often because something is looked at from all sides: now the mouse follows the movement of the hand and nothing else. Once a second a tiny push finds out whether the camera moves again.
         float frozenTold; void Frozen(float yaw, float pitch, float wy, float wp)

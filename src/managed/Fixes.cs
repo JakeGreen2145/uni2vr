@@ -32,6 +32,7 @@ namespace GUVR
         HudButtons,          // buttons that also stay on the screen while playing belong to the HUD, no menu (Sunkenland)
         HudCenter,           // marks the game draws in the middle of the picture lie in the middle of the view
         Insets,              // a map or mirror drawn as a small picture lies on the panel
+        LedView,             // the game drives or turns the player by itself: the view goes along instead of staying behind (Those Who Remain, car ride)
         LiftTopView,         // games seen from high above: the view is lifted so nobody has to look down all the time
         MemoryGuard,         // films that never end give their memory back
         MemorySafe,          // less resolution before the video memory is full
@@ -44,6 +45,7 @@ namespace GUVR
         SameEyes,            // both eyes with the same shadows and effects
         ShaderRescue,        // materials whose shader does not work here get one that does
         SharedHdr,           // several HDR cameras draw into one picture
+        SeatedFigure,        // a figure the game has switched off for a while (sitting, waking up) still counts: the view stays first person (REVEIL)
         SkipCovered,         // a camera hidden behind a menu's background is not drawn
         SkyDomes,            // skies the game carries along with its camera are centred on each eye (All the Delicate Duplicates)
         SkyParallax,         // a sky with a camera of its own moves as little as the sky should
