@@ -25,8 +25,9 @@ namespace GUVR.App
             {
                 // started again by itself with administrator rights: the first window is just closing, the game it was for goes on
                 if (a.Length > 0 && a[0] == "--admin") { if (!first) try { first = m.WaitOne(10000); } catch (AbandonedMutexException) { first = true; } if (a.Length > 1) MainForm.Carry = a[1]; }
-                if (!first && !(a.Length > 1 && a[0] == "--start") && !(a.Length > 0 && a[0] == "--list")) { if (a.Length == 0) MessageBox.Show(Lang.T("Uni2VR is already running."), "Uni2VR"); return 1; }
+                if (!first && !(a.Length > 1 && a[0] == "--start") && !(a.Length > 0 && (a[0] == "--list" || a[0] == "--profiles"))) { if (a.Length == 0) MessageBox.Show(Lang.T("Uni2VR is already running."), "Uni2VR"); return 1; }
                 Engine.Init(); if (a.Length > 1 && a[0] == "--start") return Test(a);
+                if (a.Length > 0 && a[0] == "--profiles") { Lang.Use(Ini.Global.Get("Language") ?? "en"); ProfileText.All(null); return 0; }   // writes the comments of all profiles anew
                 if (a.Length > 0 && a[0] == "--list") { File.WriteAllLines(Path.Combine(Engine.Root, "logs", "games.txt"), Game.Scan(new string[0]).Select(g => (g.Vr ? "VR  " : "FLAT") + "\t" + g.AppId + "\t" + g.Unity + "\t" + (g.X64 ? "x64" : "x86") + "\t" + g.State + "\t" + g.Name)); return 0; }
                 if (a.Length > 0 && a[0] == "--sim") Engine.Simulate = 1; Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); Application.ThreadException += (s, e) => Fault(e.Exception); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); do { MainForm.Again = false; Lang.Use(Ini.Global.Get("Language") ?? "en"); Theme.Use(Ini.Global.Get("Theme") == "light"); Application.Run(new MainForm()); } while (MainForm.Again); return 0;
             }
@@ -95,7 +96,7 @@ namespace GUVR.App
             mode.Click += (s, e) => { Ini f = Ini.Global; f.Set("Theme", Theme.Light ? "dark" : "light"); f.Save(); Again = true; Close(); };
             help.Click += (s, e) => { profile.ShowHelp(!profile.Helping); help.Active = profile.Helping; help.Invalidate(); };
             profile.Reset.Click += (s, e) => { if (MessageBox.Show(this, Lang.T(Sel == null ? "Reset all settings for all games to the defaults? Values in single profiles stay." : "Remove all own values of this profile? Then the settings for all games apply."), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) profile.Clear(); };
-            txt.Click += (s, e) => { string k = Sel, f = k == null ? Path.Combine(Engine.Root, "settings.ini") : Profiles.Of(k); if (!File.Exists(f)) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, ""); } Process.Start("notepad.exe", "\"" + f + "\""); };
+            txt.Click += (s, e) => { string k = Sel, f = k == null ? Path.Combine(Engine.Root, "settings.ini") : Profiles.Of(k); if (k != null && (now == null || now.Key != k)) ProfileText.One(k); if (!File.Exists(f)) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, ""); } Process.Start("notepad.exe", "\"" + f + "\""); };
             auto.CheckedChanged += (s, e) => { Ini f = Ini.Global; f.Set("AutoAttach", auto.Checked ? "1" : "0"); f.Save(); }; act.Click += (s, e) => { if (next != null) next(); }; quit.Click += async (s, e) => await EndGame();
             list.Picked += () => { if (profile.Helping) { profile.ShowHelp(false); help.Active = false; help.Invalidate(); } LoadOptions(); }; list.Started += async () => await StartVr(); list.Dropped += f => ImportFiles(f);
             vr.Click += async (s, e) => await StartVr(); flat.Click += async (s, e) => await StartFlat(); exe.Click += async (s, e) => await StartExe(); imp.Click += (s, e) => Import(); exp.Click += (s, e) => Export(); del.Click += (s, e) => Remove(); dir.Click += (s, e) => { string k = Sel; Open(k == null ? Profiles.Dir : Path.GetDirectoryName(Profiles.Of(k))); };
@@ -276,7 +277,7 @@ namespace GUVR.App
         void Select(string key) { Fill(); list.Pick(key); LoadOptions(); }
         void Fill()
         {
-            Profiles.Tidy(); List<FileInfo> f = Profiles.All(); string run = now == null ? "" : now.Key, state = run + "|" + File.GetLastWriteTime(Path.Combine(Engine.Root, "library.ini")).Ticks + "|" + string.Join("|", f.Select(x => x.Name + x.LastWriteTime.Ticks)); if (state == listed) return; listed = state;
+            Profiles.Tidy(); List<FileInfo> f = Profiles.All(); string run = now == null ? "" : now.Key, state = run + "|" + File.GetLastWriteTime(Path.Combine(Engine.Root, "library.ini")).Ticks + "|" + string.Join("|", f.Select(x => x.Name + x.LastWriteTime.Ticks)); if (state == listed) return; listed = state; ProfileText.All(run == "" ? null : run);
             string keep = Sel; list.Rows.Clear(); list.Rows.Add(new Entry { Key = null, Title = list.AllGames });
             foreach (FileInfo x in f) { string k = Path.GetFileNameWithoutExtension(x.Name); list.Rows.Add(new Entry { Key = k, Title = new Ini(x.FullName).Get("GameTitle") ?? k, File = x.Name, Fav = Library.Fav(k), Issues = Library.Issues(k), Runs = Library.Runs(k), Changed = x.LastWriteTime, Running = now != null && k == run }); }
             list.Pick(keep); LoadOptions();
