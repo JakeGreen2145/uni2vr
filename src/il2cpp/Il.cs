@@ -75,6 +75,23 @@ namespace GUVR
         public static IntPtr New(string s) { return s == null ? IntPtr.Zero : il2cpp_string_new_utf16(s, s.Length); }
         public static bool Direct;   // Unity 2023 and later: engine functions take the engine's own pointer instead of the managed object
 
+        [DllImport(G, CallingConvention = Cd)] static extern IntPtr il2cpp_class_get_declaring_type(IntPtr k);
+        [DllImport(G, CallingConvention = Cd)] static extern IntPtr il2cpp_image_get_name(IntPtr i);
+        // the functions of all classes of the game that are there for culling (keep.cpp; same names there)
+        public static IntPtr[] CullCode()
+        {
+            List<IntPtr> code = new List<IntPtr>(); string[] marks = { "culling", "culler", "cullable", "frustum", "occludee" }; int said = 0;
+            foreach (IntPtr i in Images)
+            {
+                string img = Utf(il2cpp_image_get_name(i)); if (img.StartsWith("UnityEngine") || img.StartsWith("mscorlib") || img.StartsWith("System")) continue; int n = (int)il2cpp_image_get_class_count(i);
+                for (int c = 0; c < n; c++)
+                {
+                    IntPtr k = il2cpp_image_get_class(i, (UIntPtr)c); bool yes = false; for (IntPtr o = k; o != IntPtr.Zero && !yes; o = il2cpp_class_get_declaring_type(o)) { string s = Utf(il2cpp_class_get_name(o)).ToLowerInvariant(); foreach (string m in marks) yes |= s.Contains(m); }
+                    if (!yes) continue; int had = code.Count; IntPtr it = IntPtr.Zero, x; while ((x = il2cpp_class_get_methods(k, ref it)) != IntPtr.Zero) { IntPtr f = *(IntPtr*)x; if (f != IntPtr.Zero) code.Add(f); } if (code.Count > had && said++ < 20) Native.guvr_log("the game hides things by itself: " + Utf(il2cpp_class_get_name(k)));
+                }
+            }
+            return code.ToArray();
+        }
         public static void Forget() { images = null; classes.Clear(); }
         static IntPtr[] images; public static IntPtr[] Images { get { if (images == null) { UIntPtr n; IntPtr* a = il2cpp_domain_get_assemblies(il2cpp_domain_get(), out n); images = new IntPtr[(int)n]; for (int i = 0; i < images.Length; i++) images[i] = il2cpp_assembly_get_image(a[i]); } return images; } }
         static readonly Dictionary<string, IntPtr> classes = new Dictionary<string, IntPtr>();

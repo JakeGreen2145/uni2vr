@@ -79,6 +79,8 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_symmetric(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_panel(int cells);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_cull_init(IntPtr type);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_keep_init(IntPtr type, IntPtr[] code, int n);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_keep(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_cursor_init(IntPtr type, int unity4);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_cursor_free(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_cull(int on, float[] wide, float px, float py, float[] pos, float nearby);
@@ -162,10 +164,17 @@ namespace GUVR
     public static class Entry
     {
 #if IL2CPP
-        static IntPtr Handle(Type t) { return IntPtr.Zero; }
+        static IntPtr Handle(Type t) { return IntPtr.Zero; } static IntPtr[] CullCode() { return Il.CullCode(); }
 #else
-        static IntPtr Handle(Type t) { return t.TypeHandle.Value; }
+        static IntPtr Handle(Type t) { return t.TypeHandle.Value; } static IntPtr[] CullCode() { return new IntPtr[0]; }
 #endif
+        // Option: what the game's own culling wants to hide stays visible (keep.cpp). Without the option nothing is touched.
+        static int keep; static bool keepReady;
+        public static void Keep()
+        {
+            int want = Cfg.B("KeepObjects", false) ? 1 : 0; if (want == keep) return; keep = want;
+            try { if (want == 1 && !keepReady) { keepReady = true; IntPtr[] c = CullCode(); int got = Native.guvr_keep_init(Handle(typeof(Renderer)), c, c.Length); Native.guvr_log("keep objects visible: hooks " + got); } Native.guvr_keep(want); } catch (Exception e) { Native.guvr_log("keep objects visible: " + e.Message); }
+        }
         public static bool Dx11 = true, RevZ; public static void Init()
         {
             Cfg.Open(Marshal.PtrToStringUni(Native.guvr_root()), Marshal.PtrToStringUni(Native.guvr_game())); Fixes.Look();
@@ -356,7 +365,7 @@ namespace GUVR
                     Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); bool uiLast = w3 && Quality.Hd && byHand.Count == 0 && Fixes.On(Fix.UiLast); if (!uiLast) RenderUi();
                     Native.guvr_panel(ctl.cursorOn && !cursorInWorld ? 8 : 0); Native.guvr_curve(PanelRadius()); Native.guvr_hud_live(folLive && folOn && !HudInWorld ? 1 : 0);
-                    Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); try { Pinned.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); FarOut(ms); Native.guvr_mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Native.guvr_mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Native.guvr_mark("Uni2VR"); } finally { FarBack(); ByHand(null); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); FovWide(ms); WideCulling(ms);
+                    Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); try { Pinned.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); FarOut(ms); Native.guvr_mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Native.guvr_mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Native.guvr_mark("Uni2VR"); } finally { FarBack(); ByHand(null); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); FovWide(ms); WideCulling(ms); Entry.Keep();
                     l = eyePtr[0]; r = eyePtr[1]; u = uiPtr; uw = uiWPtr; quad = QuadPose(); if (ctl.mode != Controls.Mode.Menu && !ctl.menu.open && film == null && !Cfg.B("HudVisible", true)) u = uw = IntPtr.Zero; More(ms); if (ctl.menu.open) mn = new IntPtr(1);
                 }
             }

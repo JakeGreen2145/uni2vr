@@ -4,7 +4,7 @@
 - Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Replaces the "Playable" rating.
 - Add a game by its EXE, or start it flat without VR.
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
-- New settings: Hide Player Body, Pointer Speed, Contrast, Wide Field of View and View Distance (both off by default), Right Stick (turn, or leave it to the game).
+- New settings: Hide Player Body, Pointer Speed, Contrast, Keep Objects Visible (against objects popping in and out), Wide Field of View and View Distance (all off by default), Right Stick (turn, or leave it to the game).
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Uni2VR offers to restart as administrator if the game runs that way.
