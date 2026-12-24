@@ -16,7 +16,8 @@
 - The same game can no longer run twice, neither in VR nor flat. Uni2VR says that it is already running.
 - Right Stick setting (Left Stick if the left hand is the main hand): "Turn" turns the player, "Game" hands the stick to the game. Snap Angle and Turn Speed only appear with "Turn".
 - Smooth turning is the default now.
-- The text file of a profile says everything about a game: comments at its top show the rating, what does not work and all settings that apply.
+- The text file of a profile contains every setting with its value, in English. Short comments at its top show the name of the game, the rating and the problems.
+- Changing a setting for all games also changes it in the profiles that had the general value. Profiles with a different value keep it.
 - More diagnosis items: gamepad not recognized, flickering on one eye, flickering objects in the world, body or arms do not turn with the view, VR cursor not showing or moving.
 
 **Fixed**

@@ -90,7 +90,7 @@ namespace GUVR.App
             profile = new Profile(() => Sel, Lang.T(Help) + "\n\n" + Names(Lang.T(Tips)) + "\n\n" + Lang.T("Developer") + "\nEisen\nhttps://eisenvibe.vercel.app\nhttps://youtube.com/@vr.injektor\nrostrausch@gmail.com"); profile.View.Margin = new Padding(0); t.Controls.Add(profile.View, 1, 0); profile.All.Text = Lang.T("Apply to All Games"); profile.Reset.Text = Lang.T("Reset to Defaults"); profile.All.Click += (s, e) => profile.ToAll();
             VoiceLabel();
 #if DEV
-            rec.Click += (s, e) => ToggleVoice(); FormClosing += (s, e) => voice.Stop();
+            rec.Click += (s, e) => ToggleVoice(); FormClosing += (s, e) => { voice.Stop(); ProfileText.Spread(now == null ? null : now.Key); };
 #endif
             profile.Language.Click += (s, e) => { ContextMenuStrip m = Theme.Menu(this); m.ShowImageMargin = true; m.ImageScalingSize = new Size(24, 16); foreach (string c in Lang.Codes) { string code = c.Split('|')[0]; ToolStripMenuItem i = new ToolStripMenuItem(c.Split('|')[1], Flags.Make(code, 24, 16)) { Font = code == Lang.Code ? new Font(Font, FontStyle.Bold) : Font }; i.Click += (o, a) => { if (code == Lang.Code) return; Ini f = Ini.Global; f.Set("Language", code); f.Save(); Again = true; Close(); }; m.Items.Add(i); } m.Show(profile.Language, new Point(0, 0), ToolStripDropDownDirection.AboveRight); };
             mode.Click += (s, e) => { Ini f = Ini.Global; f.Set("Theme", Theme.Light ? "dark" : "light"); f.Save(); Again = true; Close(); };
@@ -184,7 +184,7 @@ namespace GUVR.App
             if (flatAsked) { flatAsked = false; flatPid = g.Pid; } if (g.Ok) Remember(g); Select(g.Key);
         }
         // the profile: created the first time a game is seen
-        static void Remember(Game g) { Ini f = Ini.For(g.Key); string was = f.Get("GameTitle"); if (f.Get("GameTitle") == g.Name && f.Get("GameExe") == g.Exe && (g.StoreApp == "" || f.Get("StoreApp") == g.StoreApp)) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); if (g.AppId != "") f.Set("SteamAppId", g.AppId); if (g.StoreApp != "") f.Set("StoreApp", g.StoreApp); f.Save(); Profiles.Place(g.Key, was); }
+        static void Remember(Game g) { Ini f = Ini.For(g.Key); string was = f.Get("GameTitle"); if (f.Get("GameTitle") == g.Name && f.Get("GameExe") == g.Exe && (g.StoreApp == "" || f.Get("StoreApp") == g.StoreApp)) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); if (g.AppId != "") f.Set("SteamAppId", g.AppId); if (g.StoreApp != "") f.Set("StoreApp", g.StoreApp); f.Save(); Profiles.Place(g.Key, was); ProfileText.One(g.Key); }
         // any game by its exe, also one that is not in the list yet
         async Task StartExe()
         {
@@ -277,7 +277,7 @@ namespace GUVR.App
         void Select(string key) { Fill(); list.Pick(key); LoadOptions(); }
         void Fill()
         {
-            Profiles.Tidy(); List<FileInfo> f = Profiles.All(); string run = now == null ? "" : now.Key, state = run + "|" + File.GetLastWriteTime(Path.Combine(Engine.Root, "library.ini")).Ticks + "|" + string.Join("|", f.Select(x => x.Name + x.LastWriteTime.Ticks)); if (state == listed) return; listed = state; ProfileText.All(run == "" ? null : run);
+            Profiles.Tidy(); ProfileText.Spread(now == null ? null : now.Key); List<FileInfo> f = Profiles.All(); string run = now == null ? "" : now.Key, state = run + "|" + File.GetLastWriteTime(Path.Combine(Engine.Root, "library.ini")).Ticks + "|" + string.Join("|", f.Select(x => x.Name + x.LastWriteTime.Ticks)); if (state == listed) return; listed = state; ProfileText.All(run == "" ? null : run);
             string keep = Sel; list.Rows.Clear(); list.Rows.Add(new Entry { Key = null, Title = list.AllGames });
             foreach (FileInfo x in f) { string k = Path.GetFileNameWithoutExtension(x.Name); list.Rows.Add(new Entry { Key = k, Title = new Ini(x.FullName).Get("GameTitle") ?? k, File = x.Name, Fav = Library.Fav(k), Issues = Library.Issues(k), Runs = Library.Runs(k), Changed = x.LastWriteTime, Running = now != null && k == run }); }
             list.Pick(keep); LoadOptions();

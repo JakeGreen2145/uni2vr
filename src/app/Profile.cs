@@ -191,7 +191,7 @@ namespace GUVR.App
             sel = selected; View.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.AutoSize)); View.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             title.AutoSize = true; title.Font = new Font(Lang.Font, 13); title.ForeColor = Theme.Fg; title.Margin = new Padding(0, 0, 0, 6); View.Controls.Add(title, 0, 0);
             Panel body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) }; body.Controls.Add(sheet); body.Controls.Add(manual); View.Controls.Add(body, 0, 1);
-            sheet.Font = new Font(Lang.Font, 9.25f); sheet.Help += s => help.Text = s; sheet.Put = (k, v) => { Put(k, v); Load(); }; sheet.Own = i => sel() != null && i.Keys.Any(k => own.Get(k) != null); sheet.Undo = i => { foreach (string k in i.Keys) Put(k, null); Load(); };
+            sheet.Font = new Font(Lang.Font, 9.25f); sheet.Help += s => help.Text = s; sheet.Put = (k, v) => { Put(k, v); Load(); }; sheet.Own = i => sel() != null && i.Keys.Any(k => own.Get(k) != null && !ProfileText.Same(own.Get(k), ProfileText.General(k, x => rule == null ? null : rule.Get(x), all))); sheet.Undo = i => { foreach (string k in i.Keys) Put(k, null); Load(); };
             help.Dock = DockStyle.Fill; help.ForeColor = Theme.Dim; help.Margin = new Padding(2, 6, 0, 4); help.AutoSize = false; View.Controls.Add(help, 0, 2);
             TableLayoutPanel btn = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) }; btn.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); for (int n = 0; n < 3; n++) btn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
             Btn[] bs = { All, Reset, Language }; for (int n = 0; n < 3; n++) { bs[n].Margin = new Padding(n == 0 ? 0 : 4, 0, n == 2 ? 0 : 4, 0); btn.Controls.Add(bs[n], n, 0); } View.Controls.Add(btn, 0, 3);
@@ -218,7 +218,7 @@ namespace GUVR.App
         protected override void Effect(string label, string key, string text) { Item i = New(Kind.Effect, label, key, text); i.names = new[] { "Off", "Game" }; i.vals = new[] { "0", "1" }; }
 
         // ---- values ----
-        void Put(string k, string v) { string g = sel(); Ini f = g == null ? Ini.Global : Ini.For(g); string off = Unset(k); if (off != null && v != null && Cfg.B(off, true)) f.Set(off, "0"); f.Set(k, v); f.Save(); Read(); }
+        void Put(string k, string v) { string g = sel(); Ini f = g == null ? Ini.Global : Ini.For(g); string off = Unset(k); if (g == null) { ProfileText.Before(k); if (off != null) ProfileText.Before(off); } if (off != null && v != null && Cfg.B(off, true)) f.Set(off, "0"); f.Set(k, v); f.Save(); Read(); }
         void Read() { string g = sel(); all = Ini.Global; own = g == null ? all : Ini.For(g); rule = g == null ? null : new Ini(Path.Combine(Engine.Root, "rules", g + ".ini")); ForGame = g != null; Cfg.Get = k => own.Get(k) ?? (rule == null ? null : rule.Get(k)) ?? all.Get(k); }
         public void Load()
         {
@@ -226,8 +226,8 @@ namespace GUVR.App
         }
         public void Picked() { sheet.Top(); }
         IEnumerable<string> Keys() { return sheet.Items.SelectMany(i => i.Keys); }
-        public void Clear() { string g = sel(); Ini f = g == null ? Ini.Global : Ini.For(g); foreach (string k in Keys()) f.Set(k, null); f.Set("KeepEffects", null); f.Save(); Load(); }
+        public void Clear() { string g = sel(); Ini f = g == null ? Ini.Global : Ini.For(g); foreach (string k in Keys().Concat(new[] { "KeepEffects" })) { if (g == null) ProfileText.Before(k); f.Set(k, null); } f.Save(); Load(); }
         // what belongs to one game only stays there
-        public void ToAll() { string g = sel(); if (g == null) return; Ini from = Ini.For(g), to = Ini.Global; string[] not = { "View", "BodyView", "BodyUp", "BodyForward", "WorldSize", "HandScale", "HandX", "HandY", "HandZ", "CamX", "CamY", "CamZ", "AutoAttach", "Dx9", "KeyMap" }; foreach (string k in Keys()) if (!not.Contains(k) && from.Get(k) != null) to.Set(k, from.Get(k)); if (from.Get("KeepEffects") != null) to.Set("KeepEffects", from.Get("KeepEffects")); to.Save(); help.Text = Lang.T("Now applies to all games without their own value. Weapon size and offsets, world scale and camera type stay in this profile only."); }
+        public void ToAll() { string g = sel(); if (g == null) return; Ini from = Ini.For(g), to = Ini.Global; string[] not = { "View", "BodyView", "BodyUp", "BodyForward", "WorldSize", "HandScale", "HandX", "HandY", "HandZ", "CamX", "CamY", "CamZ", "AutoAttach", "Dx9", "KeyMap" }; foreach (string k in Keys().Concat(new[] { "KeepEffects" })) if (!not.Contains(k) && from.Get(k) != null) { ProfileText.Before(k); to.Set(k, from.Get(k)); } to.Save(); help.Text = Lang.T("Now applies to all games without their own value. Weapon size and offsets, world scale and camera type stay in this profile only."); }
     }
 }
