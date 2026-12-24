@@ -148,7 +148,7 @@ namespace GUVR
 
         // ---- the real gamepad, keyboard and mouse ----
         // The game gets them as always. But the hands may not work against them: as soon as the player uses them, the controllers let go of the camera, the mouse and all keys, until one of their buttons or sticks is used again.
-        public bool desk; public readonly float[] pad = new float[7]; public bool padThere; float padChord = -1; bool padChorded, blocked; readonly float[] mouse = new float[2]; int realFrames;
+        public bool desk; public readonly float[] pad = new float[7]; public bool padThere; float padChord = -1; bool padChorded, blocked; readonly float[] mouse = new float[2]; int realFrames; float deskUsed, pointAt; Quaternion pointFrom;
         void RealPad()
         {
             padThere = Native.guvr_real_pad(pad) != 0; float now = Time.unscaledTime; bool both = padThere && ((int)pad[0] & (LS | RS)) == (LS | RS); if (!both) { padChord = -1; padChorded = false; } else if (padChord < 0) padChord = now;
@@ -159,7 +159,12 @@ namespace GUVR
         void WhoPlays()
         {
             bool touch = false; for (int h = 0; h < 48; h += 24) for (int i = 15; i < 23; i++) if (Mathf.Abs(v[h + i]) > .5f) touch = true; if (touch) { realFrames = 0; if (desk) { desk = false; ResetLoop(); Native.guvr_log("the VR controllers are used again"); } return; }
-            bool used = padThere && (pad[0] != 0 || pad[1] > .3f || pad[2] > .3f || Mathf.Abs(pad[3]) + Mathf.Abs(pad[4]) + Mathf.Abs(pad[5]) + Mathf.Abs(pad[6]) > .4f); int keys = used ? 0 : Native.guvr_real_keys(); used |= keys != 0; realFrames = used ? realFrames + 1 : 0;
+            bool used = padThere && (pad[0] != 0 || pad[1] > .3f || pad[2] > .3f || Mathf.Abs(pad[3]) + Mathf.Abs(pad[4]) + Mathf.Abs(pad[5]) + Mathf.Abs(pad[6]) > .4f); int keys = used ? 0 : Native.guvr_real_keys(); used |= keys != 0; realFrames = used ? realFrames + 1 : 0; float now = Time.unscaledTime; if (used) deskUsed = now;
+            // a hand that clearly points somewhere while gamepad, mouse and keys rest is a player with controllers: the pointer comes back without a button
+            if (desk && R(0) > .5f && now - deskUsed > 1 && Fixes.On(Fix.HandsBack))
+            {
+                Quaternion q = Rot(v, 28); if (now - pointAt > .8f) { pointAt = now; pointFrom = q; } else if (Vector3.Angle(pointFrom * Vector3.forward, q * Vector3.forward) > 12) { desk = false; realFrames = 0; ResetLoop(); Native.guvr_log("the VR controllers are used again (the hand points)"); return; }
+            }
             if (realFrames > 2 && !desk) { desk = true; Native.guvr_log("played with the real " + (keys == 0 ? "gamepad" : (keys & 1) != 0 ? "keyboard" : "mouse") + ": the VR controllers let go until one of their buttons is pressed"); }
         }
         // without hands: is a menu open, and where is the mouse in it?

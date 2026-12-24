@@ -22,6 +22,7 @@ namespace GUVR
         FitWindow,           // picture and window have different sizes: set the resolution again
         FullTrees,           // trees do not turn into flat pictures close by
         HandAimThird,        // third person: the left trigger lets the hand aim
+        HandsBack,           // after a real gamepad or mouse the VR pointer comes back as soon as the hand points somewhere (The Inquisitor)
         HeadEars,            // hearing follows the head
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
