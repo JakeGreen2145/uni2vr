@@ -28,6 +28,25 @@ namespace GUVR
             }
             catch (Exception e) { broken = true; Native.guvr_log("menu cameras cannot be stacked: " + (e.InnerException ?? e).Message); Off(); return false; }
         }
+        // A fog that fills the whole picture knows no transparency: on the panel it leaves a board in the colour of the sky where the HUD should float (Schedule I). Is the panel painted shut for a second, it is drawn
+        // without the fog; only when that opens it, it stays that way. A loading picture or a film fills it as well: then nothing changes, and it is tried again later.
+        static readonly List<object> extras = new List<object>(), off = new List<object>(); static int shut; static float shutFor, notBefore;
+        public static void Watch(float dt)
+        {
+            if (shut == 2 || broken || !Quality.Urp || Time.unscaledTime < notBefore || !Fixes.On(Fix.PanelFeatures)) return; if (shut == 0 && Cfg.B("HudNoFog", false) && Extras()) { shut = 2; return; } /* known from an earlier session */
+            int full = Native.guvr_panel_full(); if (full < 0) { if (shut == 0) shutFor = 0; return; } shutFor += dt;
+            if (shut == 0) { if (full == 0) shutFor = 0; if (shutFor < 1) return; shutFor = 0; if (Extras()) shut = 1; else notBefore = Time.unscaledTime + 3; return; }
+            if (shutFor < .7f) return; if (full == 0) { shut = 2; Cfg.Save("HudNoFog", "1"); string s = ""; foreach (object f in extras) s += " " + Ty.Of(f).Name; Fixes.May(Fix.PanelFeatures, "the panel was painted shut, it is drawn without" + s); return; }
+            if (shutFor > 1.5f) { shut = 0; shutFor = 0; notBefore = Time.unscaledTime + 3; }
+        }
+        // the fog of the pipeline, or all its extras when none is called that; true: one of them works right now
+        static bool Extras()
+        {
+            Quality.Features(extras); List<object> fog = new List<object>(); foreach (object f in extras) { string n = Ty.Of(f).Name.ToLower(); if (n.Contains("fog") || n.Contains("haze") || n.Contains("mist")) fog.Add(f); }
+            if (fog.Count > 0) { extras.Clear(); extras.AddRange(fog); } foreach (object f in extras) if (Quality.Active(f)) return true; return false;
+        }
+        public static void ExtrasOff() { off.Clear(); if (shut == 0) return; try { foreach (object f in extras) if (Quality.Active(f)) { Quality.Active(f, false); off.Add(f); } } catch (Exception) { broken = true; ExtrasOn(); shut = 0; } }
+        public static void ExtrasOn() { foreach (object f in off) try { Quality.Active(f, true); } catch (Exception) { } off.Clear(); }
         static int Kind(Camera c) { Component d = Data(c, false); return d == null ? 0 : Convert.ToInt32(kind.GetValue(d, none)); }
         public static void Off()
         {

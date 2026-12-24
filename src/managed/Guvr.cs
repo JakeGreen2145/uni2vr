@@ -49,6 +49,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_mouse_move(int dx, int dy, int wheel);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_mouse_to(float u, float v);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_panel_touch(float u, float v);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_panel_full();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_client(out int w, out int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_mouse_button(int b, int down);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_key(int vk, int down);
@@ -808,7 +809,21 @@ namespace GUVR
         readonly Dictionary<Camera, int> scriptDrawn = new Dictionary<Camera, int>();
         void ScriptDraws(Camera c) { RenderTexture t = c.targetTexture; if (t == null || t.width < Screen.width / 2 || t.height < Screen.height / 2 || c.cullingMask == 0 || IsUi(c)) return; if (!scriptDrawn.ContainsKey(c)) Log("the game draws " + c.name + " itself while it is switched off (into " + t.width + "x" + t.height + "): the eyes draw it too"); scriptDrawn[c] = Time.frameCount; }
         bool ScriptDrawn(Camera c) { int f; return c != null && !c.enabled && scriptDrawn.TryGetValue(c, out f) && Time.frameCount - f < 10 && c.gameObject.activeInHierarchy; }
-        int leaks; bool rectFails; public void SeenRendering(Camera c) { if (c != null && !c.enabled && !rendering && c != waker && c != uiCam) ScriptDraws(c); if (rendering && !twinDraw) { Twins.Inside(c); InnerFit(c); } if (c == waker) { if (c != null) WakeCams(); return; } if (byRect && !rendering && paused.Contains(c) && ++leaks > 3 && !rectFails) { rectFails = true; Log("this Unity draws cameras without a picture area, they are switched off instead"); } if (c.enabled || c == uiCam || c.targetTexture != null || !PureUi(c) || paused.Contains(c) || world.Exists(delegate(Shot s) { return s.cam == c; }) || byHand.Contains(c)) return; byHand.Add(c); Log("UI camera drawn by hand: " + c.name); }
+        // Nothing in the world to draw: then nobody but the game's script draws such a camera, and its menu went to the window alone (title of Gone Home). It is drawn once more, to the panel.
+        readonly Dictionary<Camera, int> handSeen = new Dictionary<Camera, int>(); bool handOurs, handTold;
+        bool HandMenu(RenderTexture to, Color ground, bool first)
+        {
+            if (world.Count > 0 || byHand.Count == 0 || !Fixes.On(Fix.HandMenu)) return first;
+            foreach (Camera c in byHand)
+            {
+                int f; if (c == null || c.enabled || !handSeen.TryGetValue(c, out f) || Time.frameCount - f > 3) continue; if (!handTold) { handTold = true; Fixes.May(Fix.HandMenu, c.name); }
+                CameraClearFlags cf = c.clearFlags; Color bg = c.backgroundColor; bool hdr = hdrProp != null && (bool)hdrProp.GetValue(c, null), ms = allowMsaa != null && (bool)allowMsaa.GetValue(c, null); RenderTexture was = c.targetTexture;
+                if (first) { c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = ground; } if (hdr) Allow(hdrProp, c, false); if (ms) Allow(allowMsaa, c, false); c.targetTexture = to; handOurs = true;
+                try { Bare.Render(c); } finally { handOurs = false; c.targetTexture = was; c.clearFlags = cf; c.backgroundColor = bg; if (hdr) Allow(hdrProp, c, true); if (ms) Allow(allowMsaa, c, true); } first = false;
+            }
+            return first;
+        }
+        int leaks; bool rectFails; public void SeenRendering(Camera c) { if (handOurs) return; if (c != null && !rendering && byHand.Count > 0 && byHand.Contains(c)) handSeen[c] = Time.frameCount; if (c != null && !c.enabled && !rendering && c != waker && c != uiCam) ScriptDraws(c); if (rendering && !twinDraw) { Twins.Inside(c); InnerFit(c); } if (c == waker) { if (c != null) WakeCams(); return; } if (byRect && !rendering && paused.Contains(c) && ++leaks > 3 && !rectFails) { rectFails = true; Log("this Unity draws cameras without a picture area, they are switched off instead"); } if (c.enabled || c == uiCam || c.targetTexture != null || !PureUi(c) || paused.Contains(c) || world.Exists(delegate(Shot s) { return s.cam == c; }) || byHand.Contains(c)) return; byHand.Add(c); Log("UI camera drawn by hand: " + c.name); }
         void FindIdleCams() { foreach (Camera c in FindObjectsOfType<Camera>()) if (!c.enabled && c != uiCam && c.targetTexture == null && PureUi(c)) Hook(c); byHand.RemoveAll(delegate(Camera c) { return c == null; }); }
         void ByHand(RenderTexture t) { foreach (Camera c in byHand) if (c != null && !c.enabled) c.targetTexture = t; }
         // must stay the last component of the camera
@@ -1633,7 +1648,7 @@ namespace GUVR
         {
             if (FromScreen()) return;
             // once on black and once on white ground: the core gets the real transparency from the difference
-            Panel(ref uiRT, ref uiPtr); Panel(ref uiWT, ref uiWPtr); guiApart = guiUsed && guiRT != null && Native.guvr_gui(guiRT.GetNativeTexturePtr()) != 0; DrawUi(uiRT, new Color(0, 0, 0, 0)); DrawUi(uiWT, new Color(1, 1, 1, 0)); if (guiApart && ctl.cursorOn && !cursorInWorld) DrawCursor(guiRT); /* it lies on top of all, so the pointer goes on top of it */ guiUsed = false;
+            Panel(ref uiRT, ref uiPtr); Panel(ref uiWT, ref uiWPtr); guiApart = guiUsed && guiRT != null && Native.guvr_gui(guiRT.GetNativeTexturePtr()) != 0; Urp.Watch(Time.unscaledDeltaTime); Urp.ExtrasOff(); try { DrawUi(uiRT, new Color(0, 0, 0, 0)); DrawUi(uiWT, new Color(1, 1, 1, 0)); } finally { Urp.ExtrasOn(); } if (guiApart && ctl.cursorOn && !cursorInWorld) DrawCursor(guiRT); /* it lies on top of all, so the pointer goes on top of it */ guiUsed = false;
         }
         static void Panel(ref RenderTexture t, ref IntPtr p)
         {
@@ -1657,7 +1672,7 @@ namespace GUVR
                 /* A camera inside an overlay menu that shows an item there: 20 km below the world, numbers are too coarse for something the size of a hand. It is drawn where the game put it. */ bool inside = false; if (!OnScreen) foreach (Canvas v in canvases) if (v != null && v.worldCamera == uiCam && c.transform.IsChildOf(v.transform)) inside = true; if (inside) Pixels.Home(uiCam, canvases); if (stacked) for (int i = 1; i < flat.Count; i++) Bare.Render(flat[i]); /* draws nothing by itself, but without it Unity does not get the menu ready for a camera in a stack */
                 try { Bare.Render(c); } finally { if (inside) Pixels.Away(uiCam, canvases); c.targetTexture = null; Hdrp.Back(hd); if (see) { c.clearFlags = cf; c.backgroundColor = bg; } if (hdr) Allow(hdrProp, c, true); if (ms) Allow(allowMsaa, c, true); }
             }
-            foreach (Camera c in insets) { Inset(c, to); first = false; }
+            foreach (Camera c in insets) { Inset(c, to); first = false; } first = HandMenu(to, ground, first);
             bool oldDrawn = false; foreach (Shot s in world) if (s.cam != null) oldDrawn |= OldGui.Draw(s.cam, to, CrossOff);
             if (ours && !stacked) { bool alone = first && !oldDrawn; uiCam.clearFlags = alone ? CameraClearFlags.SolidColor : CameraClearFlags.Depth; uiCam.backgroundColor = ground; uiCam.targetTexture = to; if (Hdrp.Used) Hdrp.Ground(uiCam, ground); uiCam.enabled = OnlyEnabled; Bare.Render(uiCam); uiCam.enabled = false; }
             } finally { if (stacked) Urp.Off(); }

@@ -62,6 +62,14 @@ namespace GUVR
             Put(a, "m_SoftShadowsSupported", on ? 1 : 0, true); Put(a, "m_SoftShadowQuality", on ? 3 : 0, true);
             Put(a, "m_RenderScale", 1, true);
         }
+        // Fog, outlines and other extras of the Universal Render Pipeline sit in its renderers and work on every camera, the one for the panel too
+        public static void Features(List<object> to)
+        {
+            to.Clear(); object a = Asset(); if (a == null || Ty.Of(a).Name != "UniversalRenderPipelineAsset") return; System.Collections.IEnumerable all = Get(a, "m_RendererDataList") as System.Collections.IEnumerable; if (all == null || all is string) return;
+            foreach (object d in all) { if (d == null || d.Equals(null)) continue; System.Collections.IEnumerable fs = Get(d, "m_RendererFeatures") as System.Collections.IEnumerable; if (fs == null || fs is string) continue; foreach (object f in fs) if (f != null && !f.Equals(null) && !to.Contains(f)) to.Add(f); }
+        }
+        public static bool Active(object feature) { object v = Get(feature, "m_Active"); return v is bool && (bool)v; }
+        public static void Active(object feature, bool on) { FieldInfo f = Field(feature, "m_Active"); if (f != null) f.SetValue(feature, on); }
         // edge smoothing in hardware the game has chosen, and can use: 1 = none
         public static int Samples(Camera c)
         {

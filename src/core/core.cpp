@@ -120,6 +120,8 @@ API float guvr_panel_solid(float u, float v) {
     if (cx >= 0 && cy >= 0 && cx < 32 && cy < 18 && g_touch[cy][cx] && g_touched < 32 * 18 * 35 / 100) { int t = 0; for (int y = cy - 1; y <= cy + 1; y++) for (int x = cx - 1; x <= cx + 1; x++) t += x >= 0 && y >= 0 && x < 32 && y < 18 && g_touch[y][x]; if (t >= 8) return 1; }
     return n ? (float)s / n : 0;
 }
+// 1 = every part of the panel is painted, nothing of the world shows through; -1 = not measured
+API int guvr_panel_full() { if (!g_solidOk) return -1; for (auto& r : g_solid) for (BYTE b : r) if (!b) return 0; return 1; }
 // 1 = something is drawn at or right beside this place and the panel as a whole is mostly empty, apart from a dark sheet over everything
 API int guvr_panel_touch(float u, float v) {
     int cx = (int)(u * 32), cy = (int)(v * 18); const int most = 32 * 18 * 35 / 100; bool a = g_touched < most, b = g_lits < most; if (!g_solidOk || (!a && !b)) return 0;

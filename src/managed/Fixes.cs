@@ -38,6 +38,8 @@ namespace GUVR
         MemorySafe,          // less resolution before the video memory is full
         OwnGravity,          // small planets: "up" is where the figure has its head (Outer Wilds)
         PadPrompts,          // the game shows the prompts of the device in use
+        HandMenu,            // a menu camera the game's script draws, with no world behind it, is drawn to the panel too (title of Gone Home)
+        PanelFeatures,       // URP: fog and the like, made for the world, stay off the panel when they paint it shut (Schedule I)
         PauseByRect,         // the flat cameras rest by an empty picture area instead of being switched off
         PictureWorld,        // a world that arrives as a finished picture is drawn by its own camera again
         PinCanvas,           // signs in the world made of overlay canvases stay in their place

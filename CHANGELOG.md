@@ -16,6 +16,8 @@
 - The crosshair follows the hand directly, without lagging or bouncing.
 - Fixed zigzag walking, a jumping pointer and walking that stopped when the game window lost focus.
 - Button prompts switch less between gamepad and keyboard.
+- The view stays calm during scripted rides, and walking no longer trembles in games that move in slow physics steps.
+- Seated scenes are recognized as first person, with the correct eye height.
 
 **Picture**
 - The HUD follows the head in real time.
@@ -26,6 +28,8 @@
 - Motion blur and the in-game crosshair are switched off in more games.
 - Weapons return to the hand after being lowered. Vehicle interiors are no longer mistaken for weapons.
 - The desktop window shows the picture with the menu instead of staying black in some games.
+- HUD stays transparent in games with their own fog effects. Menus drawn by a game's own script appear in the headset.
+- Less flicker, and arms turn with the view in more games.
 
 **Stability**
 - A game can no longer be started or injected twice (cause of double images).
