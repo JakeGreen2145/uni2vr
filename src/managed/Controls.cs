@@ -380,7 +380,7 @@ namespace GUVR
             if (keysChecked) return; float far = Mathf.Max((cam - moveFrom).magnitude, (body - moveBody).magnitude); if (moveT < .4f) { movePace = far / moveT; return; } if (keyUp || keyDown || keyLeft || keyRight) ReleaseKeys();
             if (moveT < .65f) { moveFrom = cam; moveBody = body; return; } if (moveT < .95f) return; keysChecked = true;   // it needs a moment to come to rest
             if (far > movePace * .3f * .4f) { keyHits = 0; StickRest(); return; }
-            if (++keyHits >= 2) { padDeaf = true; Cfg.Save("PadMoves", "0"); Native.guvr_log("fix StickMoves: only keys move the figure, keyboard and mouse take over"); } else Native.guvr_log("the figure stood still with the gamepad and moves with keys");
+            if (++keyHits == 1 && NewInput.Force()) { keyHits = -1; /* it needs a moment: two more tries */ return; } if (keyHits >= 2) { padDeaf = true; Cfg.Save("PadMoves", "0"); Native.guvr_log("fix StickMoves: only keys move the figure, keyboard and mouse take over"); } else Native.guvr_log("the figure stood still with the gamepad and moves with keys");
         }
         // the choice was wrong if the keys do not move the figure either
         void DeafAgain() { if (!padDeaf || deafAgain || walkSure || walkTries < 3) return; deafAgain = true; padDeaf = false; padHits = keyHits = 0; Cfg.Save("PadMoves", ""); Native.guvr_log("keys do not move the figure either, back to the gamepad"); }

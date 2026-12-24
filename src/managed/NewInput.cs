@@ -13,6 +13,8 @@ namespace GUVR
         static Queue queue; static Now now; static NewId newId; static Type sys; static int id, tries; static bool off, looked; static float next = 4; static IntPtr mem; static readonly byte[] state = new byte[12], sent = new byte[12]; static float sentAt;
         const BindingFlags All = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+        // The game was seen asking for a gamepad, but its stick moves nothing: it reads another device, a virtual one of a streaming program for example. Then ours is announced after all. False: there is no such input system, or ours is already there.
+        static bool forced; public static bool Force() { if (forced || id != 0 || Cfg.S("NewPad", "") == "0" || Rig.FindType("UnityEngine.InputSystem.InputSystem") == null) return false; forced = true; off = false; next = 0; Native.guvr_log("new input system: the gamepad moves nothing, ours is announced as well"); return true; }
         public static void Frame()
         {
             if (off) return; try { if (id != 0) Send(); else if (Time.unscaledTime > next) { next = Time.unscaledTime + 1; Look(); } } catch (Exception e) { off = true; Native.guvr_log("new input system: " + (e.InnerException ?? e).Message); }
@@ -20,7 +22,7 @@ namespace GUVR
         static void Look()
         {
             if (sys == null && (sys = Rig.FindType("UnityEngine.InputSystem.InputSystem")) == null) { if (++tries > 10) off = true; return; }
-            if (Native.guvr_pad_known() == 1 && !looked) { off = true; return; }   // the game has its own way to the gamepad
+            if (Native.guvr_pad_known() == 1 && !looked && !forced) { off = true; return; }   // the game has its own way to the gamepad
             string known = Cfg.S("NewPad", ""); if (known == "0") { off = true; return; }
             if (known != "1")
             {
