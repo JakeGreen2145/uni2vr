@@ -1551,7 +1551,7 @@ namespace GUVR
         void HideParked(bool hide)
         {
             if (!hide) { foreach (Park p in hiddenNow) if (p.r != null) p.r.enabled = true; hiddenNow.Clear(); return; } int m = MainShot(); if (m < 0 || parked.Count == 0 || !ctl.firstPerson) return; Quaternion back = Quaternion.Inverse(world[m].rot); List<Park> off = null;
-            foreach (KeyValuePair<int, Park> a in parked) if (a.Value.off) { if (off == null) off = new List<Park>(); off.Add(a.Value); } if (off == null) return; bool look = Time.unscaledTime > parkAt; if (look) parkAt = Time.unscaledTime + .06f; foreach (Park p in off) if (p.r != null && p.r.enabled && (!look || Parked(p.r, world[m].real, back, false))) { p.r.enabled = false; hiddenNow.Add(p); }
+            foreach (KeyValuePair<int, Park> a in parked) if (a.Value.off) { if (off == null) off = new List<Park>(); off.Add(a.Value); } if (off == null) return; bool look = Time.unscaledTime > parkAt; if (look) parkAt = Time.unscaledTime + .06f; foreach (Park p in off) if (p.r != null && p.r.enabled && (!look || Parked(p.r, world[m].real, back, false))) { Lively.Part(p.r); p.r.enabled = false; hiddenNow.Add(p); }
         }
         static bool Solid3(Renderer r) { return r.enabled && (r is MeshRenderer || r is SkinnedMeshRenderer); }   // not particles, they fly anywhere
         static bool AllTop(Transform t, Camera mc) { foreach (Renderer r in t.GetComponentsInChildren<Renderer>()) if (Solid3(r) && (mc.cullingMask & (1 << r.gameObject.layer)) != 0) { blocker = r.name + " layer " + r.gameObject.layer; return false; } return true; } static string blocker = "";
@@ -1640,7 +1640,7 @@ namespace GUVR
         void HideArms(bool hide)
         {
             if (!hide) { foreach (Renderer r in armsOff) if (r != null) r.enabled = true; armsOff.Clear(); return; } if (ctl.mode != Controls.Mode.Aim || ctl.headAim || !Cfg.B("WeaponInHand", true)) return; bool l = Cfg.B("HideLeftArm", true), rr = Cfg.B("HideRightArm", true); if (!l && !rr) return;
-            foreach (Renderer r in arms) { if (r == null || !r.enabled) continue; char c; sides.TryGetValue(r.GetInstanceID(), out c); if (c == 'l' && l || c == 'r' && rr || c == 'b' && l && rr) { r.enabled = false; armsOff.Add(r); } }
+            foreach (Renderer r in arms) { if (r == null || !r.enabled) continue; char c; sides.TryGetValue(r.GetInstanceID(), out c); if (c == 'l' && l || c == 'r' && rr || c == 'b' && l && rr) { Lively.Part(r); r.enabled = false; armsOff.Add(r); } }
         }
         void PlaceChildren(Transform cam) { foreach (Kid k in kids) if (k.t != cam && !world.Exists(delegate(Shot s) { return s.over && s.cam.transform == k.t; })) { k.t.position = k.pos; k.t.rotation = k.rot; } }
         void ReleaseChildren() { foreach (Kid k in kids) { k.t.localPosition = k.lp; k.t.localRotation = k.lr; } }

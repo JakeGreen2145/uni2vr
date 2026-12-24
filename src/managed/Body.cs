@@ -9,14 +9,14 @@ namespace GUVR
     {
         static Transform root, head, model; static bool sure; static Vector3 local, headScale; static bool smooth, hidden; static float next, size = 1.7f; static string told = "";
         // Who the player is must not change because somebody else walks into the picture. It is proven by the stick: whoever walks when it is pushed is the one. After that only a new scene can change it.
-        static bool proven; static readonly List<int> others = new List<int>(); static string known = ""; static Vector3 watchAt, watchCam; static float watched, gone = -1;
+        static bool proven; static readonly List<int> others = new List<int>(); static string known = ""; static Vector3 watchAt, watchCam; static float watched, gone = -1; static int stood; static float stuckAt;
         public static Transform Root { get { return root; } } public static Vector3 HeadAt { get { return turnedOn ? srcHead : head != null ? head.position : Vector3.zero; } } public static Vector3 At { get { return turnedOn ? srcRoot : root != null ? root.position : Vector3.zero; } }
         public static void Forget() { Show(); head = root = model = null; proven = sure = smooth = false; others.Clear(); known = ""; next = 0; gone = -1; told = ""; }
         public static void Watch(bool walking, Vector3 cam, float dt)
         {
-            if (proven || root == null || !root.gameObject.activeInHierarchy) return; if (!walking || Time.timeScale == 0) { watched = 0; return; } if (watched == 0) { watchAt = root.position; watchCam = cam; } watched += dt; if (watched < 1.2f) return; watched = 0;
-            float own = Flatly(root.position - watchAt), view = Flatly(cam - watchCam), near = size * .35f; if (own > near && own < size * 25) { proven = true; known = root.name; Native.guvr_log("own eyes: " + root.name + " walks with the stick, that is the player"); }
-            else if (view > near * 2 && own < near * .2f && /* a camera that only swings round the figure is no walking */ Mathf.Abs(Flatly(cam - root.position) - Flatly(watchCam - watchAt)) > near) { others.Add(root.GetInstanceID()); Native.guvr_log("own eyes: " + root.name + " stands still while the player walks, somebody else"); Show(); head = root = model = null; sure = smooth = false; next = 0; }
+            if (root == null || !root.gameObject.activeInHierarchy) return; if (!walking || Time.timeScale == 0) { watched = 0; return; } if (watched == 0) { watchAt = At; watchCam = cam; } watched += dt; if (watched < 1.2f) return; watched = 0; if (Flatly(At - watchAt) < size * .02f && Flatly(cam - watchCam) < size * .02f && Time.unscaledTime > stuckAt) { stuckAt = Time.unscaledTime + 20; Native.guvr_log("own eyes: " + root.name + " does not move although the stick is pushed, body " + (Cfg.B("HideBody", false) ? "hidden" : "shown") + (proven ? ", walked before" : "")); }
+            float own = Flatly(At - watchAt), view = Flatly(cam - watchCam), near = size * .35f; if (proven && own > near * .2f) { stood = 0; return; } if (own > near && own < size * 25) { proven = true; stood = 0; known = root.name; Native.guvr_log("own eyes: " + root.name + " walks with the stick, that is the player"); }
+            else if (view > near * 2 && own < near * .2f && /* a camera that only swings round the figure is no walking */ Mathf.Abs(Flatly(cam - At) - Flatly(watchCam - watchAt)) > near) { if (proven && ++stood < 3) return; /* somebody in a film may walk just while the stick is pushed (a bug in the opening of Sable) */ stood = 0; proven = false; known = ""; others.Add(root.GetInstanceID()); Native.guvr_log("own eyes: " + root.name + " stands still while the player walks, somebody else"); Show(); head = root = model = null; sure = smooth = false; next = 0; }
         }
         // A plane, a car, a ship: it keeps moving although nobody touches the stick, and it never stands still like somebody on foot. Its stick must reach the game as it is, and the view goes along with it.
         public static bool Riding; static Transform rideRoot; static Vector3 rideAt; static float rideT; static int rideGo, rideStill; static bool rested;
@@ -42,11 +42,12 @@ namespace GUVR
             Transform bestRoot = null, bestHead = null, bestModel = null; bool bestSure = false; float best = 0; SkinnedMeshRenderer skin = null;
             foreach (SkinnedMeshRenderer r in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
             {
-                if (!r.enabled) continue; Animator a = r.GetComponentInParent<Animator>(); Transform h = HeadOf(r, a); if (h == null) continue;
+                if (!r.enabled && !off.Contains(r) /* hidden by us just now */) continue; Animator a = r.GetComponentInParent<Animator>(); Transform h = HeadOf(r, a); if (h == null) continue;
                 float d = Vector3.Distance(h.position, cam), side = Vector3.Angle(rot * Vector3.forward, h.position - cam); CharacterController c = r.GetComponentInParent<CharacterController>(); Rigidbody b = r.GetComponentInParent<Rigidbody>();
                 float score = 60 - d * 2 - side + (Marked(r.transform) ? 80 : 0) + (c != null ? 30 : b != null ? 15 : 0) + (h == head ? 60 : 0); if (d > 40 || score <= best) continue; Transform top = c != null ? c.transform : b != null ? b.transform : a != null ? a.transform : r.transform.parent != null ? r.transform.parent : r.transform; if (others.Contains(top.GetInstanceID())) continue; if (known != "" && top.name == known) { score += 200; if (score <= best) continue; }
                 best = score; bestHead = h; bestModel = a != null ? a.transform : null; bestSure = c != null || Marked(r.transform); bestRoot = c != null ? c.transform : b != null ? b.transform : a != null ? a.transform : r.transform.parent != null ? r.transform.parent : r.transform; skin = r;
             }
+            if (bestHead == null) others.Clear();   // nobody left: ask everybody again
             if (bestHead != head) { Show(); smooth = false; if (skin != null) { Vector3 e = skin.bounds.size; size = Mathf.Clamp(Mathf.Max(e.x, Mathf.Max(e.y, e.z)), .3f, 12f); } }
             head = bestHead; root = bestRoot; model = bestModel != null && root != null && bestModel.IsChildOf(root) ? bestModel : root; sure = bestSure; if (head != lastHead) { lastHead = head; refused = 0; } string s = head == null ? "no character with a head found" : "character: " + root.name + ", head " + head.name + ", size " + size.Txt("F1"); if (s != told) { told = s; Native.guvr_log("own eyes: " + s); }
         }
@@ -79,13 +80,16 @@ namespace GUVR
         static readonly List<Renderer> skins = new List<Renderer>(), off = new List<Renderer>(); static Transform skinsOf; static float skinsAt; static bool saidGone;
         static void Vanish()
         {
-            if (off.Count > 0 || Rig.I == null || !Cfg.B("HideBody", false)) return; Transform of = Rig.I.FirstPerson ? Rig.I.PlayerBody : model, cam = Rig.I.Main == null ? null : Rig.I.Main.transform; if (of == null) return;
-            if (of != skinsOf || Time.unscaledTime > skinsAt) { skinsOf = of; skinsAt = Time.unscaledTime + 2; skins.Clear(); foreach (Renderer r in of.GetComponentsInChildren<Renderer>()) if (r != null && (cam == null || !r.transform.IsChildOf(cam))) skins.Add(r); if (!saidGone && skins.Count > 0) { saidGone = true; Native.guvr_log("player body hidden: " + of.name + ", " + skins.Count + " parts"); } }
-            foreach (Renderer r in skins) if (r != null && r.enabled) { r.enabled = false; off.Add(r); }
+            if (gone_ || Rig.I == null || !Cfg.B("HideBody", false)) return; Transform of = Rig.I.FirstPerson ? Rig.I.PlayerBody : model, cam = Rig.I.Main == null ? null : Rig.I.Main.transform; if (of == null) return;
+            Lively.Figure(of); if (of != skinsOf || Time.unscaledTime > skinsAt) { skinsOf = of; skinsAt = Time.unscaledTime + 2; skins.Clear(); foreach (Renderer r in of.GetComponentsInChildren<Renderer>()) if (r != null && (cam == null || !r.transform.IsChildOf(cam))) skins.Add(r); if (!saidGone && skins.Count > 0) { saidGone = true; Native.guvr_log("player body hidden: " + of.name + ", " + skins.Count + " parts"); } }
+            gone_ = true; foreach (Renderer r in skins) if (r != null && r.enabled && !Lively.Undress(r)) { r.enabled = false; off.Add(r); }
         }
         public static void Hurry() { skinsAt = 0; }
-        static void Appear() { if (off.Count == 0) return; foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
-        public static void Hide() { Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
+        static bool gone_; static float seenAt; static void Appear()
+        {
+            if (!gone_) return; gone_ = false; Lively.DressAll(); if (Time.unscaledTime > seenAt) { seenAt = Time.unscaledTime + 30; int n = 0, all = 0; foreach (Renderer r in skins) if (r != null && (r.enabled || off.Contains(r))) { all++; if (Bare.Visible(r)) n++; } Native.guvr_log("hidden body: " + n + " of " + all + " parts still count as seen, " + off.Count + " switched off"); }
+            foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
+        public static void Hide() { if (On && Rig.I != null && Rig.I.InBody) Lively.Figure(root); Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
         public static void Show() { Unturn(); Appear(); if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
         // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, its neck always under them. Many games keep
         // the figure facing their own way (or turn it back), and looking down the body would stand crosswise. The game never sees the turn: right after the eyes it is back.

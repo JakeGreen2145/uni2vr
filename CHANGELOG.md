@@ -17,6 +17,7 @@
 - Gamepad works in games whose new input system never saw it (e.g. Schedule I). Games with hardly any gamepad buttons get keyboard and mouse automatically (e.g. Sunkenland).
 - The crosshair follows the hand directly, without lagging or bouncing.
 - The game camera no longer gets stuck after a film sequence.
+- A hidden body no longer affects movement: the game still treats the character as visible, and its animations keep running.
 - Fixed zigzag walking, a jumping pointer and walking that stopped when the game window lost focus.
 - Button prompts no longer jump between gamepad and mouse with Input Device "Gamepad". The grips and triggers reach the game even if it shows a mouse cursor.
 - The view stays calm during scripted rides, and walking no longer trembles in games that move in slow physics steps.

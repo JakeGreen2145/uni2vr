@@ -28,11 +28,13 @@ namespace GUVR
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
         HelperCameras,       // cameras that prepare pictures for the main camera look where the head looks
+        HideBySkin,          // hiding the body takes off its materials instead of switching it off, the game does not notice
         HideFlares,          // lens flares drawn by a camera of their own
         HideHead,            // first person view: the figure's own head is not drawn
         HudButtons,          // buttons that also stay on the screen while playing belong to the HUD, no menu (Sunkenland)
         HudCenter,           // marks the game draws in the middle of the picture lie in the middle of the view
         Insets,              // a map or mirror drawn as a small picture lies on the panel
+        KeepAnimated,        // a hidden or unseen body goes on animating, so it still walks and shoots (Sable)
         KeyGame,             // games that know only the sticks of a gamepad and read everything else from the keyboard: auto takes the keyboard (Sunkenland)
         KeepDepth,           // the old post processing stack asks for the depth picture only while one of its effects needs it: switching that effect off took it from the game's fog and glass too (Waking)
         LedView,             // the game drives or turns the player by itself: the view goes along instead of staying behind (Those Who Remain, car ride)
