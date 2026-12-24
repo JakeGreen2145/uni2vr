@@ -71,8 +71,8 @@ namespace GUVR
             Slider("Camera: X Lateral", "CamX", 0, -1.5f, 1.5f, .01f, 100, "cm", "Moves the view sideways from where the game puts its camera.");
             Slider("Camera: Z Distance", "CamZ", 0, -1.5f, 1.5f, .01f, 100, "cm", "Moves the view forward or back from where the game puts its camera.");
             Choice("D3D Compatibility", "Dx9", "1", "Forces Direct3D 11 in games made before Unity 2018. Try it if the picture stays black. Some games then draw fog, water or colors wrong. Applies at the next start.", "1|Off", "0|On");
-            Right(); Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus.");
-            Slider("World Scale", "WorldSize", 1, .3f, 3, .05f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
+            Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus.");
+            Right(); Slider("World Scale", "WorldSize", 1, .3f, 3, .05f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
             Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");

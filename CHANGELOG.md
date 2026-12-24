@@ -17,6 +17,8 @@
 - Gamepad works in games whose new input system never saw it (e.g. Schedule I). Games with hardly any gamepad buttons get keyboard and mouse automatically (e.g. Sunkenland).
 - The crosshair follows the hand directly, without lagging or bouncing.
 - The game camera no longer gets stuck after a film sequence.
+- The pointer no longer hangs at the top or bottom after "invert mouse" was changed in the game's menu (e.g. The Music Machine).
+- HUD buttons are no longer mistaken for a menu, which let the hand turn the camera (e.g. DREDGE).
 - A hidden body no longer affects movement: the game still treats the character as visible, and its animations keep running.
 - Fixed zigzag walking, a jumping pointer and walking that stopped when the game window lost focus.
 - Button prompts no longer jump between gamepad and mouse with Input Device "Gamepad". The grips and triggers reach the game even if it shows a mouse cursor.
@@ -31,6 +33,7 @@
 - Films the game lays over the camera are shown on a panel instead of filling the view.
 - HUD and menus fixed for the HD render pipeline and Unity's old GUI system.
 - Skies, fog, distortion effects and overlays are correct in both eyes in more games.
+- The view is no longer smeared or stretched in games that use FSR upscaling (e.g. Death in the Water 2).
 - Motion blur and the in-game crosshair are switched off in more games, crosshairs drawn by scripts included.
 - Switching off motion blur no longer makes the world look transparent in some games.
 - Scenery no longer moves along with the view in some games.

@@ -79,7 +79,8 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_symmetric(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_panel(int cells);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_cull_init(IntPtr type);
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_keep_init(IntPtr type, IntPtr[] code, int n);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_keep_init(IntPtr type, IntPtr cam, IntPtr[] code, int n, IntPtr[] look, int nl);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_keep_view(float[] proj, float[] view);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_keep(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_cursor_init(IntPtr type, int unity4);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_cursor_free(int on);
@@ -164,16 +165,16 @@ namespace GUVR
     public static class Entry
     {
 #if IL2CPP
-        static IntPtr Handle(Type t) { return IntPtr.Zero; } static IntPtr[] CullCode() { return Il.CullCode(); }
+        static IntPtr Handle(Type t) { return IntPtr.Zero; } static IntPtr[] CullCode(bool look) { return Il.CullCode(look); }
 #else
-        static IntPtr Handle(Type t) { return t.TypeHandle.Value; } static IntPtr[] CullCode() { return new IntPtr[0]; }
+        static IntPtr Handle(Type t) { return t.TypeHandle.Value; } static IntPtr[] CullCode(bool look) { return new IntPtr[0]; }
 #endif
         // Option: what the game's own culling wants to hide stays visible (keep.cpp). Without the option nothing is touched.
         static int keep; static bool keepReady;
         public static void Keep()
         {
-            int want = Cfg.B("KeepObjects", false) ? 1 : 0; if (want == keep) return; keep = want;
-            try { if (want == 1 && !keepReady) { keepReady = true; IntPtr[] c = CullCode(); int got = Native.guvr_keep_init(Handle(typeof(Renderer)), c, c.Length); Native.guvr_log("keep objects visible: hooks " + got); } Native.guvr_keep(want); } catch (Exception e) { Native.guvr_log("keep objects visible: " + e.Message); }
+            int want = Cfg.B("KeepObjects", false) ? 1 : 0; if (want == 1) Instanced.Look(); if (want == keep) return; keep = want; if (want == 0) Instanced.Back();
+            try { if (want == 1 && !keepReady) { keepReady = true; IntPtr[] c = CullCode(false), l = CullCode(true); int got = Native.guvr_keep_init(Handle(typeof(Renderer)), Handle(typeof(Camera)), c, c.Length, l, l.Length); Native.guvr_log("keep objects visible: hooks " + got); } Native.guvr_keep(want); } catch (Exception e) { Native.guvr_log("keep objects visible: " + e.Message); }
         }
         public static bool Dx11 = true, RevZ; public static void Init()
         {
@@ -931,12 +932,12 @@ namespace GUVR
         static float[] Layers(Camera c) { return layerProp == null || !layerProp.CanWrite ? null : layerProp.GetValue(c, null) as float[]; } static void SetLayers(Camera c, float[] v) { layerProp.SetValue(c, v, null); }
 #endif
         // Games that cull by themselves get the headset's view, a little wider because it is one frame old.
-        readonly float[] wide = new float[16], camAt = new float[3];
+        readonly float[] seeP = new float[16], seeV = new float[16], wide = new float[16], camAt = new float[3];
         void WideCulling(int ms)
         {
             if (ms < 0 || !Fixes.On(Fix.WideCulling)) return; Shot s = world[ms]; int o = 14; float tx = Mathf.Max(f[o + 1], f[o + 5]) * 1.25f, ty = Mathf.Max(f[o + 2], f[o + 6]) * 1.25f, n = .02f, fa = s.cam.farClipPlane * Farther;
             Matrix4x4 p = Matrix4x4.zero; p[0, 0] = 1 / tx; p[1, 1] = 1 / ty; p[2, 2] = -(fa + n) / (fa - n); p[2, 3] = -2 * fa * n / (fa - n); p[3, 2] = -1;
-            Quaternion r = ToWorld(HeadRot(0)); Vector3 at = ToWorld(Head()) - r * Vector3.forward * .5f * worldScale; p = p * Matrix4x4.TRS(at, r, new Vector3(1, 1, -1)).inverse; for (int i = 0; i < 16; i++) wide[i] = p[i];
+            Quaternion r = ToWorld(HeadRot(0)); Vector3 at = ToWorld(Head()) - r * Vector3.forward * .5f * worldScale; if (Cfg.B("KeepObjects", false)) { Matrix4x4 v = Matrix4x4.TRS(at, r, new Vector3(1, 1, -1)).inverse; for (int i = 0; i < 16; i++) { seeP[i] = p[i]; seeV[i] = v[i]; } Native.guvr_keep_view(seeP, seeV); } p = p * Matrix4x4.TRS(at, r, new Vector3(1, 1, -1)).inverse; for (int i = 0; i < 16; i++) wide[i] = p[i];
             Vector3 g = s.cam.transform.position; camAt[0] = g.x; camAt[1] = g.y; camAt[2] = g.z; float py = 1 / Mathf.Tan((wideCam == s.cam ? wideOurs : s.fov) * .5f * Mathf.Deg2Rad); Native.guvr_cull(1, wide, py / s.cam.aspect, py, camAt, 3 * worldScale); Culling(s.cam, p);
         }
         // Render pipelines of their own and CullingGroups ask the camera for its culling matrix, not GeometryUtility: while the game works it gets the headset's view as well.

@@ -78,9 +78,10 @@ namespace GUVR
         [DllImport(G, CallingConvention = Cd)] static extern IntPtr il2cpp_class_get_declaring_type(IntPtr k);
         [DllImport(G, CallingConvention = Cd)] static extern IntPtr il2cpp_image_get_name(IntPtr i);
         // the functions of all classes of the game that are there for culling (keep.cpp; same names there)
-        public static IntPtr[] CullCode()
+        // look: not those, but the ones that draw instanced things and ask what the camera sees
+        public static IntPtr[] CullCode(bool look)
         {
-            List<IntPtr> code = new List<IntPtr>(); string[] marks = { "culling", "culler", "cullable", "frustum", "occludee" }; int said = 0;
+            List<IntPtr> code = new List<IntPtr>(); string[] marks = look ? new[] { "instancer", "instancing", "indirect", "vegetation" } : new[] { "culling", "culler", "cullable", "frustum", "occludee" }; int said = 0;
             foreach (IntPtr i in Images)
             {
                 string img = Utf(il2cpp_image_get_name(i)); if (img.StartsWith("UnityEngine") || img.StartsWith("mscorlib") || img.StartsWith("System")) continue; int n = (int)il2cpp_image_get_class_count(i);

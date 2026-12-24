@@ -181,14 +181,14 @@ namespace GUVR
 
             if (NewInput.Woken) { NewInput.Woken = false; RemeasureAim(); plugState = 0; unplugged = false; if (padDeaf) { padDeaf = false; Cfg.Save("PadMoves", ""); } }
             NeedFocus(); padKnown = PadKnown(dt); rayOn = false; Chord(); if (!menu.open) Combos(); else { comboBits = 0; comboLT = comboRT = 0; } Aiming = L(15) > .3f; Walking = new Vector2(L(17), L(18)).magnitude > .3f; int plug = unplugged ? 0 : 1; if (menu.open) { cursorOn = false; Native.guvr_pad(plug, 0, 0, 0, 0, 0, 0, 0); menu.Update(v, dt); return; }
-            if (!wasKeys && (padBusy || Mathf.Abs(L(17)) + Mathf.Abs(L(18)) > .35f)) UiProbe.padAt = Time.unscaledTime; WalksInMenu(haveWorld, Rig.Untilt * Feet(camPos), dt); AutoCursor(haveWorld, camRot, dt);
+            if (!wasKeys && (padBusy || Mathf.Abs(L(17)) + Mathf.Abs(L(18)) > .35f)) UiProbe.padAt = Time.unscaledTime; WalksInMenu(haveWorld, Rig.Untilt * Feet(camPos), dt); if (mode == Mode.Menu) TurnsInMenu(haveWorld, camRot); AutoCursor(haveWorld, camRot, dt);
             string ptr = Cfg.S("Pointer", "auto").ToLower(); bool real = !haveWorld || Time.timeScale == 0f || ((Mouse.Visible || cursorGame) && !Mouse.Locked) || UiProbe.menu || rig.GameCursor; bool menuOpen = ptr == "always" || (ptr != "off" && MenuNow(real, haveWorld));
             string view = Cfg.S("View", "auto").ToLower(); bool fp = view == "first" || (view != "third" && firstPerson);
             headAim = Cfg.S("Aim", "hand").ToLower() == "head"; Body.Ride(L(17) * L(17) + L(18) * L(18) < .02f, dt); bool eyes = rig.InBody && !Body.Riding; if (menuOpen && ptr != "always" && Talk(real, haveWorld, fp || eyes, dt)) menuOpen = false; steady = !fp && !eyes && !menuOpen && forced != 2 && SteadyNow(haveWorld, camRot, dt);
             if (menuOpen && ptr == "auto" && PadPlays(haveWorld, !fp && !eyes)) menuOpen = false;
             mode = forced == 1 ? Mode.Menu : forced == 2 ? Mode.Pad : menuOpen ? Mode.Menu : (fp || eyes || steady) && (handValid || headAim) ? Mode.Aim : Mode.Pad;
             if (mode != last && mode != Mode.Menu && !Mouse.Desk) Mouse.Restore(); /* back in the game: the mouse is locked again if the game wants that, else its own cursor would show while playing */
-            if (mode != last) { if (last == Mode.Aim) { leftView = aimView; leftCamYaw = aimCamYaw; leftAt = camBefore; away = true; } if (mode == Mode.Aim && away) { away = false; backTill = Time.unscaledTime + 1.5f; } }
+            if (mode != last) { if (last == Mode.Aim) { leftView = aimView; leftCamYaw = aimCamYaw; leftAt = camBefore; away = true; } if (mode == Mode.Aim) cy.Doubt(); if (mode == Mode.Aim && away) { away = false; backTill = Time.unscaledTime + 1.5f; } }
             if (mode != last) { Native.guvr_log("controls: " + mode + (forced > 0 ? " (forced)" : mode == Mode.Menu ? " (" + (ptr == "always" ? "always" : !haveWorld ? "no 3D camera" : Time.timeScale == 0 ? "paused" : UiProbe.menu ? UiProbe.flat + " + " + UiProbe.world.Count + " buttons" : rig.GameCursor ? "the game's own cursor" : "mouse free" + (Mouse.Visible ? " and visible" : "")) + ")" : steady ? " (third person)" : eyes ? " (eyes of the figure)" : "")); last = mode; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); ReleaseKeys(); ResetLoop(); Mouse.Restore(); newMode = true; startPulse = 0; if (plugState == 1 || plugState == 2) Plug(0, false, "gamepad is back, next try later"); }
 
             // left menu button: short = Start (when let go), held for 0.3 s = Back, for as long as it is held. GUVR's own switches are the Hotkeys (button pairs in the menu).
@@ -254,6 +254,16 @@ namespace GUVR
             if (!haveWorld || Time.timeScale == 0 || !Mouse.Locked || !UiProbe.menu) { hudRest = hudPush = 0; return; }
             Vector3 d = at - hudFrom; d.y = 0; float u = Mathf.Max(rig.worldScale, .01f); if (Mathf.Abs(L(17)) + Mathf.Abs(L(18)) < .3f) { hudPush = 0; if (d.magnitude > .03f * u) { hudRest = 0; hudFrom = at; } else hudRest += dt; return; }
             if (hudRest < .3f) return; hudPush += dt; if (hudPush < 2.5f && d.magnitude > .7f * u) { hudRest = 0; UiProbe.Playing("the player walks"); }
+        }
+        // Buttons on the screen, the cursor hidden, and whichever way the hand turns, the camera turns: no menu either (Dredge at sea: the hand turned the view).
+        float hudHand, hudYaw, hudLeft, hudRight, hudWrong, hudMove; int hudFrame;
+        void TurnsInMenu(bool haveWorld, Quaternion camRot)
+        {
+            float yaw = Rig.Yaw(camRot), oy = Mathf.DeltaAngle(hudYaw, yaw), hand = Rig.Yaw(aimRot); bool fresh = Time.frameCount - hudFrame > 1; hudMove = hudMove * Mathf.Exp(-Time.unscaledDeltaTime / .15f) + Mathf.DeltaAngle(hudHand, hand); hudFrame = Time.frameCount; hudYaw = yaw; hudHand = hand;
+            bool still = L(17) * L(17) + L(18) * L(18) < .04f && R(17) * R(17) + R(18) * R(18) < .04f;
+            if (fresh || !haveWorld || !cursorOn || Mouse.Visible || Time.timeScale == 0 || !UiProbe.menu || UiProbe.Chosen || !still || Mathf.Abs(oy) > 25) { hudLeft = hudRight = hudWrong = hudMove = 0; return; }
+            if (Mathf.Abs(oy) < .02f || Mathf.Abs(hudMove) < .4f) return; if (oy * hudMove < 0) hudWrong += Mathf.Abs(oy); else if (oy > 0) hudRight += oy; else hudLeft -= oy;   // both ways, or it could be a camera flight
+            if (hudLeft > 2 && hudRight > 2 && hudLeft + hudRight > hudWrong * 3) { hudLeft = hudRight = hudWrong = 0; UiProbe.Turns(); }
         }
         bool MenuNow(bool real, bool haveWorld)
         {
@@ -603,6 +613,22 @@ namespace GUVR
                 }
                 sign = s; peak = Mathf.Abs(err); camAcc = 0; camAtPeak = 0;
             }
+            // A menu may have turned "invert mouse" on or off. Then every correction pushes the camera further from the hand until it hangs at its upper or lower end, and no movement of the hand gets it back.
+            // So after a menu, when the camera stands still far from the hand, one small push the other way tells: if it brings the camera closer, up and down are the other way round now.
+            bool doubt; float good, near, still, test, testAt, testErr; public void Doubt() { doubt = true; good = near = still = test = 0; }
+            bool Reversed(float angle, float err, float obs, float dt, out int push)
+            {
+                push = 0;
+                if (test > 0)
+                {
+                    test += dt; float d = Mathf.DeltaAngle(testAt, angle); if (Mathf.Abs(d) < 1.5f) { if (test > .3f + lag * 2) { test = 0; still = -1; } return true; }
+                    doubt = false; test = 0; Soft(); if (d * testErr < 0) return false;
+                    gain = -gain; overs = sign = 0; peak = camAcc = camAtPeak = 0; Cfg.Save(key, gain.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)); Native.guvr_log(key + ": the game has turned the direction of the mouse round, going along"); return false;
+                }
+                float a = Mathf.Abs(err); good = Mathf.Max(0, good + obs * Mathf.Sign(err)); near = a < 1 ? near + dt : 0; if (good > 4 && near > .1f) { doubt = false; return false; }
+                if (a > 8 && Mathf.Abs(obs) < .02f) still += dt; else if (still > 0) still = 0; else still = Mathf.Min(0, still + dt); if (still < .3f + lag * 2) return false;
+                test = dt; testAt = angle; testErr = err; Soft(); push = Mathf.Clamp(Mathf.RoundToInt(4 / Mathf.Abs(gain)), 1, 150) * (err * gain > 0 ? -1 : 1); return true;
+            }
             public void Forget() { lag = 0; gain = 0; cand = 0; k = 12; wraps = 0; Soft(); }
             public bool busy; float busyErr = -1;
             public void Soft() { sent = pend = rem = quiet = lately = 0; phase = 0; bad = 0; hold = false; }
@@ -611,6 +637,7 @@ namespace GUVR
             {
                 float n = Mathf.Clamp(dt * 90, .05f, 3);
                 if (gain == 0) return Measure(angle, dt); Overshoot(err, obs);
+                int other; if (doubt && Fixes.On(Fix.MouseReversed) && Reversed(angle, err, obs, dt, out other)) return other;
                 // a held gamepad button can switch the game to another look sensitivity: let go of the mouse when that makes it worse
                 if (!busy) busyErr = -1; else { bad = 0; float e = Mathf.Abs(err); if (busyErr < 0 || e < busyErr) busyErr = e; if (e > busyErr + 12) { sent = pend = rem = 0; return 0; } }
                 // Movement the game has not shown yet. Many games smooth the mouse: the camera comes round over a few hundredths of a second. As long as it is on its way nothing is forgotten, otherwise the rest would be sent

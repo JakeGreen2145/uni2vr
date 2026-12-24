@@ -67,7 +67,12 @@ namespace GUVR
             if (!told) { told = true; Native.guvr_log("universal render pipeline: main shadows " + Get(a, "m_MainLightShadowmapResolution") + ", other shadows " + Get(a, "m_AdditionalLightsShadowmapResolution") + " (tiers " + Get(a, "m_AdditionalLightsShadowResolutionTierLow") + "/" + Get(a, "m_AdditionalLightsShadowResolutionTierMedium") + "/" + Get(a, "m_AdditionalLightsShadowResolutionTierHigh") + "), soft " + Get(a, "m_SoftShadowsSupported") + ", MSAA " + Get(a, "m_MSAA") + ", scale " + Get(a, "m_RenderScale")); }
             bool on = Level > 0; Put(a, "m_MainLightShadowmapResolution", on ? 4096 : 0, true); Put(a, "m_AdditionalLightsShadowmapResolution", on ? (Level > 1 ? 8192 : 4096) : 0, true); Put(a, "m_AdditionalLightsShadowResolutionTierLow", on ? 1024 : 0, true); Put(a, "m_AdditionalLightsShadowResolutionTierMedium", on ? 2048 : 0, true); Put(a, "m_AdditionalLightsShadowResolutionTierHigh", on ? 4096 : 0, true);
             Put(a, "m_SoftShadowsSupported", on ? 1 : 0, true); Put(a, "m_SoftShadowQuality", on ? 3 : 0, true);
-            Put(a, "m_RenderScale", 1, true);
+            Put(a, "m_RenderScale", 1, true); if (Fixes.On(Fix.NoUpscaler)) Upscaler(a);
+        }
+        // FSR (3) and STP (4) work even at full scale and then size their picture by the window, not by the eye: the rest of the view is smeared. At full scale there is nothing to scale up.
+        static void Upscaler(object a)
+        {
+            FieldInfo f = Field(a, "m_UpscalingFilter"); if (f == null || !f.FieldType.IsEnum || (int)Plain.Number(f.GetValue(a)) < 3) return; f.SetValue(a, Ty.Enum(f.FieldType, 0)); Once("render pipeline: the game's upscaler is off, the eyes are drawn at full size");
         }
         // Fog, outlines and other extras of the Universal Render Pipeline sit in its renderers and work on every camera, the one for the panel too
         public static void Features(List<object> to)
