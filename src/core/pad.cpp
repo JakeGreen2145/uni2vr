@@ -7,6 +7,7 @@
 #include <map>
 #include <vector>
 #include <math.h>
+#include <intrin.h>
 #include "../../third_party/minhook/include/MinHook.h"
 #define API extern "C" __declspec(dllexport)
 void Log(const char* fmt, ...);
@@ -41,7 +42,10 @@ struct CapsEx { XINPUT_CAPABILITIES c; WORD vid, pid, ver; DWORD res; }; typedef
 static DWORD WINAPI h_capsx(DWORD a, DWORD u, DWORD f, CapsEx* c) {
     Asked(2, u); DWORD r = o_capsx(a, u, f, c); if (u || !c || !g_on || r == ERROR_SUCCESS) return r; ZeroMemory(c, sizeof *c); Caps(nullptr, u, f, &c->c); c->vid = 0x045E; c->pid = 0x028E; c->ver = 0x0114; return ERROR_SUCCESS;
 }
-template<int I> static DWORD WINAPI h_get(DWORD u, XINPUT_STATE* s) { return Get(o_get[I], u, s); }
+// which part of the game asks, each once: a streaming overlay reading the slot does not mean that the game does
+static volatile LONG g_reads; static HMODULE g_unity; API int guvr_pad_reads() { return g_reads; }   // how often Unity itself has read our slot
+static void Asker(void* at) { static void* volatile seen[6]; HMODULE m = nullptr; if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &m)) return; if (!g_unity) g_unity = GetModuleHandleW(L"UnityPlayer.dll"); if (m == g_unity || m == GetModuleHandleW(nullptr)) InterlockedIncrement(&g_reads); for (auto& x : seen) { if (x == m) return; if (!x) { x = m; wchar_t n[MAX_PATH] = L""; GetModuleFileNameW(m, n, MAX_PATH); wchar_t* b = wcsrchr(n, L'\\'); Log("XInput asked by %ls", b ? b + 1 : n); return; } } }
+template<int I> static DWORD WINAPI h_get(DWORD u, XINPUT_STATE* s) { if (!u) Asker(_ReturnAddress()); return Get(o_get[I], u, s); }
 template<int I> static DWORD WINAPI h_set(DWORD u, XINPUT_VIBRATION* v) { return Set(o_set[I], u, v); }
 template<int I> static DWORD WINAPI h_caps(DWORD u, DWORD f, XINPUT_CAPABILITIES* c) { return Caps(o_caps[I], u, f, c); }
 static bool Hook(void* t, void* h, void** o) { if (!t) return false; MH_STATUS s = MH_CreateHook(t, h, o); if (s == MH_OK) s = MH_EnableHook(t); return s == MH_OK; }
@@ -89,11 +93,12 @@ static float (*o_ax)(P), (*o_axr)(P); static char (*o_b)(P), (*o_bd)(P), (*o_bu)
 // Which entries of the axis table does the game really ask for? Plenty of games carry a table full of gamepad buttons from some asset and never use it.
 static int g_asked = -1;
 // Which buttons does it ask for right now? Many games listen either to the gamepad or to the keyboard, whichever moved last, and hand aim is the mouse. Buttons nobody asks for go out as keys instead.
+static char g_keysAsked[330]; API int guvr_keys_asked() { int n = 0; for (char c : g_keysAsked) n += c; return n; }   // different keys of the old input the game has asked for
 static DWORD g_frame = 1000, g_want[10]; static DWORD g_wantT[2] /* left, right trigger */; static bool g_keyAsk[20]; static void Want(int b) { if (b >= 0 && b < 10) { if (!g_want[b]) Log("game asks for gamepad button %d", b); g_want[b] = g_frame; } }
 static int Level(const Axis& a) { int m = a.type == 2 && a.axis >= 2 ? 4 : -1; for (auto* n : {&a.pos, &a.neg, &a.apos, &a.aneg}) m = max(m, NameToBtn(*n)); return m; }
 static void Ask(P n) { auto e = g_axes.equal_range(Str(n)); for (auto i = e.first; i != e.second; ++i) if (i->second.type == 2 && i->second.joy < 2) { int a = i->second.axis; if (a == 2 || a == 8) g_wantT[0] = g_frame; if (a == 2 || a == 9) g_wantT[1] = g_frame; } for (auto i = e.first; i != e.second; ++i) for (auto* s : {&i->second.pos, &i->second.neg, &i->second.apos, &i->second.aneg}) if (!s->empty()) Want(NameToBtn(*s)); if (g_asked > 3) return; for (auto i = e.first; i != e.second; ++i) if (i->first.compare(0, 6, "Debug ") && i->first.compare(0, 12, "Enable Debug")) g_asked = max(g_asked, Level(i->second)); if (g_asked > 3) Log("game asks for gamepad input: %s", Str(n).c_str()); }
 static void AskKey(int k) {   // "press any key" and text fields run through all key codes, up to buttons no gamepad has: those rounds do not count
-    static int n[20]; if (k < 330 || k >= 370) return; int i = (k - 330) % 20; g_keyAsk[i] = true; if (g_asked > 3) return; n[i]++; if (i < 10 && n[i] - 2 * n[19] > 60) { g_asked = 99; Log("game asks for joystick button %d", i); } }
+    static int n[20]; if (k > 0 && k < 330) g_keysAsked[k] = 1; if (k < 330 || k >= 370) return; int i = (k - 330) % 20; g_keyAsk[i] = true; if (g_asked > 3) return; n[i]++; if (i < 10 && n[i] - 2 * n[19] > 60) { g_asked = 99; Log("game asks for joystick button %d", i); } }
 // ---- walking with keys ----
 // Four keys know eight directions. The stick, seen from the hand that turns the camera, points anywhere between them. Games that ask for an axis made of these keys get its exact value.
 // Games that ask for the keys themselves get the second key for a share of the frames, so that the way comes out right on average. The real key presses stay as they are: double taps never happen.

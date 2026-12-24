@@ -77,10 +77,12 @@ namespace GUVR
         {
             foreach (Camera c in cams) foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled) try { Component(b); } catch (Exception e) { Once("effect " + Ty.Of(b).Name + ": " + e.Message); }
         }
-        public static void ScanVolumes()
+        public static IEnumerator ScanVolumes()
         {
             if (!searched) { searched = true; ppVolume = Rig.FindType("UnityEngine.Rendering.PostProcessing.PostProcessVolume"); srpVolume = Rig.FindType("UnityEngine.Rendering.Volume"); if (srpVolume == null) srpVolume = Rig.FindType("UnityEngine.Experimental.Rendering.Volume"); }
-            try { StillPicture(); } catch (Exception e) { Once("motion blur: " + e.Message); } try { Hdrp.Scan(); } catch (Exception e) { Once("effect scripts: " + e.Message); } try { Volumes(ppVolume, "settings"); Volumes(srpVolume, "components"); } catch (Exception e) { Once("volumes: " + e.Message); }
+            try { StillPicture(); } catch (Exception e) { Once("motion blur: " + e.Message); } yield return null;
+            IEnumerator h = Hdrp.Scan(); while (true) { try { if (!h.MoveNext()) break; } catch (Exception e) { Once("effect scripts: " + e.Message); break; } yield return null; }
+            try { Volumes(ppVolume, "settings"); } catch (Exception e) { Once("volumes: " + e.Message); } yield return null; try { Volumes(srpVolume, "components"); } catch (Exception e) { Once("volumes: " + e.Message); }
         }
 
         // HDRP blurs moving pictures all by itself: half strength is what counts wherever no volume says anything else, also after a volume's own setting has been switched off. The other eye then even looks like a movement.
@@ -89,8 +91,9 @@ namespace GUVR
         static void StillPicture()
         {
             if (!Quality.Hd || !off.Contains("motionblur")) return; if (!hdSought) { hdSought = true; hdBlur = Rig.FindType("UnityEngine.Rendering.HighDefinition.MotionBlur"); } if (hdBlur == null) return; FieldInfo f = hdBlur.GetField("intensity", All); if (f == null) return;
-            foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(hdBlur))
+            foreach (UnityEngine.Object o in Slow.Find(hdBlur, true, 1.5f))
             {
+                if (o == null) continue;
                 object p = o == null ? null : f.GetValue(o); if (p == null) continue; FieldInfo v = Ty.Of(p).GetField("m_Value", All); if (v == null) continue; float was = Convert.ToSingle(v.GetValue(p)); if (was == 0) continue;
                 v.SetValue(p, 0f); Remember("motionblur", o, "intensity", delegate { v.SetValue(p, was); }); Once("effect off: motion blur of HDRP, strength " + was.Txt("F2"));
             }
@@ -185,11 +188,27 @@ namespace GUVR
             }
         }
         // Post Processing v2 ("settings") and URP/HDRP volumes ("components"): list of effects inside a shared profile
+        // The pipeline keeps its own list of the volumes that are on: much faster than searching the world for them
+        static MethodInfo getVolumes; static object manager; static bool noManager;
+        static UnityEngine.Object[] Active()
+        {
+#if IL2CPP
+            return null;
+#else
+            if (noManager) return null; try
+            {
+                if (getVolumes == null) { Type t = Rig.FindType("UnityEngine.Rendering.VolumeManager"); PropertyInfo i = t == null ? null : t.GetProperty("instance", BindingFlags.Static | BindingFlags.Public); manager = i == null ? null : i.GetValue(null, null); getVolumes = t == null ? null : t.GetMethod("GetVolumes", new[] { typeof(LayerMask) }); if (manager == null || getVolumes == null) { noManager = true; return null; } }
+                LayerMask all = -1; return getVolumes.Invoke(manager, new object[] { all }) as UnityEngine.Object[];
+            }
+            catch (Exception) { noManager = true; return null; }
+#endif
+        }
         static void Volumes(Type t, string listName)
         {
-            if (t == null) return;
-            foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(t))
+            if (t == null) return; bool pp = t == ppVolume;
+            foreach (UnityEngine.Object o in (pp ? null : Active()) ?? Slow.Find(t, false, pp ? 2 : .8f))
             {
+                if (o == null) continue;
                 FieldInfo pf = t.GetField("sharedProfile"); object prof = pf == null ? null : pf.GetValue(o); FieldInfo own = t.GetField("m_InternalProfile", All); object inner = own == null ? null : own.GetValue(o);
                 foreach (object pr in new[] { prof, inner })
                 {

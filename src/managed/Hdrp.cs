@@ -1,6 +1,7 @@
 // Unity's High Definition Render Pipeline ignores what a camera itself says about its background. That stands in an extra component (HDAdditionalCameraData); a camera without one gets the whole sky,
 // fog, exposure and film effects. The panel would be an opaque picture of the sky. So our UI camera gets that component: plain ground, no effects. Other games never come in here.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
@@ -33,13 +34,31 @@ namespace GUVR
         // Some games write their film effect themselves and hand it over once per frame in Update: the first picture uses it up and the second eye stays without (In Sound Mind: the swirl over the drug puddles). So these scripts get their Update again before the second eye.
         // Only scripts that are an effect by name; whatever merely controls effects (fades, settings) would run twice as fast.
         class Fx { public MonoBehaviour b; public MethodInfo m; } static readonly List<Fx> fx = new List<Fx>(); static readonly List<string> told = new List<string>();
-        public static void Scan()
+        static bool Named(Type t) { string n = t.Name; return (n.EndsWith("PostProcess") || n.EndsWith("PostEffect")) && !(t.Namespace ?? "").StartsWith("Unity") && t.GetMethod("Update", All, null, Type.EmptyTypes, null) != null; }
+        static void Add(List<Fx> to, MonoBehaviour b, Type t) { if (!Fixes.May(Fix.EffectsTwice, t.Name)) return; Fx f = new Fx(); f.b = b; f.m = t.GetMethod("Update", All, null, Type.EmptyTypes, null); to.Add(f); }
+#if !IL2CPP
+        static List<Type> kinds; static int kindsOf;
+#endif
+        // Asking every script in a big world took a sixth of a second, so the game's code is asked once which kinds there are at all. Mostly none.
+        public static IEnumerator Scan()
         {
-            fx.Clear(); if (!Quality.Hd || !Fixes.On(Fix.EffectsTwice)) return; foreach (MonoBehaviour b in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>())
+            if (!Quality.Hd || !Fixes.On(Fix.EffectsTwice)) { fx.Clear(); yield break; } List<Fx> now = new List<Fx>();
+#if IL2CPP
+            foreach (MonoBehaviour b in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>()) { yield return null; if (b == null) continue; Type t = Ty.Of(b); if (t != null && Named(t)) Add(now, b, t); }
+#else
+            Assembly[] all = AppDomain.CurrentDomain.GetAssemblies(); if (kinds == null || kindsOf != all.Length)
             {
-                if (b == null) continue; Type t = Ty.Of(b); if (t == null) continue; string n = t.Name; if (!n.EndsWith("PostProcess") && !n.EndsWith("PostEffect") || (t.Namespace ?? "").StartsWith("Unity")) continue;
-                MethodInfo m = t.GetMethod("Update", All, null, Type.EmptyTypes, null); if (m == null) continue; if (!Fixes.May(Fix.EffectsTwice, n)) continue; Fx f = new Fx(); f.b = b; f.m = m; fx.Add(f);
+                List<Type> l = new List<Type>(); foreach (Assembly a in all)
+                {
+                    string an = a.GetName().Name; if (an.StartsWith("Unity") || an.StartsWith("System") || an.StartsWith("mscorlib") || an.StartsWith("Mono.") || an.StartsWith("GUVR")) continue; yield return null;
+                    Type[] ts; try { ts = a.GetTypes(); } catch (ReflectionTypeLoadException e) { ts = e.Types; } catch (Exception) { continue; }
+                    foreach (Type t in ts) { if (t == null) continue; bool ok = false; try { ok = Ty.Is(typeof(MonoBehaviour), t) && !t.IsAbstract && !t.IsGenericTypeDefinition && Named(t); } catch (Exception) { } if (ok) l.Add(t); yield return null; }
+                }
+                kinds = l; kindsOf = all.Length;
             }
+            foreach (Type t in kinds) { yield return null; foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsOfType(t)) { MonoBehaviour b = o as MonoBehaviour; if (b != null && Ty.Of(b) == t) Add(now, b, t); } }
+#endif
+            fx.Clear(); fx.AddRange(now);
         }
         public static void Again()
         {

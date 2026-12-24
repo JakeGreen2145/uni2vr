@@ -13,6 +13,7 @@
 - Keyboard: Ins opens the in-game menu, Del closes it, End recenters. Home, Page Up and Page Down are free again.
 - Clicks in menus register reliably with trigger and A.
 - If a game ignores the gamepad, Uni2VR announces it again or switches to keyboard and mouse.
+- Gamepad works in games whose new input system never saw it (e.g. Schedule I). Games with hardly any gamepad buttons get keyboard and mouse automatically (e.g. Sunkenland).
 - The crosshair follows the hand directly, without lagging or bouncing.
 - Fixed zigzag walking, a jumping pointer and walking that stopped when the game window lost focus.
 - Button prompts switch less between gamepad and keyboard.
@@ -32,16 +33,17 @@
 - Less flicker, and arms turn with the view in more games.
 
 **Stability**
+- No more regular stutters in games with very large worlds.
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 
 **Changed**
 - Each profile has its own folder and contains every setting, plus rating and problems. Existing profiles are moved automatically; older versions do not find them there.
 - A change for all games also reaches profiles that still had the general value.
-- New defaults: smooth turning, HUD height 0 cm, Freeze Game off.
+- New defaults: right stick turns smoothly, HUD height 0 cm, Freeze Game off.
 - "Legacy Graphics" is now "D3D Compatibility" (off by default): forces Direct3D 11 in games made before Unity 2018. It sits under Display / View and is also in the in-game menu.
 - Camera, eye, weapon and HUD offsets have uniform names: Y Height, X Lateral, Z Distance.
 - "Attach Now" is now called "Inject Now".
 - Logs: three per game, freezes are noted, account data is masked.
 
-Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Golden Light, In Sound Mind, Outer Wilds, Sludge Life, Sons of the Forest, The Signal From Tölva.
+Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Golden Light, In Sound Mind, Outer Wilds, Schedule I, Sludge Life, Sons of the Forest, Sunkenland, The Signal From Tölva.

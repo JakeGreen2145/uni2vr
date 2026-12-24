@@ -7,6 +7,17 @@ using UnityEngine;
 
 namespace GUVR
 {
+    // A search through everything in the scene cannot be split. In a big world one takes 20 to 40 ms: a dropped picture each time. The longer it took, the longer its result is used again; another camera or setting clears it.
+    static class Slow
+    {
+        class Kept { public UnityEngine.Object[] l; public float till; } static readonly Dictionary<string, Kept> kept = new Dictionary<string, Kept>();
+        public static void Forget() { kept.Clear(); }
+        public static UnityEngine.Object[] Find(Type t, bool sleeping, float much)
+        {
+            string key = t.FullName + sleeping; Kept k; if (kept.TryGetValue(key, out k) && Time.unscaledTime < k.till) return k.l; k = new Kept(); System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew();
+            k.l = sleeping ? Resources.FindObjectsOfTypeAll(t) : UnityEngine.Object.FindObjectsOfType(t); float ms = (float)w.Elapsed.TotalMilliseconds; k.till = ms < 5 ? 0 : Time.unscaledTime + Mathf.Clamp(ms * much, 5, 60); kept[key] = k; return k.l;
+        }
+    }
     static class MemoryGuard
     {
         static readonly Queue<float> mb = new Queue<float>(), at = new Queue<float>(); static bool searched; static Type movie; static PropertyInfo playing, loop; static MethodInfo pause; static float told;

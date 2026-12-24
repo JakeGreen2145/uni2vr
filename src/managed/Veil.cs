@@ -1,6 +1,7 @@
 // Pictures that darken or frame the edge of the screen (vignette, diving mask, frost, scope). On a monitor they end where the screen ends;
 // on the floating panel in VR they are a dark rectangle in the middle of the world. They are recognized by their picture, not by name.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
@@ -16,17 +17,19 @@ namespace GUVR
         static Type graphic, text; static bool searched; static PropertyInfo color, texture; static readonly HashSet<string> logged = new HashSet<string>(); static Texture2D cpu;
 
         // Every two seconds. Also looks at what is switched off or faded out at the moment, so nothing flashes up first. At most four new pictures are measured per call, each only once.
-        public static void Scan()
+        // In steps (Guvr.cs, Step): what was found counts only when all is seen, until then the last result stays.
+        public static IEnumerator Scan()
         {
-            Restore(); Again(); if (!Cfg.B("HideVeil", true)) return; Wrapped();
+            if (!Cfg.B("HideVeil", true)) { Restore(); Again(); yield break; } List<CanvasRenderer> veils = new List<CanvasRenderer>(); List<Dim> sheets = new List<Dim>();
             if (!searched) { searched = true; graphic = Rig.FindType("UnityEngine.UI.Graphic"); text = Rig.FindType("UnityEngine.UI.Text"); if (graphic != null) { color = graphic.GetProperty("color"); texture = graphic.GetProperty("mainTexture"); } }
-            if (graphic == null || color == null || texture == null) return; int fresh = 0;
-            foreach (Canvas cv in UnityEngine.Object.FindObjectsOfType<Canvas>()) if (cv.isRootCanvas && cv.renderMode != RenderMode.WorldSpace) foreach (CanvasRenderer r in cv.GetComponentsInChildren<CanvasRenderer>(true))
+            if (graphic == null || color == null || texture == null) { Restore(); Wrapped(); Apply(); yield break; } int fresh = 0;
+            foreach (Canvas cv in UnityEngine.Object.FindObjectsOfType<Canvas>()) if (cv != null && cv.isRootCanvas && cv.renderMode != RenderMode.WorldSpace) foreach (CanvasRenderer r in cv.GetComponentsInChildren<CanvasRenderer>(true))
             {
+                yield return null; if (r == null) continue;
                 RectTransform rt = r.transform as RectTransform; if (rt == null || !Covers(rt)) continue; Component g = r.GetComponent(graphic); if (g == null || (text != null && text.IsInstanceOfType(g))) continue;
                 Texture tx = texture.GetValue(g, null) as Texture; Color own = (Color)color.GetValue(g, null); bool dark = Mathf.Max(own.r, Mathf.Max(own.g, own.b)) < .2f;
                 bool plain = tx == null || (tx is Texture2D && (tx.width < 16 || tx.height < 16));   // a colour without a picture: on a monitor it tints the whole view, in VR only the board it is drawn on
-                if ((dark && (tx == null || tx is Texture2D)) || plain) { Dim d = new Dim(); d.r = r; d.g = g; d.name = plain && !dark ? "tint over the whole view left out: " : null; dims.Add(d); continue; }
+                if ((dark && (tx == null || tx is Texture2D)) || plain) { Dim d = new Dim(); d.r = r; d.g = g; d.name = plain && !dark ? "tint over the whole view left out: " : null; sheets.Add(d); continue; }
                 Texture2D t = tx as Texture2D; if (t == null || t.width < 16 || t.height < 16) continue;   // plain colours dim the whole picture on purpose, video and 3D views are no Texture2D
                 Rect part = new Rect(0, 0, 1, 1); PropertyInfo sp = Ty.Of(g).GetProperty("sprite"); Sprite s = sp == null ? null : sp.GetValue(g, null) as Sprite;
                 if (s != null) try { Rect q = s.textureRect; part = new Rect(q.x / t.width, q.y / t.height, q.width / t.width, q.height / t.height); } catch (Exception) { continue; }
@@ -34,9 +37,9 @@ namespace GUVR
                 Color c = (Color)color.GetValue(g, null); float edge = m[0], mid = m[1], lo = m[2], hi = m[3], bright = Mathf.Max(m[4] * c.r, Mathf.Max(m[5] * c.g, m[6] * c.b));
                 bool veil = edge - mid > .25f || (bright < .2f && lo < .35f && hi > .6f && edge > .3f && edge > mid - .05f);
                 if (logged.Add(key)) Native.guvr_log("picture over the whole panel: " + r.name + " (" + t.name + ") edge " + edge.Txt("F2") + " middle " + mid.Txt("F2") + " range " + lo.Txt("F2") + ".." + hi.Txt("F2") + " brightness " + bright.Txt("F2") + (veil ? " -> darkens the edges, hidden" : ""));
-                if (veil) found.Add(r); else if (bright < .15f && (mid > .9f || lo > .5f)) { Dim d = new Dim(); d.r = r; d.g = g; d.tex = mid; dims.Add(d); }   // an evenly dark sheet tints the whole monitor picture, in VR it would be a dark board in front of the world
+                if (veil) veils.Add(r); else if (bright < .15f && (mid > .9f || lo > .5f)) { Dim d = new Dim(); d.r = r; d.g = g; d.tex = mid; sheets.Add(d); }   // an evenly dark sheet tints the whole monitor picture, in VR it would be a dark board in front of the world
             }
-            Apply();
+            Restore(); Wrapped(); found.AddRange(veils); dims.AddRange(sheets); Apply();
         }
         // Screen effects built as small transparent objects around the camera (light streaks, frost, visors): on a monitor they frame the picture, in VR they hang in front of the nose and differ for each eye
         static bool Arms(SkinnedMeshRenderer s) { string n = s.name.ToLower(); foreach (Transform t in s.bones) if (t != null) n += " " + t.name.ToLower(); foreach (string k in new[] { "hand", "arm", "finger", "thumb", "wrist", "weapon", "gun", "glove", "spine" }) if (n.Contains(k)) return true; return false; }

@@ -40,7 +40,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad(int on, int buttons, float lt, float rt, float lx, float ly, float rx, float ry);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_init(IntPtr inputType);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_pad_known();
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_pad_arrive();
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_pad_arrive(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_pad_reads(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_keys_asked();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_claim();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_state([Out] byte[] to);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_find(string s);
@@ -328,7 +328,7 @@ namespace GUVR
             while (true)
             {
                 yield return eof;
-                try { Frame(); Hotkeys(); Mirror(); }
+                try { frameWatch.Reset(); frameWatch.Start(); Frame(); Hotkeys(); Mirror(); frameMs = (float)frameWatch.Elapsed.TotalMilliseconds; }
                 catch (Exception e) { if (errors++ < 20) Log("frame error: " + e); }
             }
         }
@@ -337,7 +337,7 @@ namespace GUVR
         static bool KeyHeld(KeyCode k) { try { return Input.GetKey(k); } catch (Exception) { return false; } }   // for the log only; refused by games on the new input system alone
         void Frame()
         {
-            late = false; ResumeFlat(); SkinBack(); int state = Native.guvr_poll();
+            Hitches(); late = false; ResumeFlat(); SkinBack(); int state = Native.guvr_poll();
             if (state == 1 && !Setup()) { UiHome(); return; }
             if (state == 0 || state == 3) { UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); Native.guvr_status("Headset disconnected, waiting"); } return; }
             Effects.FrameLimits();
@@ -350,8 +350,8 @@ namespace GUVR
                 {
                     if (Native.guvr_take_recenter() != 0) centerAt = Time.unscaledTime + 0.7f;   // headset put on, or recentered with the Oculus button
                     Count(); if (centerAt > 0 && Time.unscaledTime > centerAt) { centerAt = 0; haveCenter = false; } if (!haveCenter) { Recenter(); if (ctl.menu.open) ctl.menu.Place(); } CheckEyes(); Settle(); Cfg.FlushLater(); RunJobs();
-                    Collect(); int ms = MainShot(); bool w3 = ms >= 0; if (w3 && main != world[ms].cam) { main = world[ms].cam; ctl.Reset(); sameView = 0; foreach (Job j in jobs) j.next = 0; burst = true; Person(); }
-                    Level(w3); mainYaw = w3 ? Yaw(world[ms].rot) : 0; if (!ctl.firstPerson && ms >= 0) Body.Watch(ctl.Walking, world[ms].real, Time.unscaledDeltaTime); ctl.Update(w3, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, ctl.viewYaw + Mathf.DeltaAngle(centerYaw, RoomYaw(HeadRot(0))), Time.unscaledDeltaTime); Lean(w3, w3 ? world[ms].rot : Quaternion.identity, Time.unscaledDeltaTime); NewInput.Frame(); Rewired.Frame(); FollowHud(); Ears.Place(ms < 0 ? Vector3.zero : bodyOn ? world[ms].pos : world[ms].real, Room() * (Head() - center) * worldScale, ToWorld(HeadRot(0)), bodyOn);
+                    Collect(); int ms = MainShot(); bool w3 = ms >= 0; if (w3 && main != world[ms].cam) { main = world[ms].cam; ctl.Reset(); sameView = 0; foreach (Job j in jobs) j.next = 0; burst = true; Slow.Forget(); crossAll = null; Person(); }
+                    Level(w3); mainYaw = w3 ? Yaw(world[ms].rot) : 0; if (!ctl.firstPerson && ms >= 0) Body.Watch(ctl.Walking, world[ms].real, Time.unscaledDeltaTime); ctl.Update(w3, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, ctl.viewYaw + Mathf.DeltaAngle(centerYaw, RoomYaw(HeadRot(0))), Time.unscaledDeltaTime); Lean(w3, w3 ? world[ms].rot : Quaternion.identity, Time.unscaledDeltaTime); NewInput.Frame(); NewInput.Watch(); NewInput.List(); Rewired.Frame(); FollowHud(); Ears.Place(ms < 0 ? Vector3.zero : bodyOn ? world[ms].pos : world[ms].real, Room() * (Head() - center) * worldScale, ToWorld(HeadRot(0)), bodyOn);
                     string dbg = Cfg.S("Debug", "0"); if (dbg != "0" && Bare.AnyKeyDown) foreach (KeyCode k in new KeyCode[] { KeyCode.Return, KeyCode.Space, KeyCode.Escape, KeyCode.E, KeyCode.Mouse0, KeyCode.Mouse1, KeyCode.JoystickButton0, KeyCode.JoystickButton7 }) if (Input.GetKeyDown(k)) Log("game sees " + k + (k == KeyCode.Mouse0 ? " at " + Input.mousePosition : "")); if (dbg != "0" && (dbg == "2" || Time.unscaledTime > nextDebug)) { nextDebug = Time.unscaledTime + .5f; Log(ctl.Debug() + (w3 ? " pos " + world[ms].pos.Txt("F2") + " cam " + world[ms].real.Txt("F2") : "") + " W=" + KeyHeld(KeyCode.W) + " Up=" + KeyHeld(KeyCode.UpArrow) + (Mouse.Locked ? " locked" : " free")); }
                     Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); bool uiLast = w3 && Quality.Hd && byHand.Count == 0 && Fixes.On(Fix.UiLast); if (!uiLast) RenderUi();
@@ -371,12 +371,30 @@ namespace GUVR
         public bool FirstPerson { get { return ctl != null && ctl.firstPerson; } } public Transform PlayerBody { get { return bodyRoot; } } void UiHome() { if (!OnScreen) Pixels.Home(uiCam, canvases); } public bool GameCursor { get { return !OnScreen && Pixels.Cursor(uiCam); } }
 
         // ---- searches through the scene: never more than one per frame, and the longer one takes the rarer it runs. All at once they were a hitch several times a second in large scenes. ----
-        int lastSlot = -1; class Job { public string name, mark; public float every, next, cost; public Act run; public bool told; }
+        int lastSlot = -1; class Job { public string name, mark; public float every, next, cost; public Act run; public Steps steps; public IEnumerator at; public float spent; public bool told; public float max, sum; public int count; } delegate IEnumerator Steps();
+        // Debug: every picture that took much longer than usual, with the search of ours that ran in it, and every 20 seconds what the searches cost
+        float hitchMs, hitchUsual, hitchTell, frameMs; string hitchJob = ""; int hitches, hitchOurs; readonly System.Diagnostics.Stopwatch frameWatch = new System.Diagnostics.Stopwatch();
+        void Hitches()
+        {
+            if (Cfg.S("Debug", "0") == "0") return; float d = Time.unscaledDeltaTime * 1000, now = Time.unscaledTime; if (d <= 0) return; if (hitchUsual == 0) hitchUsual = d;
+            if (d > hitchUsual * 1.7f && d > hitchUsual + 10) { hitches++; if (hitchMs > (d - hitchUsual) * .4f) hitchOurs++; Log("hitch " + d.Txt("F0") + " ms, usual " + hitchUsual.Txt("F0") + ", search '" + hitchJob + "' " + hitchMs.Txt("F1") + " ms, all of Uni2VR " + frameMs.Txt("F0") + " ms"); } else hitchUsual = Mathf.Lerp(hitchUsual, d, .05f);
+            hitchMs = 0; hitchJob = ""; if (now < hitchTell) return; string s = ""; List<Job> l = new List<Job>(jobs); l.Sort(delegate(Job a, Job b) { return b.sum.CompareTo(a.sum); }); foreach (Job j in l) { if (j.max > 1) s += " " + j.name + " " + j.count + "x max " + j.max.Txt("F0") + " sum " + j.sum.Txt("F0") + ","; j.max = j.sum = 0; j.count = 0; }
+            if (hitchTell > 0) Log("hitches in 20 s: " + hitches + ", from searches " + hitchOurs + ", usual " + hitchUsual.Txt("F0") + " ms; searches (ms):" + s); hitches = hitchOurs = 0; hitchTell = now + 20;
+        }
         readonly List<Job> jobs = new List<Job>(); bool burst = true; readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
         void Job_(string n, float every, Act a) { Job j = new Job(); j.name = n; j.mark = "Uni2VR, search " + n; j.every = every; j.run = a; jobs.Add(j); }
+        // Searches that take long in a big world go in small steps, a little in every picture: all at once they held the game for up to half a second, again and again (Sunkenland).
+        void Job_(string n, float every, Steps a) { Job_(n, every, (Act)null); jobs[jobs.Count - 1].steps = a; }
+        void Step(Job j, float now, float most)
+        {
+            Native.guvr_mark(j.mark); if (j.at == null) { j.at = j.steps(); j.spent = 0; } watch.Reset(); watch.Start(); bool more = true;
+            try { do more = j.at.MoveNext(); while (more && watch.Elapsed.TotalMilliseconds < most); } catch (Exception e) { more = false; if (errors++ < 20) Log(j.name + ": " + e); }
+            float ms = (float)watch.Elapsed.TotalMilliseconds; j.spent += ms; j.sum += ms; j.count++; if (ms > j.max) j.max = ms; if (ms > hitchMs) { hitchMs = ms; hitchJob = j.name; } if (more) return;
+            j.at = null; j.next = now + Mathf.Clamp(j.spent * .03f, j.every, j.every * 5);
+        }
         void MakeJobs()
         {
-            Job_("settings", .3f, delegate { Fixes.Look(); if (Cfg.Reload()) { Log("config reloaded"); ReadCfg(); Hurry(); } }); Job_("canvases", .5f, ScanCanvases); Job_("pixels", .3f, delegate { if (!OnScreen) Pixels.Scan(uiCam, canvases); }); Job_("twins", 1, delegate { Twins.Scan(); Twins.Hook(Hook); }); Job_("domes", 2, Domes.Scan); Job_("sprites", .5f, delegate { Billboards.Scan(main != null ? main.transform : null, mainYaw); }); Job_("effects", .5f, delegate { Effects.Scan(Bare.AllCameras); }); Job_("menu", .3f, delegate { UiProbe.Scan(uiCam, ui, main); });
+            Job_("settings", .3f, delegate { Fixes.Look(); if (Cfg.Reload()) { Log("config reloaded"); ReadCfg(); Hurry(); } }); Job_("canvases", .5f, ScanCanvases); Job_("pixels", .3f, delegate { if (!OnScreen) Pixels.Scan(uiCam, canvases); }); Job_("twins", 1, delegate { Twins.Scan(); Twins.Hook(Hook); }); Job_("domes", 2, (Steps)Domes.Scan); Job_("sprites", .5f, delegate { Billboards.Scan(main != null ? main.transform : null, mainYaw); }); Job_("effects", .5f, delegate { Effects.Scan(Bare.AllCameras); }); Job_("menu", .3f, delegate { UiProbe.Scan(uiCam, ui, main); });
             Job_("fields", 1, delegate
             {
                 foreach (Pin p in pinned) { p.targets.Clear(); p.targets.AddRange(FindObjectsOfType(p.type)); }
@@ -385,23 +403,25 @@ namespace GUVR
 #if UNITY4
             if (Entry.Dx11) Job_("shaders", 1, ShaderRescue.Scan);
 #endif
-            Job_("video memory", .2f, VideoMemory); Job_("state", 3, State); Job_("volumes", 2, Effects.ScanVolumes); Job_("crosshair", 2, FindCrosshair); Job_("shakers", 2, Shakers); Job_("bobbing", 2, Bobbers); Job_("veil", 2, Veil.Scan); Job_("memory", 2, MemoryGuard.Check); Job_("pictures", .1f, MemoryGuard.Pictures); Job_("idle cameras", 2, FindIdleCams); Job_("window", 2, FitWindow); Job_("quality", 2, delegate { GameMsaa(); Quality.Scan(); }); Job_("ears", 1, Ears.Scan); Job_("figures", 2, delegate { int m = MainShot(); if (m >= 0) Figures.Look(ToWorld(Head()), worldScale); }); Job_("held", 1, delegate { FindHeld(); ScanArms(); }); Job_("trees", 3, Quality.ScanTrees); Job_("old gui", 2, delegate { OldGui.Scan(ctl.firstPerson, main); if (Cfg.S("Debug", "0") != "0") Inspect(); });
+            Job_("video memory", .2f, VideoMemory); Job_("state", 3, State); Job_("volumes", 2, (Steps)Effects.ScanVolumes); Job_("crosshair", 2, (Steps)FindCrosshair); Job_("shakers", 2, Shakers); Job_("bobbing", 2, Bobbers); Job_("veil", 2, (Steps)Veil.Scan); Job_("memory", 2, MemoryGuard.Check); Job_("pictures", .1f, MemoryGuard.Pictures); Job_("idle cameras", 2, FindIdleCams); Job_("window", 2, FitWindow); Job_("quality", 2, delegate { GameMsaa(); Quality.Scan(); }); Job_("ears", 1, Ears.Scan); Job_("figures", 2, delegate { int m = MainShot(); if (m >= 0) Figures.Look(ToWorld(Head()), worldScale); }); Job_("held", 1, delegate { FindHeld(); ScanArms(); }); Job_("trees", 3, Quality.ScanTrees); Job_("old gui", 2, delegate { OldGui.Scan(ctl.firstPerson, main); if (Cfg.S("Debug", "0") != "0") Inspect(); });
             Job_("old gui use", 4, delegate { if (canvases.Count + ui.Count == 0) oldGui = UsesOldGui(); }); Job_("person", 1, Person); Job_("figure", 2, delegate { int m = MainShot(); if (m >= 0 && !ctl.firstPerson) Body.Search(world[m].real, world[m].rot); }); Job_("eye height", .2f, AutoScale);
         }
         // a setting was changed: every search runs again at once, one per frame, first what the player waits for
-        public void Hurry() { foreach (Job j in jobs) j.next = j.name == "held" || j.name == "effects" || j.name == "volumes" || j.name == "veil" || j.name == "crosshair" || j.name == "quality" ? -1 : 0; Body.Hurry(); }
+        public void Hurry() { Slow.Forget(); foreach (Job j in jobs) j.next = j.name == "held" || j.name == "effects" || j.name == "volumes" || j.name == "veil" || j.name == "crosshair" || j.name == "quality" ? -1 : 0; Body.Hurry(); }
         // another weapon came into the hand: its arms are looked for at once, not only when it is their turn
         int heldSig; void NewHeld() { int sig = 0; foreach (Shot s in world) { if (s.cam == null) continue; Transform t = s.cam.transform; for (int c = 0; c < t.childCount; c++) { Transform k = t.GetChild(c); if (k.gameObject.activeInHierarchy) sig = sig * 31 + k.GetInstanceID(); } } if (sig == heldSig) return; heldSig = sig; foreach (Job j in jobs) if (j.name == "held") j.next = -1; }
         void RunJobs()
         {
             NewHeld();
             if (jobs.Count == 0) MakeJobs(); float now = Time.unscaledTime; Job pick = null;
-            foreach (Job j in jobs) { if (now < j.next) continue; if (burst) Run(j, now); else if (pick == null || j.next < pick.next) pick = j; }
-            if (!burst && pick != null) Run(pick, now); burst = false; Native.guvr_mark("Uni2VR");
+            Job half = null; foreach (Job j in jobs) if (j.at != null) { half = j; break; }
+            if (half != null) Step(half, now, burst ? 6 : 1.5f);
+            foreach (Job j in jobs) { if (now < j.next || j.steps != null && (half != null || j.at != null)) continue; if (burst && j.steps == null) Run(j, now); else if (pick == null || j.next < pick.next) pick = j; }
+            if (pick != null && pick.steps != null) Step(pick, now, burst ? 6 : 1.5f); else if (!burst && pick != null) Run(pick, now); burst = false; Native.guvr_mark("Uni2VR");
         }
         void Run(Job j, float now)
         {
-            Native.guvr_mark(j.mark); watch.Reset(); watch.Start(); try { j.run(); } catch (Exception e) { if (errors++ < 20) Log(j.name + ": " + e); } float ms = (float)watch.Elapsed.TotalMilliseconds; j.cost = j.cost == 0 ? ms : Mathf.Lerp(j.cost, ms, .4f);
+            Native.guvr_mark(j.mark); watch.Reset(); watch.Start(); try { j.run(); } catch (Exception e) { if (errors++ < 20) Log(j.name + ": " + e); } float ms = (float)watch.Elapsed.TotalMilliseconds; j.cost = j.cost == 0 ? ms : Mathf.Lerp(j.cost, ms, .4f); j.sum += ms; j.count++; if (ms > j.max) j.max = ms; if (ms > hitchMs) { hitchMs = ms; hitchJob = j.name; }
             j.next = now + Mathf.Clamp(j.cost * .3f, j.every, j.every * 5); if (!burst && j.cost > 3 && !j.told) { j.told = true; Log("search '" + j.name + "' takes " + j.cost.Txt("F1") + " ms, now every " + (j.next - now).Txt("F1") + " s"); }
         }
         // One glance is no proof: the body may be switched off for a moment, or somebody else stands in the camera. With the same camera the answer only changes when it stays different for a while.
@@ -1366,22 +1386,27 @@ namespace GUVR
         readonly Dictionary<int, bool> crossNamed = new Dictionary<int, bool>();   // by instance: has it, or something close above it, a crosshair's name?
         // Switched off means off, in third person and between two aims as well. Only someone who plays with the real gamepad or mouse and has no reticle of ours keeps the game's one; menus may show a crosshair to choose.
         bool CrossOff { get { return Cfg.S("HideCrosshair", "1") != "0" && (aimShot >= 0 || ctl.mode != Controls.Mode.Menu && !ctl.desk); } }
-        void FindCrosshair()
+        UnityEngine.Object[] crossAll; int crossRuns, crossCanvases; float crossMs;
+        IEnumerator FindCrosshair()
         {
-            foreach (CanvasRenderer r in hidden) if (r != null) r.SetAlpha(1f); hidden.Clear(); if (Cfg.S("HideCrosshair", "1") == "0") { foreach (Behaviour x in drawnCross) if (x != null) x.enabled = true; drawnCross.Clear(); return; }
-            DrawnCross();
+            if (Cfg.S("HideCrosshair", "1") == "0") { foreach (CanvasRenderer r in hidden) if (r != null) r.SetAlpha(1f); hidden.Clear(); foreach (Behaviour x in drawnCross) if (x != null) x.enabled = true; drawnCross.Clear(); yield break; }
+            DrawnCross(); yield return null;
             // the sleeping ones too: many games wake their crosshair only while aiming, and it must be gone from its first picture on
-            if (crossNamed.Count > 20000) crossNamed.Clear();
-            foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(typeof(CanvasRenderer)))
+            if (crossNamed.Count > 200000) crossNamed.Clear();
+            // the list itself cannot be fetched in steps: where that takes long, it is used several times, unless new menus came
+            if (crossAll == null || crossMs < 3 || ++crossRuns >= 6 || crossCanvases != canvases.Count) { crossRuns = 0; crossCanvases = canvases.Count; double t0 = watch.Elapsed.TotalMilliseconds; crossAll = Resources.FindObjectsOfTypeAll(typeof(CanvasRenderer)); crossMs = (float)(watch.Elapsed.TotalMilliseconds - t0); yield return null; }
+            List<CanvasRenderer> fresh = new List<CanvasRenderer>(); foreach (UnityEngine.Object o in crossAll)
             {
+                yield return null;
                 CanvasRenderer r = o as CanvasRenderer; if (r == null) continue; int id = r.GetInstanceID(); bool hit;
                 if (!crossNamed.TryGetValue(id, out hit))
                 {
                     int up = 0; for (Transform t = r.transform; t != null && up < 4 && !hit; t = t.parent, up++) { Canvas c = t.GetComponent<Canvas>(); if (c != null && c.isRootCanvas) break; hit = IsCross(t.name); if (!hit) foreach (MonoBehaviour b in t.GetComponents<MonoBehaviour>()) if (b != null && IsCross(Ty.Of(b).Name)) { hit = true; break; } }
                     crossNamed[id] = hit;
                 }
-                if (hit || ctl.firstPerson && r.gameObject.activeInHierarchy && Lasting(r)) hidden.Add(r);
+                if (hit || ctl.firstPerson && r.gameObject.activeInHierarchy && Lasting(r)) fresh.Add(r);
             }
+            foreach (CanvasRenderer r in hidden) if (r != null && !fresh.Contains(r)) r.SetAlpha(1f); hidden.Clear(); hidden.AddRange(fresh);
             if (steadySeen.Count > 400) steadySeen.Clear();
             if (hidden.Count > 0 && !crossLogged) { crossLogged = true; Log("flat crosshair hidden (" + hidden[0].name + ", " + hidden.Count + " parts)"); }
         }
@@ -1405,7 +1430,7 @@ namespace GUVR
         readonly List<Behaviour> drawnCross = new List<Behaviour>(); bool saidDrawn;
         void DrawnCross()
         {
-            int m = MainShot(); if (m < 0) return; Transform top = world[m].cam.transform; for (int up = 0; up < 4 && top.parent != null; up++) top = top.parent;
+            int m = MainShot(); if (m < 0 || world[m].cam == null) return; Transform top = world[m].cam.transform; for (int up = 0; up < 4 && top.parent != null; up++) top = top.parent;
             foreach (MonoBehaviour x in top.GetComponentsInChildren<MonoBehaviour>())
             {
                 if (x == null || !x.enabled || !IsCross(Ty.Of(x).Name) || x.GetComponent<CanvasRenderer>() != null) continue; MethodInfo g = null; try { g = Ty.Of(x).GetMethod("OnGUI", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance); } catch (Exception) { } if (g == null) continue;

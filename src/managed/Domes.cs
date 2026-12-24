@@ -1,5 +1,6 @@
 // Sky, clouds and stars that a game builds as a sphere or plane around its own camera (Tenkoku and other sky add-ons, hand made sky domes). The game carries it along with its camera, so on a monitor nobody gets
 // closer to it. In VR the eyes stand beside that camera and see how small the sphere is: it lies over the player like a bell. While an eye is drawn it is centred on that eye, then it is as far away as it looks.
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -17,12 +18,12 @@ namespace GUVR
             if (back) return true; n = n.ToLower(); foreach (string w in words) if (n.Contains(w)) return true; return false;
         }
         // Now and then: what surrounds the game's camera?
-        public static void Scan()
+        public static IEnumerator Scan()
         {
-            if (!Fixes.On(Fix.SkyDomes) || Rig.I == null || Rig.I.Main == null) { all.Clear(); return; } Camera c = Rig.I.Main; Vector3 p = c.transform.position; all.RemoveAll(delegate(Dome d) { return d.t == null; }); bool debug = Cfg.B("Debug", false);
-            foreach (MeshRenderer r in Object.FindObjectsOfType<MeshRenderer>())
+            if (!Fixes.On(Fix.SkyDomes) || Rig.I == null || Rig.I.Main == null) { all.Clear(); yield break; } Camera c = Rig.I.Main; Vector3 p = c.transform.position; all.RemoveAll(delegate(Dome d) { return d.t == null; }); bool debug = Cfg.B("Debug", false);
+            foreach (Object o in Slow.Find(typeof(MeshRenderer), false, .8f))
             {
-                if (!r.enabled || (c.cullingMask & 1 << r.gameObject.layer) == 0) continue; Bounds b = r.bounds; float size = Mathf.Min(b.extents.x, b.extents.z); if (size < 3 || Mathf.Abs(b.center.x - p.x) > size || Mathf.Abs(b.center.z - p.z) > size) continue;
+                yield return null; if (c == null) yield break; MeshRenderer r = o as MeshRenderer; if (r == null || !r.enabled || (c.cullingMask & 1 << r.gameObject.layer) == 0) continue; Bounds b = r.bounds; float size = Mathf.Min(b.extents.x, b.extents.z); if (size < 3 || Mathf.Abs(b.center.x - p.x) > size || Mathf.Abs(b.center.z - p.z) > size) continue;
                 Transform t = r.transform; if (debug && seen.Add(r.name)) { string s = ""; foreach (Material m in Bare.Shared(r)) if (m != null) s += " q" + m.renderQueue + " " + (m.shader == null ? "" : m.shader.name); string up = ""; for (Transform u = t.parent; u != null; u = u.parent) up += " < " + u.name; Native.guvr_log("around the camera: " + r.name + up + " layer " + r.gameObject.layer + " pivot " + (t.position - p).Txt("F2") + " extents " + b.extents.Txt("F1") + s); }
                 if (t.IsChildOf(c.transform) || !Sky(r) || r.GetComponent<Collider>() != null || all.Exists(delegate(Dome x) { return x.t == t; })) continue;
                 Dome d = new Dome(); d.t = t; d.from = p; d.off = t.position - p; all.Add(d);
