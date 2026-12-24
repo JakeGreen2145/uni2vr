@@ -14,6 +14,9 @@
 - Contrast slider: higher makes dark areas darker and black really black, lower makes them brighter. White stays white.
 - With Controls set to Gamepad, the game only receives gamepad input. Button prompts no longer switch between gamepad and keyboard.
 - The same game can no longer run twice, neither in VR nor flat. Uni2VR says that it is already running.
+- Right Stick setting (Left Stick if the left hand is the main hand): "Turn" turns the player, "Game" hands the stick to the game. Snap Angle and Turn Speed only appear with "Turn".
+- Smooth turning is the default now.
+- More diagnosis items: gamepad not recognized, flickering on one eye, flickering objects in the world, body or arms do not turn with the view, VR cursor not showing or moving.
 
 **Fixed**
 - Walking continues after switching the input device or after the game window loses focus.
@@ -48,6 +51,12 @@
 - While you carry an item from the inventory into the world, the item hangs at the end of the beam and the menu moves with your head, so it does not cover the target.
 - Distortion effects a game makes itself are visible in both eyes, not only in the left one (In Sound Mind).
 - The interior and the displays of a vehicle stay with it and are no longer mistaken for something in the player's hand (Outer Wilds).
+- Clicking in menus is reliable: the pointer stays still while the trigger is pulled and released, A clicks the button the pointer is on just like the trigger, and a button that did not receive the click is pressed directly.
+- Figures that did not walk with the gamepad: Uni2VR now notices that the stick has no effect and switches to keyboard and mouse by itself.
+- Films that the game lays over the camera no longer fill the whole view. They are shown on the panel, like the menus.
+- Motion blur is switched off in more games with Unity's HD render pipeline.
+- The hand no longer swings or crawls in games that smooth their camera.
+- The desktop window shows the picture with the menu on top instead of staying black in some games.
 
 **Changed**
 - Each profile has a folder of its own, named after the game. Existing profiles are moved there at the first start. Older versions do not find them there.
