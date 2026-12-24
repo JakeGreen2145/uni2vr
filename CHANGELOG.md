@@ -28,6 +28,7 @@
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
+- First Person View: eyeballs, glasses and hats go with the hidden head (e.g. The Inquisitor), and a companion is no longer mistaken for the player (e.g. Phoning Home).
 - The in-game menu and the HUD panel have smooth lines and outlines instead of jagged ones (mipmaps, clear edge).
 - The HUD follows the head in real time.
 - The menu appears at eye level.

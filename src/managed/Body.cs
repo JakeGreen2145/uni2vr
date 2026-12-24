@@ -37,14 +37,39 @@ namespace GUVR
             if (a != null && a.isHuman) { Transform h = a.GetBoneTransform(HumanBodyBones.Head); if (h != null) return h; }
             Transform best = null; foreach (Transform b in r.bones) { if (b == null) continue; string n = b.name.ToLowerInvariant(); if (!n.Contains("head") || n.Contains("headlight") || n.Contains("forehead") || n.Contains("end") || n.Contains("nub")) continue; if (best == null || Depth(b) < Depth(best)) best = b; } return best;
         }
+        // No bone is called head (robots, creatures): what carries both eyes is the head, else the last bone of the neck.
+        static readonly string[] limbs = { "hand", "arm", "elbow", "shoulder", "finger", "thumb", "leg", "knee", "foot", "spine", "hip", "pelvis", "wheel" };
+        static Transform HeadByEyes(SkinnedMeshRenderer r)
+        {
+            Transform eye = null, both = null, neck = null; foreach (Transform b in r.bones)
+            {
+                if (b == null) continue; string n = b.name.ToLowerInvariant(); if (n.Contains("neck") && !n.Contains("necklace") && !n.Contains("end") && !n.Contains("nub") && (neck == null || Depth(b) > Depth(neck))) neck = b;
+                if (!n.Contains("eye") || n.Contains("brow") || n.Contains("lid") || n.Contains("lash")) continue; if (eye == null) { eye = b; continue; } if (b.IsChildOf(eye) || both != null && b.IsChildOf(both)) continue; Transform t = both ?? eye.parent; while (t != null && !b.IsChildOf(t)) t = t.parent; both = t;
+            }
+            Transform h = both != null ? both : eye != null ? eye.parent : null; if (h == null) return neck; if (neck != null && neck != h && neck.IsChildOf(h)) return neck;   // eyes that hang on the body do not make the body a head
+            foreach (Transform b in r.bones) { if (b == null || !b.IsChildOf(h)) continue; string n = b.name.ToLowerInvariant(); foreach (string k in limbs) if (n.Contains(k)) return neck; } return h;
+        }
+        // The figure the game's camera is fixed to: an object that moves by physics, with a camera and a drawn figure below it. Nobody else can be the player.
+        static Transform carrier, carrierOf; static float carrierAt; static bool saidCarrier;
+        static Transform Carrier()
+        {
+            Transform cam = Rig.I == null || Rig.I.Main == null ? null : Rig.I.Main.transform; if (cam == null || !Fixes.On(Fix.BodyOfCamera)) return null; if (cam.parent == carrierOf && Time.unscaledTime < carrierAt && (carrier == null || cam.IsChildOf(carrier))) return carrier;
+            carrierOf = cam.parent; carrierAt = Time.unscaledTime + 5; carrier = null;
+            for (Transform t = cam.parent; t != null && carrier == null; t = t.parent)
+            {
+                if (t.GetComponent<CharacterController>() == null && t.GetComponent<Rigidbody>() == null) continue;
+                foreach (SkinnedMeshRenderer r in t.GetComponentsInChildren<SkinnedMeshRenderer>()) if (r != null && (r.enabled || off.Contains(r)) && !r.transform.IsChildOf(cam) && (HeadOf(r, r.GetComponentInParent<Animator>()) ?? (Fixes.On(Fix.HeadlessBones) ? HeadByEyes(r) : null)) != null) { carrier = t; break; }
+            }
+            return carrier;
+        }
         static void Find(Vector3 cam, Quaternion rot)
         {
             Transform bestRoot = null, bestHead = null, bestModel = null; bool bestSure = false; float best = 0; SkinnedMeshRenderer skin = null;
-            foreach (SkinnedMeshRenderer r in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
+            Transform holds = Carrier(); foreach (SkinnedMeshRenderer r in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
             {
-                if (!r.enabled && !off.Contains(r) /* hidden by us just now */) continue; Animator a = r.GetComponentInParent<Animator>(); Transform h = HeadOf(r, a); if (h == null) continue;
+                if (!r.enabled && !off.Contains(r) /* hidden by us just now */) continue; bool held = holds != null && r.transform.IsChildOf(holds); Animator a = r.GetComponentInParent<Animator>(); Transform h = HeadOf(r, a); if (h == null && Fixes.On(Fix.HeadlessBones) && (held || Marked(r.transform))) h = HeadByEyes(r); if (h == null) continue;
                 float d = Vector3.Distance(h.position, cam), side = Vector3.Angle(rot * Vector3.forward, h.position - cam); CharacterController c = r.GetComponentInParent<CharacterController>(); Rigidbody b = r.GetComponentInParent<Rigidbody>();
-                float score = 60 - d * 2 - side + (Marked(r.transform) ? 80 : 0) + (c != null ? 30 : b != null ? 15 : 0) + (h == head ? 60 : 0); if (d > 40 || score <= best) continue; Transform top = c != null ? c.transform : b != null ? b.transform : a != null ? a.transform : r.transform.parent != null ? r.transform.parent : r.transform; if (others.Contains(top.GetInstanceID())) continue; if (known != "" && top.name == known) { score += 200; if (score <= best) continue; }
+                float score = 60 - d * 2 - side + (Marked(r.transform) ? 80 : 0) + (c != null ? 30 : b != null ? 15 : 0) + (h == head ? 60 : 0) + (held ? 400 : 0); if (d > 40 || score <= best) continue; Transform top = c != null ? c.transform : b != null ? b.transform : a != null ? a.transform : r.transform.parent != null ? r.transform.parent : r.transform; if (!held && others.Contains(top.GetInstanceID())) continue; if (known != "" && top.name == known) { score += 200; if (score <= best) continue; }
                 best = score; bestHead = h; bestModel = a != null ? a.transform : null; bestSure = c != null || Marked(r.transform); bestRoot = c != null ? c.transform : b != null ? b.transform : a != null ? a.transform : r.transform.parent != null ? r.transform.parent : r.transform; skin = r;
             }
             if (bestHead == null) others.Clear();   // nobody left: ask everybody again
@@ -55,6 +80,7 @@ namespace GUVR
 
         // now and then is enough while the known figure is still there
         public static void Search(Vector3 cam, Quaternion rot) { bool exists = head != null && root != null, there = exists && head.gameObject.activeInHierarchy; if (there) gone = -1; else if (exists && gone < 0) gone = Time.unscaledTime;
+            Transform holds = Carrier(); if (exists && holds != null && root != holds && !root.IsChildOf(holds) && !holds.IsChildOf(root)) { if (!saidCarrier) { saidCarrier = true; Fixes.May(Fix.BodyOfCamera, "the camera hangs on " + holds.name + ", that is the player and not " + root.name); } proven = false; known = ""; next = 0; }
             if (exists && proven && (there || Time.unscaledTime - gone < 8)) return; /* switched off for a moment, in a vehicle or a film */ if (there && Time.unscaledTime < next) return; next = Time.unscaledTime + 10; Transform was = root; Find(cam, rot); if (root != was) proven = false; }
         public static bool Figure { get { return sure && head != null && root != null && head.gameObject.activeInHierarchy; } }
         // Standing still, the figure turns to where the player turned with body or stick. True when it looks there. Games that turn it back every frame are left alone.
@@ -89,8 +115,20 @@ namespace GUVR
         {
             if (!gone_) return; gone_ = false; Lively.DressAll(); if (Time.unscaledTime > seenAt) { seenAt = Time.unscaledTime + 30; int n = 0, all = 0; foreach (Renderer r in skins) if (r != null && (r.enabled || off.Contains(r))) { all++; if (Bare.Visible(r)) n++; } Native.guvr_log("hidden body: " + n + " of " + all + " parts still count as seen, " + off.Count + " switched off"); }
             foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
-        public static void Hide() { if (On && Rig.I != null && Rig.I.InBody) Lively.Figure(root); Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; }
-        public static void Show() { Unturn(); Appear(); if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
+        public static void Hide() { if (On && Rig.I != null && Rig.I.InBody) Lively.Figure(root); Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; HideParts(); }
+        // Eyes, glasses, a hat: objects of their own on the head bone. Some games set their size or place again after us, so they are not drawn either. What hangs on the camera stays.
+        static readonly List<Renderer> onHead = new List<Renderer>(); static Transform onHeadOf; static float onHeadAt; static bool partsOff;
+        static void HideParts()
+        {
+            if (gone_ /* the whole body is hidden already */ || !Fixes.On(Fix.HeadParts)) return;
+            if (head != onHeadOf || Time.unscaledTime > onHeadAt)
+            {
+                Transform cam = Rig.I.Main == null ? null : Rig.I.Main.transform; bool fresh = head != onHeadOf; onHeadOf = head; onHeadAt = Time.unscaledTime + 2; onHead.Clear(); string s = "";
+                foreach (MeshRenderer r in head.GetComponentsInChildren<MeshRenderer>()) if (r != null && (cam == null || !r.transform.IsChildOf(cam))) { onHead.Add(r); if (onHead.Count < 6) s += (s == "" ? "" : ", ") + r.name; } if (fresh && s != "") Fixes.May(Fix.HeadParts, onHead.Count + " objects on " + head.name + " of " + root.name + ": " + s);
+            }
+            foreach (Renderer r in onHead) if (r != null && r.enabled && !Lively.Undress(r)) { r.enabled = false; off.Add(r); } partsOff = onHead.Count > 0;
+        }
+        public static void Show() { Unturn(); Appear(); if (partsOff) { partsOff = false; Lively.DressAll(); foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); } if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
         // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, its neck always under them. Many games keep
         // the figure facing their own way (or turn it back), and looking down the body would stand crosswise. The game never sees the turn: right after the eyes it is back.
         static bool turnedOn; static Vector3 turnPos; static Quaternion turnRot; static Transform turnT; static Vector3 srcRoot, srcHead;

@@ -12,6 +12,7 @@ namespace GUVR
         // name: what it does (games it was made for or seen in)
         AimLead,             // the game camera follows the hand without lagging behind (Golden Light)
         BodyFollowsView,     // first person view: the figure turns with the view
+        BodyOfCamera,        // first person view: the figure the camera hangs on is the player, not a companion that walks along (Phoning Home)
         CalmCamera,          // first person view: the game camera only follows while something is aimed at
         CalmTurns,           // third person: the view does not swing along when the game turns its camera
         DrawnCross,          // a flat crosshair a script of the game draws right into the picture is left out (Valley)
@@ -26,7 +27,9 @@ namespace GUVR
         HandsBack,           // after a real gamepad or mouse the VR pointer comes back as soon as the hand points somewhere (The Inquisitor)
         HdrpLayers,          // HDRP: a camera that keeps the picture before it does not hide the world, and draws only once (REVEIL, looking at things)
         HeadEars,            // hearing follows the head
+        HeadParts,           // first person view: eyes, glasses and hats that hang on the head as objects of their own go with it (The Inquisitor, eyeballs)
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
+        HeadlessBones,       // a figure without a bone called head: the bone that carries its eyes, or the last one of the neck (Phoning Home, robot)
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
         HelperCameras,       // cameras that prepare pictures for the main camera look where the head looks
         HideBySkin,          // hiding the body takes off its materials instead of switching it off, the game does not notice
