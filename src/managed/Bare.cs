@@ -63,6 +63,9 @@ namespace GUVR
         // GameObject[]", the waking up scene of Soul Axiom broke off and the player stood still for good. So it is loaded only at the moment something is really missing.
         [System.Runtime.InteropServices.DllImport("guvr_loader", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)] static extern int guvr_rescue();
         public static bool Rescued; public static void Need() { if (Rescued) return; Rescued = true; Native.guvr_log("Unity's native functions loaded: " + guvr_rescue()); }
+#if DEV
+        public static void TestRescue() { Need(); try { Native.guvr_log("rescue test: frame rate " + Nat.Rate() + " = " + FrameRate + ", detail " + Nat.Lod().Txt("F2") + " = " + LodBias.Txt("F2") + ", cameras " + Nat.All().Length); } catch (Exception e) { Native.guvr_log("rescue test failed: " + e); } }
+#endif
         static readonly bool before52 = Before52(); static bool Before52() { string[] v = Application.unityVersion.Split('.'); int a, b; return v.Length > 1 && int.TryParse(v[0], out a) && int.TryParse(v[1], out b) && (a < 5 || a == 5 && b < 2); }
         static bool noRender, noAll, noAspect, noPath, noOcc, noBlit, noBlitM, noEvent, noNative, noVertex, noSrgb, noDepth, noVSync, noLod, noAniso, noShadow, noRate, noKey, noVisible, noShared, noTag, noPng;
 

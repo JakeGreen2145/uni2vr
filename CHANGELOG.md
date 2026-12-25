@@ -32,6 +32,8 @@
 - A gamepad no longer switches the VR controllers off while you hold them. Virtual gamepads (e.g. Virtual Desktop's gamepad emulation) are recognized and left out.
 - "Press any key" also accepts the controller, for games that ignored gamepad buttons there (e.g. Doorways: Prelude).
 - Aiming no longer trembles in games that react late to the stick (e.g. Scanner Sombre).
+- Fixed characters that could not move and scenes that never ended in games made with PlayMaker (e.g. Soul Axiom).
+- Input Device "Gamepad" in games that cannot look around with the gamepad: the mouse aims, so the pointer follows the hand (e.g. Internet Cafe Simulator).
 - Trigger and grip of the pointing hand reach the gamepad in third person games that never hide their mouse cursor (e.g. Shadow Puppeteer).
 - Button and keyboard mapping: nothing can be assigned twice any more, the entry that had it before becomes empty. Each list has a "Default Mapping" button.
 - Menu buttons can be pressed even if a Windows dialog lies over the game (e.g. the firewall question).
@@ -40,6 +42,8 @@
 
 **Picture**
 - Menus and HUD are much smoother and easier to read, the in-game menu too: Uni2VR now shrinks them itself to the size the headset shows, instead of leaving that to the headset software.
+- The dot at the end of the beam always looks the same size, and lies on what can be seen instead of on invisible borders around objects.
+- Distant 3D skies stay behind the scenery from the first moment (e.g. Through the Woods).
 - Menu Blur off also reaches blur that is part of a bigger effect (e.g. Layers of Fear).
 - Show HUD off now also works in games that keep a mouse cursor or buttons on the screen while playing, takes effect while the in-game menu is open, and also hides HUDs with a camera of their own. Menus still appear.
 - Games that draw a small, coarse picture first and stretch it over the screen now appear in 3D at full resolution, with their menus on the panel, instead of as a flat window (e.g. A Short Hike).
