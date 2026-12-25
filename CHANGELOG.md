@@ -70,6 +70,7 @@
 - No more regular stutters in games with very large worlds.
 - Walking is smooth in more games (e.g. The Story of Henry Bishop).
 - Fixed a freeze in Direct3D 9 games that filled their memory (e.g. Shadow Puppeteer).
+- Fixed a crash with SteamVR in games whose own VR is switched on, e.g. by files another VR mod left behind (e.g. Return of the Obra Dinn, Eastshade, Verlet Swing).
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 

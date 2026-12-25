@@ -351,7 +351,7 @@ namespace GUVR
         static bool KeyHeld(KeyCode k) { try { return Input.GetKey(k); } catch (Exception) { return false; } }   // for the log only; refused by games on the new input system alone
         void Frame()
         {
-            Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); int state = Native.guvr_poll();
+            Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); int state = GameVr.Gone() ? Native.guvr_poll() : 0;
             if (state == 1 && !Setup()) { UiHome(); return; }
             if (state == 0 || state == 3) { UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); Native.guvr_status("Headset disconnected, waiting"); } return; }
             Effects.FrameLimits();

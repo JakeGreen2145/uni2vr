@@ -33,6 +33,7 @@ namespace GUVR
         HeadEars,            // hearing follows the head
         HeadParts,           // first person view: eyes, glasses and hats that hang on the head as objects of their own go with it (The Inquisitor, eyeballs)
         GrassView,           // grass drawn by the graphics card (Advanced Terrain Grass) is sorted out by the view of the headset, not by the flat camera the hand turns (Sons of the Forest)
+        GameVrOff,           // the game runs VR of its own, or a leftover VR mod switched it on: it lets go of the headset before we connect, else both crash in SteamVR (Eastshade, Obra Dinn, Verlet Swing)
         GiantWeapons,        // weapons built many times too large far in front of the camera become as large as a hand holds them (Slime Rancher)
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeadlessBones,       // a figure without a bone called head: the bone that carries its eyes, or the last one of the neck (Phoning Home, robot)
