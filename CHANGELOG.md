@@ -28,7 +28,7 @@
 - The view stays calm during scripted rides, and walking no longer trembles in games that move in slow physics steps.
 - Seated scenes are recognized as first person, with the correct eye height.
 - The view stays calm in vehicles that shake or stutter while driving or flying (e.g. Morphite).
-- Virtual Desktop's gamepad emulation is recognized: the virtual gamepad no longer switches the VR controllers off.
+- A gamepad no longer switches the VR controllers off while you hold them. Virtual gamepads (e.g. Virtual Desktop's gamepad emulation) are recognized and left out.
 - "Press any key" also accepts the controller, for games that ignored gamepad buttons there (e.g. Doorways: Prelude).
 - Aiming no longer trembles in games that react late to the stick (e.g. Scanner Sombre).
 - Menu buttons can be pressed even if a Windows dialog lies over the game (e.g. the firewall question).
