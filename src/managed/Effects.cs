@@ -171,6 +171,19 @@ namespace GUVR
         static void BlurOut() { was.Clear(); if (!blurOff) return; for (int i = blurry.Count - 1; i >= 0; i--) { MonoBehaviour b = blurry[i]; if (b == null) { blurry.RemoveAt(i); continue; } Info n; if (!b.enabled || !types.TryGetValue(Ty.Of(b), out n)) continue; foreach (FieldInfo f in n.blurs) { float v = (float)f.GetValue(b); if (v == 0) continue; Was w = new Was(); w.b = b; w.f = f; w.v = v; was.Add(w); f.SetValue(b, 0f); Once("effect off: " + Ty.Of(b).Name + "." + f.Name + " " + v.Txt("F2")); } } }
         public static void AfterEyes() { foreach (Was w in was) if (w.b != null) w.f.SetValue(w.b, w.v); was.Clear(); }
         public static void BeforeEyes() { BlurOut(); for (int i = killedFx.Count - 1; i >= 0; i--) { if (killedFx[i].o == null) killedFx.RemoveAt(i); else if ((bool)killedFx[i].active.GetValue(killedFx[i].o)) { killedFx[i].active.SetValue(killedFx[i].o, false); Once("effect came back, off again: " + Ty.Of(killedFx[i].o).Name); } } for (int i = killed.Count - 1; i >= 0; i--) { if (killed[i] == null) { killed.RemoveAt(i); continue; } if (killed[i].enabled) killed[i].enabled = false; } for (int i = layers.Count - 1; i >= 0; i--) { if (layers[i] == null) { layers.RemoveAt(i); continue; } if (Live.Is(layers[i])) AntiAliasing(layers[i], Ty.Of(layers[i])); } }
+        // Games leave shaders out of the build that they never use themselves. Post Processing v2 then draws nothing at all with the missing one: a black world (CyberHook). SMAA has seven steps there.
+        static readonly Dictionary<Type, FieldInfo> resources = new Dictionary<Type, FieldInfo>(); static readonly Dictionary<Shader, bool> smaa = new Dictionary<Shader, bool>();
+        static bool SmaaThere(MonoBehaviour b, Type t)
+        {
+            FieldInfo r; if (!resources.TryGetValue(t, out r)) resources[t] = r = t.GetField("m_Resources", All); if (r == null) return true;   // another pipeline
+            try
+            {
+                object res = r.GetValue(b); FieldInfo sf = res == null ? null : Ty.Of(res).GetField("shaders", All); object all = sf == null ? null : sf.GetValue(res); FieldInfo xf = all == null ? null : Ty.Of(all).GetField("subpixelMorphologicalAntialiasing", All); if (xf == null) return true;
+                Shader s = xf.GetValue(all) as Shader; if (s == null) return false; bool ok; if (smaa.TryGetValue(s, out ok)) return ok;
+                Material m = new Material(s); ok = s.isSupported && m.passCount >= 7; Native.guvr_log("SMAA of the game: " + m.passCount + " steps" + (ok ? "" : ", left out of the game, not used")); UnityEngine.Object.Destroy(m); smaa[s] = ok; return ok;
+            }
+            catch (Exception e) { Once("SMAA of the game: " + e.Message); return true; }
+        }
         // Post Processing v2, URP, HDRP: temporal anti-aliasing mixes both eyes
         static void AntiAliasing(MonoBehaviour b, Type t)
         {
@@ -179,7 +192,7 @@ namespace GUVR
             {
                 FieldInfo f = t.GetField(n, All); PropertyInfo p = t.GetProperty(n, All); Type e = f != null ? f.FieldType : p != null ? p.PropertyType : null; if (e == null || !e.IsEnum) continue;
                 object v = f != null ? f.GetValue(b) : p.GetValue(b, null); if (!Norm(v.ToString()).StartsWith("temporal")) return;
-                string pick = null; foreach (string k in Enum.GetNames(e)) if (Norm(k).StartsWith("subpixel")) pick = k; if (pick == null) foreach (string k in Enum.GetNames(e)) if (k == "None") pick = k; if (pick == null) return;
+                string pick = null; if (SmaaThere(b, t)) foreach (string k in Enum.GetNames(e)) if (Norm(k).StartsWith("subpixel")) pick = k; if (pick == null) foreach (string k in Enum.GetNames(e)) if (k == "None") pick = k; if (pick == null) return;
                 Remember("temporal", b, n, delegate { if (f != null) f.SetValue(b, v); else p.SetValue(b, v, null); }); object o = Ty.Parse(e, pick); if (f != null) f.SetValue(b, o); else p.SetValue(b, o, null); Once("anti-aliasing: temporal -> " + pick); return;
             }
         }

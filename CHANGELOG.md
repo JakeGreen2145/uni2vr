@@ -41,6 +41,7 @@
 - Menu Blur off also reaches blur that is part of a bigger effect (e.g. Layers of Fear).
 - Show HUD off now also works in games that keep a mouse cursor or buttons on the screen while playing, takes effect while the in-game menu is open, and also hides HUDs with a camera of their own. Menus still appear.
 - Games that draw a small, coarse picture first and stretch it over the screen now appear in 3D at full resolution, with their menus on the panel, instead of as a flat window (e.g. A Short Hike).
+- Fixed a black world with a working menu in games that lack a shader for anti-aliasing (e.g. CyberHook).
 - Grass no longer vanishes when the hand points to the side (e.g. Sons of the Forest).
 - First Person View: eyeballs, glasses and hats go with the hidden head (e.g. The Inquisitor), and a companion is no longer mistaken for the player (e.g. Phoning Home).
 - First Person View and Hide Player Body: fur collars disappear with the character (e.g. Praey for the Gods).
