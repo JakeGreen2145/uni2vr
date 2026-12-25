@@ -1184,7 +1184,8 @@ namespace GUVR
         // A camera of its own for menus may also see other layers (3D things in the menu). It carries a canvas, adds to the picture and neither sees the ordinary world nor holds a model.
         readonly List<Camera> canvasCams = new List<Camera>(), saidCams = new List<Camera>(); void FindCanvasCams(Canvas[] all)
         {
-            canvasCams.Clear(); hangs = false; foreach (Canvas v in all)
+            canvasCams.Clear(); pictureUi.Clear(); hangs = false; if (pictureCam != null) foreach (Canvas v in all) if (v.isRootCanvas && v.enabled && v.renderMode == RenderMode.ScreenSpaceCamera && v.worldCamera != null && v.worldCamera != pictureCam && v.worldCamera.targetTexture == pictureCam.targetTexture && !pictureUi.Contains(v.worldCamera)) pictureUi.Add(v.worldCamera);
+            foreach (Canvas v in all)
             {
                 if (v.isRootCanvas && v.enabled && v.renderMode != RenderMode.ScreenSpaceOverlay && (v.worldCamera != uiCam || v.renderMode == RenderMode.WorldSpace)) hangs = true;
                 Camera c = v.isRootCanvas && v.enabled && v.renderMode == RenderMode.ScreenSpaceCamera ? v.worldCamera : null; if (c == null || c == uiCam || canvasCams.Contains(c) || (c.cullingMask & 1) != 0 || (c.cullingMask & UiLayerMask) == 0 || (c.clearFlags != CameraClearFlags.Depth && c.clearFlags != CameraClearFlags.Nothing)) continue;
@@ -1208,7 +1209,7 @@ namespace GUVR
         Shot MakeShot(Camera c) { Transform t = c.transform; Shot s; s.cam = c; s.pos = s.real = t.position; s.rot = t.rotation; s.lp = t.localPosition; s.lr = t.localRotation; s.rect = c.rect; s.over = IsOverlay(c); s.fov = c.fieldOfView; s.rt = c.targetTexture; return s; }
         // Some games draw the world into a picture of screen size first (Katamari, deliberately coarse pixels) and a 2D camera then shows that picture: in the headset it would be a flat screen.
         // When no camera draws a fresh world picture onto the screen, the eyes take the one that draws the picture, and what shows it is switched off meanwhile.
-        Camera pictureCam; readonly List<Behaviour> shownBy = new List<Behaviour>(); readonly List<Renderer> shownOn = new List<Renderer>(); int pictureAsked; static Type rawImage; static PropertyInfo rawTex; static bool rawSought;
+        readonly List<Camera> inPicture = new List<Camera>(), pictureUi = new List<Camera>(); Camera pictureCam; readonly List<Behaviour> shownBy = new List<Behaviour>(); readonly List<Renderer> shownOn = new List<Renderer>(); int pictureAsked; static Type rawImage; static PropertyInfo rawTex; static bool rawSought;
         void PictureWorld(Camera[] all)
         {
             Camera best = null;
@@ -1225,13 +1226,37 @@ namespace GUVR
                     foreach (Camera c in all)
                     {
                         if (c == null || c == uiCam || c == waker || !c.enabled || c.orthographic || IsUi(c) || c.cullingMask == 0) continue; RenderTexture r = c.targetTexture; if (r == null || r == wakerTo) continue;
-                        float a = r.width * r.height; if (r.width < Screen.width * .3f || Mathf.Abs((float)r.width / Mathf.Max(1, r.height) - aspect) > .15f || a <= area || !Full(c.rect) && c != pictureCam) continue;
-                        if (c != pictureCam && !Shows(r)) continue; best = c; area = a;
+                        float a = r.width * r.height; bool small = r.width < Screen.width * .3f; if (r.width < 128 || Mathf.Abs((float)r.width / Mathf.Max(1, r.height) - aspect) > .15f || a <= area || !Full(c.rect) && c != pictureCam) continue;
+                        if (c != pictureCam && (!Shows(r) || small && !Fills())) continue; best = c; area = a;
                     }
                 }
             }
             if (best != pictureCam) { ShowAgain(); pictureCam = best; if (best != null) { Shows(best.targetTexture); foreach (Behaviour b in shownBy) b.enabled = false; foreach (Renderer r in shownOn) r.enabled = false; Log("the world is drawn into a picture first (" + best.name + ", " + best.targetTexture.width + "x" + best.targetTexture.height + "): the eyes take that camera, the flat picture is switched off (" + (shownBy.Count + shownOn.Count) + ")"); } }
             if (best != null) { world.Insert(0, MakeShot(best)); Hook(best); foreach (Camera u in ui) if (!glass.Contains(u)) glass.Add(u); }   // the menu cameras lay over that picture: their own ground must stay see-through
+            // menus drawn into that same picture go to the panel, below what the screen shows on top of it
+            inPicture.Clear(); if (best != null) { foreach (Camera u in all) if (u != null && u != best && u != uiCam && u != waker && u.enabled && u.cullingMask != 0 && u.targetTexture == best.targetTexture && !Twins.Has(u) && (IsUi(u) || pictureUi.Contains(u))) inPicture.Add(u); for (int i = inPicture.Count - 1; i >= 0; i--) { Camera u = inPicture[i]; ui.Insert(0, u); if (!glass.Contains(u)) glass.Add(u); if (!saidCams.Contains(u)) { saidCams.Add(u); Log("menu inside that picture, goes to the panel: " + u.name); } } }
+        }
+        // A picture much smaller than the window is the world only if it is stretched over all of it (A Short Hike: 384 x 216), else a map or a mirror.
+        bool Fills()
+        {
+#if IL2CPP || UNITY43
+            return false;
+#else
+            Vector3[] p = new Vector3[8];
+            foreach (Behaviour b in shownBy)
+            {
+                RectTransform t = b.transform as RectTransform; if (t == null) continue; Canvas k = null; for (Transform u = t; u != null; u = u.parent) { Canvas x = u.GetComponent<Canvas>(); if (x != null) k = x; } if (k == null) continue;
+                t.GetWorldCorners(p); for (int i = 0; i < 4; i++) p[i + 4] = p[i]; if (Wide(p, k.renderMode == RenderMode.ScreenSpaceOverlay ? null : k.worldCamera)) return true;
+            }
+            foreach (Renderer x in shownOn) { Vector3 a = x.bounds.min, z = x.bounds.max; for (int i = 0; i < 8; i++) p[i] = new Vector3((i & 1) == 0 ? a.x : z.x, (i & 2) == 0 ? a.y : z.y, (i & 4) == 0 ? a.z : z.z); foreach (Camera u in ui) if (u != null && (u.cullingMask & 1 << x.gameObject.layer) != 0 && Wide(p, u)) return true; }
+            return false;
+#endif
+        }
+        // do these corners reach over nearly the whole screen?
+        static bool Wide(Vector3[] p, Camera c)
+        {
+            float x0 = 9, y0 = 9, x1 = -9, y1 = -9; foreach (Vector3 q in p) { Vector3 v = c == null ? new Vector3(q.x / Screen.width, q.y / Screen.height, 0) : c.WorldToViewportPoint(q); x0 = Mathf.Min(x0, v.x); x1 = Mathf.Max(x1, v.x); y0 = Mathf.Min(y0, v.y); y1 = Mathf.Max(y1, v.y); }
+            return Mathf.Min(x1, 1) - Mathf.Max(x0, 0) > .8f && Mathf.Min(y1, 1) - Mathf.Max(y0, 0) > .8f;
         }
         // who shows this picture: a RawImage of the UI or a material of a mesh. Without either it is no screen (a map, a mirror, a reflection).
         bool Shows(RenderTexture r)
@@ -1719,7 +1744,9 @@ namespace GUVR
             }
             canvases.RemoveAll(delegate(Canvas c) { return c == null; });
             if (!askedScreen) { askedScreen = true; OnScreen = Cfg.S("UiFrom", "auto") == "screen" || Cfg.S("UiFrom", "auto") == "auto" && Quality.Homemade; if (OnScreen) Log("the game has a render pipeline of its own, menus are taken from its window"); }
-            Canvas[] every = FindObjectsOfType<Canvas>(); FindCanvasCams(every); Pinned.Scan(every, uiCam, canvasCams); foreach (Canvas c in every)
+            Canvas[] every = FindObjectsOfType<Canvas>();
+            if (Cfg.B("Debug", false) && Time.unscaledTime > nextTree) { nextTree = Time.unscaledTime + 10; foreach (Canvas v in every) { string path = v.name; for (Transform u = v.transform.parent; u != null; u = u.parent) path = u.name + "/" + path; Log("canvas " + path + " root " + v.isRootCanvas + " on " + v.enabled + " " + v.renderMode + " cam " + (v.worldCamera == null ? "-" : v.worldCamera.name + (v.worldCamera.targetTexture != null ? " (picture)" : "")) + (v.worldCamera == null ? "" : " [on " + v.worldCamera.enabled + " mask " + v.worldCamera.cullingMask.ToString("X") + " depth " + v.worldCamera.depth + " " + v.worldCamera.clearFlags + " ortho " + v.worldCamera.orthographic + (v.worldCamera.targetTexture != null ? " to " + v.worldCamera.targetTexture.name + " " + v.worldCamera.targetTexture.width + " same " + (pictureCam != null && pictureCam.targetTexture == v.worldCamera.targetTexture) : "") + "]") + " layer " + v.gameObject.layer + " plane " + v.planeDistance + " order " + v.sortingOrder + " at " + v.transform.position.Txt("F2") + " scale " + v.transform.lossyScale.x.Txt("F4") + " shows " + v.GetComponentsInChildren<CanvasRenderer>().Length); } }
+            FindCanvasCams(every); Pinned.Scan(every, uiCam, canvasCams); foreach (Canvas c in every)
             {
                 if (!c.isRootCanvas || c.renderMode != RenderMode.ScreenSpaceOverlay) continue;
                 if (OnScreen) { if (!canvases.Contains(c)) canvases.Add(c); continue; }
@@ -1731,7 +1758,7 @@ namespace GUVR
         }
         static readonly PropertyInfo hdrProp = typeof(Camera).GetProperty("allowHDR") ?? typeof(Camera).GetProperty("hdr");
         void RestoreCanvases() { Pixels.Release(); if (OnScreen) Native.guvr_screen(IntPtr.Zero, IntPtr.Zero); foreach (Canvas c in canvases) if (c != null && c.worldCamera == uiCam) { c.worldCamera = null; c.renderMode = RenderMode.ScreenSpaceOverlay; } canvases.Clear(); }
-        bool whitePhase; int groundFrame; RenderTexture[] grounds; bool askedScreen; public bool OnScreen; public Camera Overlay { get { return uiCam; } }
+        float nextTree; bool whitePhase; int groundFrame; RenderTexture[] grounds; bool askedScreen; public bool OnScreen; public Camera Overlay { get { return uiCam; } }
         // Canvases that stay on the window measure in its pixels. Our camera stands so that it sees the same numbers, for everything that asks where a button is.
         bool FromScreen()
         {
@@ -1767,10 +1794,14 @@ namespace GUVR
             List<Camera> flat = flatCams; flat.Clear(); foreach (Camera c in ui) flat.Add(c); bool ours = canvases.Count > 0, stacked = false; if (flat.Count > 0) { if (ours) flat.Add(uiCam); stacked = Fixes.On(Fix.StackedMenus) && Urp.On(flat); } try {
             bool first = film == null; foreach (Camera c in ui)
             {
-                if (stacked && !first) break; CameraClearFlags cf = c.clearFlags; Color bg = c.backgroundColor; bool see = (glass.Contains(c) && Solid(c)) || (first && !Solid(c)), hdr = hdrProp != null && (bool)hdrProp.GetValue(c, null), ms = allowMsaa != null && (bool)allowMsaa.GetValue(c, null); first = false;
-                object[] hd = see && Hdrp.Used ? Hdrp.Clear(c, ground) : null; if (see) { c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = ground; } if (hdr) Allow(hdrProp, c, false); if (ms) Allow(allowMsaa, c, false); c.targetTexture = to;
+                if (stacked && !first) break; CameraClearFlags cf = c.clearFlags; Color bg = c.backgroundColor; bool see = (glass.Contains(c) && Solid(c)) || (first && !Solid(c)), hdr = hdrProp != null && (bool)hdrProp.GetValue(c, null), ms = allowMsaa != null && (bool)allowMsaa.GetValue(c, null); CameraClearFlags on = first || inPicture.Count == 0 ? CameraClearFlags.SolidColor : CameraClearFlags.Depth; first = false;
+                RenderTexture home = c.targetTexture, small = home != null && inPicture.Contains(c) ? home : null, own = null; if (small != null) { own = RenderTexture.GetTemporary(small.width, small.height, 24, RenderTextureFormat.ARGB32); if (on == CameraClearFlags.Depth) Bare.Blit(to, own); } // drawn at the size its layout is made for
+#if !IL2CPP
+                if (own != null) own.filterMode = small.filterMode;
+#endif
+                object[] hd = see && Hdrp.Used ? Hdrp.Clear(c, ground) : null; if (see) { c.clearFlags = on; c.backgroundColor = ground; } if (hdr) Allow(hdrProp, c, false); if (ms) Allow(allowMsaa, c, false); c.targetTexture = own != null ? own : to;
                 /* A camera inside an overlay menu that shows an item there: 20 km below the world, numbers are too coarse for something the size of a hand. It is drawn where the game put it. */ bool inside = false; if (!OnScreen) foreach (Canvas v in canvases) if (v != null && v.worldCamera == uiCam && c.transform.IsChildOf(v.transform)) inside = true; if (inside) Pixels.Home(uiCam, canvases); if (stacked) for (int i = 1; i < flat.Count; i++) Bare.Render(flat[i]); /* draws nothing by itself, but without it Unity does not get the menu ready for a camera in a stack */
-                try { Bare.Render(c); } finally { if (inside) Pixels.Away(uiCam, canvases); c.targetTexture = null; Hdrp.Back(hd); if (see) { c.clearFlags = cf; c.backgroundColor = bg; } if (hdr) Allow(hdrProp, c, true); if (ms) Allow(allowMsaa, c, true); }
+                try { Bare.Render(c); } finally { if (inside) Pixels.Away(uiCam, canvases); c.targetTexture = small; if (own != null) { Bare.Blit(own, to); RenderTexture.active = null; RenderTexture.ReleaseTemporary(own); } Hdrp.Back(hd); if (see) { c.clearFlags = cf; c.backgroundColor = bg; } if (hdr) Allow(hdrProp, c, true); if (ms) Allow(allowMsaa, c, true); }
             }
             foreach (Camera c in insets) { Inset(c, to); first = false; } first = HandMenu(to, ground, first);
             bool oldDrawn = false; foreach (Shot s in world) if (s.cam != null) oldDrawn |= OldGui.Draw(s.cam, to, CrossOff);
