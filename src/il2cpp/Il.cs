@@ -93,6 +93,12 @@ namespace GUVR
             }
             return code.ToArray();
         }
+        // the functions of one class, the ones made inside it included
+        public static IntPtr[] Code(string full)
+        {
+            List<IntPtr> code = new List<IntPtr>(); IntPtr k = Class(full), it = IntPtr.Zero, x; if (k == IntPtr.Zero) return code.ToArray();
+            while ((x = il2cpp_class_get_methods(k, ref it)) != IntPtr.Zero) { IntPtr f = *(IntPtr*)x; if (f != IntPtr.Zero) code.Add(f); } return code.ToArray();
+        }
         public static void Forget() { images = null; classes.Clear(); }
         static IntPtr[] images; public static IntPtr[] Images { get { if (images == null) { UIntPtr n; IntPtr* a = il2cpp_domain_get_assemblies(il2cpp_domain_get(), out n); images = new IntPtr[(int)n]; for (int i = 0; i < images.Length; i++) images[i] = il2cpp_assembly_get_image(a[i]); } return images; } }
         static readonly Dictionary<string, IntPtr> classes = new Dictionary<string, IntPtr>();

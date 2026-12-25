@@ -32,6 +32,7 @@ namespace GUVR
         HdrpLayers,          // HDRP: a camera that keeps the picture before it does not hide the world, and draws only once (REVEIL, looking at things)
         HeadEars,            // hearing follows the head
         HeadParts,           // first person view: eyes, glasses and hats that hang on the head as objects of their own go with it (The Inquisitor, eyeballs)
+        GrassView,           // grass drawn by the graphics card (Advanced Terrain Grass) is sorted out by the view of the headset, not by the flat camera the hand turns (Sons of the Forest)
         GiantWeapons,        // weapons built many times too large far in front of the camera become as large as a hand holds them (Slime Rancher)
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeadlessBones,       // a figure without a bone called head: the bone that carries its eyes, or the last one of the neck (Phoning Home, robot)

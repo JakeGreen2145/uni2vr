@@ -29,5 +29,6 @@ API void guvr_cull_init(void* type) {
 // wide: view-projection of the headset; px, py: zoom of the game camera; pos: its position; nearby: how far it may have moved
 // is this the lens (zoom of a symmetric projection, columns first) or the place of the game camera while the game works?
 bool CullLens(const float* p) { return g_active && fabsf(p[0] - g_px) < g_px * .05f && fabsf(p[5] - g_py) < g_py * .05f; }
+bool CullActive() { return g_active != 0; }
 bool CullPlace(const float* v) { if (!g_active) return false; float d = 0; for (int i = 0; i < 3; i++) { float p = -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]) - g_pos[i]; d += p * p; } return d <= g_near * g_near; }
 API void guvr_cull(int on, const float* wide, float px, float py, const float* pos, float nearby) { if (on && wide && pos) { memcpy(g_wide, wide, sizeof g_wide); g_px = px; g_py = py; memcpy(g_pos, pos, sizeof g_pos); g_near = nearby; } InterlockedExchange(&g_active, on && o_planes ? 1 : 0); }

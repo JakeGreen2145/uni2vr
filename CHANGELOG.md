@@ -36,6 +36,7 @@
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
+- Grass no longer vanishes when the hand points to the side (e.g. Sons of the Forest).
 - First Person View: eyeballs, glasses and hats go with the hidden head (e.g. The Inquisitor), and a companion is no longer mistaken for the player (e.g. Phoning Home).
 - First Person View and Hide Player Body: fur collars disappear with the character (e.g. Praey for the Gods).
 - The in-game menu and the HUD panel have smooth lines and outlines instead of jagged ones (mipmaps, clear edge).
