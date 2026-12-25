@@ -21,10 +21,10 @@ namespace GUVR
 
 namespace GUVR.App
 {
-    enum Kind { Tab, Section, Note, Choice, Slider, Pair, Effect }
+    enum Kind { Tab, Section, Note, Choice, Slider, Pair, Effect, Button }
     class Item
     {
-        public Kind kind; public string label, key, def, help; public string[] vals, names; public float min, max, step, mul; public string unit; public Cond show; public Item second; public bool full; public int col = -1; public float knob = -1;
+        public Kind kind; public string label, key, def, help; public string[] vals, names; public float min, max, step, mul; public string unit; public Cond show; public Item second; public bool full; public int col = -1, set; public float knob = -1;
         public bool Check { get { return kind == Kind.Effect || (kind == Kind.Choice && vals.Length == 2 && Options.IsSwitchValue(vals[0], vals[1])); } }
         public IEnumerable<string> Keys { get { if (key != null && kind != Kind.Effect) yield return key; if (second != null) yield return second.key; } }
     }
@@ -32,7 +32,7 @@ namespace GUVR.App
     // all options on one sheet that scrolls
     class Sheet : Control
     {
-        public readonly List<Item> Items = new List<Item>(); public Func<Item, bool> Own = i => false; public Action<string, string> Put = (k, v) => { }; public Action<Item> Undo = i => { }; public event Action<string> Help;
+        public readonly List<Item> Items = new List<Item>(); public Func<Item, bool> Own = i => false; public Action<string, string> Put = (k, v) => { }; public Action<Item> Undo = i => { }; public Action<int> Defaults = n => { }; Item sure; public event Action<string> Help;
         struct Cell { public Item i; public RectangleF r; }
         readonly List<Cell> cells = new List<Cell>(); float scroll, total, k = 1; Item hot, drag, nudge; int part, nudgeDir; Point mouse; bool bar; float barAt; readonly Timer repeat = new Timer { Interval = 380 }, slide = new Timer { Interval = 15 };
         Font bold, head, small; string tipNow, tipShown;
@@ -72,7 +72,7 @@ namespace GUVR.App
         void SetIndex(Item i, int n)
         {
             n = (n + i.names.Length) % i.names.Length; if (i.kind == Kind.Effect) { List<string> k = Kept(); k.Remove(i.key); if (n == 1) k.Add(i.key); Put("KeepEffects", string.Join(",", k)); return; }
-            if (Bind.Mine(i.key)) { string o = Bind.Assign(i.key, i.vals[n], (a, b) => Put(a, b)); if (o != null) { string[] p = o.Split('|'); Help?.Invoke(Lang.F("Swapped, so that nothing is assigned twice: {0}", Lang.T(p[0]) + " → " + Lang.T(p[1]))); } return; }
+            if (Bind.Mine(i.key)) { string o = Bind.Assign(i.key, i.vals[n], (a, b) => Put(a, b)); if (o != null) Help?.Invoke(Lang.F("“{0}” had this before and is empty now.", Lang.T(o))); return; }
             Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(i);
         }
         void SetNum(Item i, float v) { v = Math.Max(i.min, Math.Min(i.max, (float)Math.Round(v / i.step) * i.step)); if (Math.Abs(v - Num(i)) < i.step * .01f) return; Put(i.key, v.ToString("0.####", CultureInfo.InvariantCulture)); }
@@ -100,6 +100,7 @@ namespace GUVR.App
                 if (i.kind == Kind.Tab) { Theme.Text(g, Lang.T(i.label), head, new RectangleF(r.X + 2 * k, r.Y, r.Width, r.Height - 8 * k), Theme.Fg, Theme.Left); using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, r.X, r.Bottom - 6 * k, r.Right, r.Bottom - 6 * k); continue; }
                 if (i.kind == Kind.Section) { Theme.Text(g, Lang.T(i.label).ToUpper(), small, new RectangleF(r.X + 4 * k, r.Y + 8 * k, r.Width, r.Height - 8 * k), Theme.Accent2, Theme.Left); continue; }
                 if (i.kind == Kind.Note) { if (!string.IsNullOrEmpty(i.label)) Theme.Text(g, Lang.T(i.label), Font, new RectangleF(r.X + 10 * k, r.Y, r.Width - 12 * k, r.Height), Theme.Dim, Theme.Left); continue; }
+                if (i.kind == Kind.Button) { Theme.Fill(g, new RectangleF(r.X, r.Y + 3 * k, r.Width, r.Height - 6 * k), on ? Theme.Mix(Theme.Accent, Color.White, .15f) : Theme.Accent, Theme.Radius * k); Theme.Text(g, Lang.T(i.label), bold, r, Color.White, Theme.Center); continue; }
                 Theme.Fill(g, new RectangleF(r.X, r.Y + 2 * k, r.Width, r.Height - 4 * k), on ? Theme.Hover : Theme.Surface, Theme.Radius * k);
                 bool mine = Own(i); RectangleF a = Ctl(c); float lw = a.X - r.X - ((mine ? 42 : 16) + (i.kind == Kind.Slider && Options.HasZero(i.key) ? 28 : 0)) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Changed(i) ? Theme.Mix(Theme.Fg, Theme.Warn, .7f) : Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
                 if (mine) { RectangleF u = UndoBox(c); bool uh = on && part == 9; if (uh) Theme.Fill(g, u, Theme.Raised, 4 * k); Theme.Text(g, "×", Font, u, uh ? Theme.Fg : Theme.Dim, Theme.Center); }
@@ -139,7 +140,7 @@ namespace GUVR.App
         {
             pt = 0; c = default(Cell); foreach (Cell q0 in cells)
             {
-                Cell q = Shown(q0); if (!q.r.Contains(p) || q.i.kind == Kind.Tab || q.i.kind == Kind.Section || q.i.kind == Kind.Note) continue; c = q; RectangleF a = Ctl(q);
+                Cell q = Shown(q0); if (!q.r.Contains(p) || q.i.kind == Kind.Tab || q.i.kind == Kind.Section || q.i.kind == Kind.Note) continue; c = q; RectangleF a = Ctl(q); if (q.i.kind == Kind.Button) { pt = 2; return true; }
                 if (Own(q.i) && UndoBox(q).Contains(p)) { pt = 9; return true; }
                 if (q.i.kind == Kind.Slider && Options.HasZero(q.i.key) && ZeroBox(q).Contains(p)) { pt = 4; return true; }
                 if (q.i.kind == Kind.Slider) { RectangleF t = Track(a); pt = p.X >= a.X && p.X < t.X - 4 * k ? 1 : p.X > t.Right + 4 * k && p.X < t.Right + 12 * k + NudgeW ? 3 : p.X >= t.X - 4 * k && p.X <= t.Right + 4 * k ? 2 : 0; return true; }
@@ -160,7 +161,7 @@ namespace GUVR.App
             if (bar) { float h = Math.Max(30 * k, Height * Height / total); scroll = Math.Max(0, Math.Min(Room, (e.Y - barAt) / Math.Max(1, Height - h) * Room)); Invalidate(); return; }
             if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, Options.ValueAt((e.X - t.X) / t.Width, drag.min, drag.max, drag.step)); } Invalidate(); return; }
             Cell c; int pt; Item was = hot; int wp = part; hot = Find(e.Location, out c, out pt) ? c.i : null; part = pt; Cursor = hot != null && pt > 0 ? Cursors.Hand : Cursors.Default;
-            if (hot != was || (part == 9) != (wp == 9) || (part == 4) != (wp == 4)) Help?.Invoke(hot == null ? "" : pt == 4 ? Lang.T("Sets the value back to 0.") : pt == 9 ? Lang.T(Profile.ForGame ? "Remove this profile's own value. Then the setting for all games applies again." : "Back to the default value.") : Lang.T(hot.help));
+            if (hot != was) sure = null; if (hot != was || (part == 9) != (wp == 9) || (part == 4) != (wp == 4)) Help?.Invoke(hot == null ? "" : pt == 4 ? Lang.T("Sets the value back to 0.") : pt == 9 ? Lang.T(Profile.ForGame ? "Remove this profile's own value. Then the setting for all games applies again." : "Back to the default value.") : Lang.T(hot.help));
             if (hot != was || part != wp) Invalidate();
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (drag == null && !bar) { hot = null; Invalidate(); } }
@@ -169,6 +170,7 @@ namespace GUVR.App
             base.OnMouseDown(e); Focus(); if (e.Button != MouseButtons.Left) return;
             if (e.X > Width - BarW - 2 && Room > 0) { float h = Math.Max(30 * k, Height * Height / total), y = scroll / Room * (Height - h); barAt = e.Y >= y && e.Y <= y + h ? e.Y - y : h / 2; bar = true; OnMouseMove(e); return; }
             Cell c; int pt; if (!Find(e.Location, out c, out pt)) return; Item i = c.i;
+            if (i.kind == Kind.Button) { if (sure != i) { sure = i; Help?.Invoke(Lang.T("Sure? Press again.")); } else { sure = null; Defaults(i.set); Help?.Invoke(Lang.T("Defaults restored")); } return; }
             if (pt == 9) { Undo(i); return; }
             if (pt == 4) { SetNum(i, 0); Invalidate(); return; }
             if (i.kind == Kind.Slider) { if (pt == 1 || pt == 3) { nudge = i; nudgeDir = pt == 1 ? -1 : 1; Step(i, nudgeDir); repeat.Interval = 380; repeat.Start(); } else if (pt == 2) { drag = i; OnMouseMove(e); } return; }
@@ -199,6 +201,7 @@ namespace GUVR.App
             title.AutoSize = true; title.Font = new Font(Lang.Font, 13); title.ForeColor = Theme.Fg; title.Margin = new Padding(0, 0, 0, 6); View.Controls.Add(title, 0, 0);
             Panel body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) }; body.Controls.Add(sheet); body.Controls.Add(manual); View.Controls.Add(body, 0, 1);
             sheet.Font = new Font(Lang.Font, 9.25f); sheet.Help += s => help.Text = s; sheet.Put = (k, v) => { Put(k, v); Load(); }; sheet.Own = i => sel() != null && i.Keys.Any(k => own.Get(k) != null && !ProfileText.Same(own.Get(k), ProfileText.General(k, x => rule == null ? null : rule.Get(x), all))); sheet.Undo = i => { foreach (string k in i.Keys) Bind.Assign(k, null, Put); Load(); };
+            sheet.Defaults = set => { foreach (string k in Bind.RowKeys(set)) Put(k, null); Bind.Rest(set, Put); Load(); };
             help.Dock = DockStyle.Fill; help.ForeColor = Theme.Dim; help.Margin = new Padding(2, 6, 0, 4); help.AutoSize = false; View.Controls.Add(help, 0, 2);
             TableLayoutPanel btn = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) }; btn.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); for (int n = 0; n < 3; n++) btn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
             Btn[] bs = { All, Reset, Language }; for (int n = 0; n < 3; n++) { bs[n].Margin = new Padding(n == 0 ? 0 : 4, 0, n == 2 ? 0 : 4, 0); btn.Controls.Add(bs[n], n, 0); } View.Controls.Add(btn, 0, 3);
@@ -222,6 +225,7 @@ namespace GUVR.App
         Item Choose(string label, string key, string def, string text, string[] o) { Item i = New(Kind.Choice, label, key, text); i.def = def; i.vals = o.Select(x => x.Split('|')[0]).ToArray(); i.names = o.Select(x => x.Split('|')[1]).ToArray(); return i; }
         protected override void Slider(string label, string key, float def, float min, float max, float step, float mul, string unit, string text) { Item i = New(Kind.Slider, label, key, text); i.def = def.ToString(CultureInfo.InvariantCulture); i.min = min; i.max = max; i.step = step; i.mul = mul; i.unit = unit; }
         protected override void Pair(string label, string k1, string d1, string k2, string d2, string text, string[] o1, string[] o2) { Item i = Choose(label, k1, d1, text, o1); i.kind = Kind.Pair; Item b = Choose(label, k2, d2, text, o2); sheet.Items.Remove(b); i.second = b; last = i; }
+        protected override void Defaults(string label, string text, int set) { New(Kind.Button, label, null, text).set = set; }
         protected override void Effect(string label, string key, string text) { Item i = New(Kind.Effect, label, key, text); i.names = new[] { "Off", "Game" }; i.vals = new[] { "0", "1" }; }
 
         // ---- values ----

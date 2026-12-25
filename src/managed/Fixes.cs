@@ -58,6 +58,7 @@ namespace GUVR
         OwnGravity,          // small planets: "up" is where the figure has its head (Outer Wilds)
         PadCopies,           // a virtual gamepad that only repeats the VR controllers is no real one: the controllers keep playing (Virtual Desktop's gamepad emulation)
         PadPlays,            // a visible mouse cursor is no menu while the player walks with the gamepad: all buttons go to the game, no keys, no mouse (Too Many Weapons, Tormented Souls)
+        PadShares,           // third person with a mouse cursor that never goes away: trigger and grip of the pointing hand reach the gamepad too, not only the mouse (Shadow Puppeteer)
         PadStays,            // input device "Gamepad": after the stick was used, the pointer sends no mouse until it is really used again (Tormented Souls)
         PadPrompts,          // the game shows the prompts of the device in use
         HandMenu,            // a menu camera the game's script draws, with no world behind it, is drawn to the panel too (title of Gone Home)

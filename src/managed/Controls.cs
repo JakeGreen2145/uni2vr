@@ -224,7 +224,7 @@ namespace GUVR
                 if (picked) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (padClick) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); rx = ry = 0; }
                 else if (hit && !keys && how == "auto" && Native.guvr_pad_known() == 1 && !mouseGame && Mathf.Abs(L(17)) < .35f && Mathf.Abs(L(18)) < .35f && ownCursor.Steer(cursor, dt, out lx, out ly, out atCursor)) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (down && atCursor) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); }
                 else if (hit && stays) { Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); wasNear = false; }
-                else if (hit) { onPointer = true; if (click > .3f || aClick || (cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } Mouse.Free(); bool near = click > .3f || aClick || R(16) > .3f; rig.MoveCursor(cursor, near && !wasNear, (OnlyPad || PadGame) && !near ? b != 0 || Time.unscaledTime < quietTill ? .05f : .012f : 0); if (b != 0 || PadGame && L(17) * L(17) + L(18) * L(18) > .12f) quietTill = Time.unscaledTime + 1.5f; wasNear = near; Native.guvr_mouse_button(0, Again(down) ? 1 : 0); Native.guvr_mouse_button(1, R(16) > .6f || keys && L(15) > .6f ? 1 : 0); /* games for mouse and keys: the left trigger is the right mouse button here too (looking at things, putting them back) */ b &= ~(all & ~Assigned(true, out lt, out rt)); if (real && !OnlyPad) { Wheel(ry); ry = 0; /* sideways it may still turn things the game shows, scrolling only needs up and down */ } }
+                else if (hit) { onPointer = true; if (click > .3f || aClick || (cursor - focusCursor).sqrMagnitude > .0001f) { focusCursor = cursor; Focus(); } Mouse.Free(); bool near = click > .3f || aClick || R(16) > .3f; rig.MoveCursor(cursor, near && !wasNear, (OnlyPad || PadGame) && !near ? b != 0 || Time.unscaledTime < quietTill ? .05f : .012f : 0); if (b != 0 || PadGame && L(17) * L(17) + L(18) * L(18) > .12f) quietTill = Time.unscaledTime + 1.5f; wasNear = near; Native.guvr_mouse_button(0, Again(down) ? 1 : 0); Native.guvr_mouse_button(1, R(16) > .6f || keys && L(15) > .6f ? 1 : 0); /* games for mouse and keys: the left trigger is the right mouse button here too (looking at things, putting them back) */ if (keys || !PadShares(haveWorld, over)) b &= ~(all & ~Assigned(true, out lt, out rt)); if (real && !OnlyPad) { Wheel(ry); ry = 0; /* sideways it may still turn things the game shows, scrolling only needs up and down */ } }
                 else { Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); }
             }
             else if (mode == Mode.Aim)
@@ -301,6 +301,12 @@ namespace GUVR
             if (hit && padUv.x < 0) padUv = at; if (trigger > .12f || hit && (at - padUv).magnitude > .1f) padLast = false; return padLast;
         }
         void PadUsed() { if (!OnlyPad) { padLast = false; return; } if (L(17) * L(17) + L(18) * L(18) > .2f || R(17) * R(17) + R(18) * R(18) > .2f) { if (!padLast) Fixes.May(Fix.PadStays, "the stick was used, the pointer leaves the mouse alone"); padLast = true; padUv = new Vector2(-1, -1); } }
+        // Third person, the game never hides its mouse cursor, and the pointer is on nothing that can be clicked: the trigger and the grip of the pointing hand go to the gamepad as well, not only to the mouse.
+        bool PadShares(bool haveWorld, Component over)
+        {
+            if (over != null || firstPerson || rig.InBody || !haveWorld || Time.timeScale == 0 || UiProbe.menu || UiProbe.flat + UiProbe.world.Count > 0 || rig.cursorInWorld || rig.GameCursor || Native.guvr_pad_known() != 1 || !Fixes.On(Fix.PadShares)) return false;
+            if (R(15) > .3f || R(16) > .3f) Fixes.May(Fix.PadShares, "the cursor is visible without a menu, trigger and grip reach the gamepad too"); return true;
+        }
         bool padPlay; bool PadPlays(bool haveWorld, bool third)
         {
             if (!OnlyPad || !third || !haveWorld || Time.timeScale == 0 || UiProbe.menu || UiProbe.flat + UiProbe.world.Count > 0 || rig.GameCursor || !Fixes.On(Fix.PadPlays)) { padPlay = false; return false; }

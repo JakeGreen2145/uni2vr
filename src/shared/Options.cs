@@ -16,6 +16,7 @@ namespace GUVR
         protected abstract void Slider(string label, string key, float def, float min, float max, float step, float mul, string unit, string help);
         protected abstract void Pair(string label, string k1, string d1, string k2, string d2, string help, string[] o1, string[] o2);
         protected abstract void Effect(string label, string key, string help);
+        protected abstract void Defaults(string label, string help, int set);   // a coloured button at the end of a mapping: all its rows back to the defaults
         protected abstract void Section(string title);   // a heading with a line inside a tab
         protected abstract void Stats();   // resolution per eye and frame rate, where there is a running game to measure
         protected void Toggle(string label, string key, string def, string help) { Choice(label, key, def, help, "0|Off", "1|On"); }
@@ -147,9 +148,9 @@ namespace GUVR
             Toggle("Keyboard Mapping", "KeyMap", "0", "The controllers press keys and move the mouse. The gamepad is off for the game. Only for games without gamepad support.");
             Toggle("Hotkeys", "Switcher", "0", "Toggles important options in game without opening this menu.");
             col = -1; cond = delegate { return Cfg.B("Remap", false) && !Cfg.B("KeyMap", false); }; Note("Left: Touch controller button. Right: what the game receives (Xbox names).");
-            for (int n = 0; n < Bind.PCount; n++) { Choice(Bind.Shown[n], "Map" + Bind.Ids[n], "", "Gamepad button the game receives.", Bind.Pad); }
+            for (int n = 0; n < Bind.PCount; n++) { Choice(Bind.Shown[n], "Map" + Bind.Ids[n], "", "Gamepad button the game receives.", Bind.Pad); } Defaults("Default Mapping", "Sets everything in this list back to the defaults.", 0);
             cond = delegate { return Cfg.B("KeyMap", false); }; Note("All names are the physical Touch controller buttons. Button Mapping has no effect here.");
-            for (int n = 0; n < Bind.PCount + Bind.Sticks.Length; n++) Choice(n < Bind.PCount ? Bind.Shown[n] : Bind.SticksShown[n - Bind.PCount], Bind.KeyName(n), Bind.KeyDefault(n), n < Bind.PCount ? "Key or mouse button the game receives." : "Move Mouse on the right stick turns. When aiming with the hand it turns the view as usual.", n < Bind.PCount ? Bind.Keys : Bind.KeysAxis);
+            for (int n = 0; n < Bind.PCount + Bind.Sticks.Length; n++) Choice(n < Bind.PCount ? Bind.Shown[n] : Bind.SticksShown[n - Bind.PCount], Bind.KeyName(n), Bind.KeyDefault(n), n < Bind.PCount ? "Key or mouse button the game receives." : "Move Mouse on the right stick turns. When aiming with the hand it turns the view as usual.", n < Bind.PCount ? Bind.Keys : Bind.KeysAxis); Defaults("Default Mapping", "Sets everything in this list back to the defaults.", 1);
             Note(""); Slider("Mouse Speed X", "MouseX", 5, 1, 20, 1, 1, "", "For Move Mouse."); Slider("Mouse Speed Y", "MouseY", 5, 1, 20, 1, 1, "", "For Move Mouse."); Slider("Left Stick Deadzone", "DeadL", .24f, 0, .75f, .01f, 100, "%", "How far the stick must move before anything happens."); Slider("Right Stick Deadzone", "DeadR", .12f, 0, .75f, .01f, 100, "%", "How far the stick must move before anything happens."); cond = null;
             cond = delegate { return Cfg.B("Switcher", false); }; Note("Press both buttons together. If one is set to –, the other one is enough. Names: Touch controller.");
             foreach (string o in Bind.Switch) { string[] p = o.Split('|'); Pair(p[2], "Combo" + p[0], "none", "Combo" + p[0] + "2", "none", "The controller vibrates briefly after switching. The game does not receive these buttons.", Bind.Combo, Bind.Combo); Full(); }

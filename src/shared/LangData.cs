@@ -386,7 +386,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Aus: weder Strahl noch Punkt, solange der Controller auf Menüs des Spiels zeigt. Klicken geht weiter. Im Uni2VR-Menü bleibt beides sichtbar.",
             "Sets the value back to 0.", "Setzt den Wert auf 0 zurück.",
             "HUD not hidden", "HUD wird nicht ausgeblendet",
-            "Swapped, so that nothing is assigned twice: {0}", "Getauscht, damit nichts doppelt belegt ist: {0}",
+            "“{0}” had this before and is empty now.", "„{0}“ hatte das vorher und ist jetzt leer.",
+            "Default Mapping", "Standardbelegung",
+            "Sets everything in this list back to the defaults.", "Setzt alles in dieser Liste auf den Standard zurück.",
         };
         static readonly string[] Es = {
             "Display / View", "Pantalla / Vista",
@@ -791,7 +793,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Desactivado: ni rayo ni punto mientras el mando apunta a los menús del juego. Se puede seguir haciendo clic. El menú de Uni2VR conserva ambos.",
             "Sets the value back to 0.", "Vuelve a poner el valor en 0.",
             "HUD not hidden", "El HUD no se oculta",
-            "Swapped, so that nothing is assigned twice: {0}", "Intercambiado para que nada quede asignado dos veces: {0}",
+            "“{0}” had this before and is empty now.", "«{0}» lo tenía antes y ahora está vacío.",
+            "Default Mapping", "Asignación predeterminada",
+            "Sets everything in this list back to the defaults.", "Restablece todo en esta lista a los valores predeterminados.",
         };
         static readonly string[] Fr = {
             "Display / View", "Affichage / Vue",
@@ -1197,7 +1201,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Désactivé : ni rayon ni point quand la manette pointe vers les menus du jeu. Le clic fonctionne toujours. Le menu Uni2VR garde les deux.",
             "Sets the value back to 0.", "Remet la valeur à 0.",
             "HUD not hidden", "HUD non masqué",
-            "Swapped, so that nothing is assigned twice: {0}", "Échangé pour que rien ne soit attribué deux fois : {0}",
+            "“{0}” had this before and is empty now.", "« {0} » l’avait avant et est maintenant vide.",
+            "Default Mapping", "Affectation par défaut",
+            "Sets everything in this list back to the defaults.", "Rétablit les valeurs par défaut de toute cette liste.",
         };
         static readonly string[] It = {
             "Display / View", "Schermo / Vista",
@@ -1582,7 +1588,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Disattivato: né raggio né punto mentre il controller punta ai menu del gioco. Il clic funziona comunque. Il menu di Uni2VR li mantiene entrambi.",
             "Sets the value back to 0.", "Riporta il valore a 0.",
             "HUD not hidden", "HUD non nascosto",
-            "Swapped, so that nothing is assigned twice: {0}", "Scambiato, così nulla è assegnato due volte: {0}",
+            "“{0}” had this before and is empty now.", "“{0}” lo aveva prima e ora è vuoto.",
+            "Default Mapping", "Assegnazione predefinita",
+            "Sets everything in this list back to the defaults.", "Riporta tutto in questo elenco ai valori predefiniti.",
         };
         static readonly string[] Ja = {
             "Display / View", "ディスプレイ / ビュー",
@@ -1970,7 +1978,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "オフ: コントローラーがゲームのメニューを指している間、ビームも点も表示しません。クリックは可能です。Uni2VR のメニューでは両方表示されます。",
             "Sets the value back to 0.", "値を0に戻します。",
             "HUD not hidden", "HUDが非表示にならない",
-            "Swapped, so that nothing is assigned twice: {0}", "重複を避けるため入れ替えました：{0}",
+            "“{0}” had this before and is empty now.", "以前の割り当て先「{0}」は空になりました。",
+            "Default Mapping", "標準の割り当て",
+            "Sets everything in this list back to the defaults.", "このリストをすべて標準に戻します。",
         };
         static readonly string[] Ko = {
             "Display / View", "디스플레이 / 보기",
@@ -2358,7 +2368,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "끔: 컨트롤러가 게임 메뉴를 가리킬 때 빔과 점을 표시하지 않습니다. 클릭은 계속 됩니다. Uni2VR 메뉴에서는 둘 다 표시됩니다.",
             "Sets the value back to 0.", "값을 0으로 되돌립니다.",
             "HUD not hidden", "HUD가 숨겨지지 않음",
-            "Swapped, so that nothing is assigned twice: {0}", "중복 지정을 막기 위해 서로 바꿨습니다: {0}",
+            "“{0}” had this before and is empty now.", "이전에 지정되어 있던 “{0}”은(는) 이제 비어 있습니다.",
+            "Default Mapping", "기본 배치",
+            "Sets everything in this list back to the defaults.", "이 목록의 모든 항목을 기본값으로 되돌립니다.",
         };
         static readonly string[] Pl = {
             "Display / View", "Ekran / Widok",
@@ -2743,7 +2755,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Wył.: ani promienia, ani punktu, gdy kontroler wskazuje menu gry. Klikanie nadal działa. W menu Uni2VR oba pozostają widoczne.",
             "Sets the value back to 0.", "Przywraca wartość 0.",
             "HUD not hidden", "HUD się nie ukrywa",
-            "Swapped, so that nothing is assigned twice: {0}", "Zamieniono, aby nic nie było przypisane dwa razy: {0}",
+            "“{0}” had this before and is empty now.", "„{0}” miało to wcześniej i jest teraz puste.",
+            "Default Mapping", "Domyślne przypisanie",
+            "Sets everything in this list back to the defaults.", "Przywraca wartości domyślne na całej tej liście.",
         };
         static readonly string[] Pt = {
             "Display / View", "Tela / Visão",
@@ -3129,7 +3143,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Desligado: nem raio nem ponto enquanto o controle aponta para os menus do jogo. Clicar continua funcionando. O menu do Uni2VR mantém os dois.",
             "Sets the value back to 0.", "Repõe o valor em 0.",
             "HUD not hidden", "HUD não é ocultado",
-            "Swapped, so that nothing is assigned twice: {0}", "Trocado para que nada fique atribuído duas vezes: {0}",
+            "“{0}” had this before and is empty now.", "“{0}” tinha isto antes e agora está vazio.",
+            "Default Mapping", "Atribuição padrão",
+            "Sets everything in this list back to the defaults.", "Repõe tudo nesta lista para o padrão.",
         };
         static readonly string[] Ro = {
             "Display / View", "Afișare / Vedere",
@@ -3514,7 +3530,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Oprit: nici rază, nici punct cât timp controlerul indică spre meniurile jocului. Clicul funcționează în continuare. Meniul Uni2VR le păstrează pe amândouă.",
             "Sets the value back to 0.", "Readuce valoarea la 0.",
             "HUD not hidden", "HUD-ul nu se ascunde",
-            "Swapped, so that nothing is assigned twice: {0}", "Schimbate între ele, ca nimic să nu fie atribuit de două ori: {0}",
+            "“{0}” had this before and is empty now.", "„{0}” avea asta înainte și acum este gol.",
+            "Default Mapping", "Atribuire implicită",
+            "Sets everything in this list back to the defaults.", "Readuce totul din această listă la valorile implicite.",
         };
         static readonly string[] Ru = {
             "Display / View", "Экран / Вид",
@@ -3902,7 +3920,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Выкл.: ни луча, ни точки, пока контроллер указывает на меню игры. Нажатия работают. В меню Uni2VR видны оба.",
             "Sets the value back to 0.", "Возвращает значение к 0.",
             "HUD not hidden", "HUD не скрывается",
-            "Swapped, so that nothing is assigned twice: {0}", "Поменялись местами, чтобы ничего не было назначено дважды: {0}",
+            "“{0}” had this before and is empty now.", "Раньше это было у «{0}», теперь там пусто.",
+            "Default Mapping", "Назначение по умолчанию",
+            "Sets everything in this list back to the defaults.", "Возвращает всё в этом списке к значениям по умолчанию.",
         };
         static readonly string[] Tr = {
             "Display / View", "Ekran / Görünüm",
@@ -4290,7 +4310,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Kapalı: kumanda oyunun menülerine işaret ederken ışın da nokta da görünmez. Tıklama çalışmaya devam eder. Uni2VR menüsünde ikisi de kalır.",
             "Sets the value back to 0.", "Değeri 0'a döndürür.",
             "HUD not hidden", "HUD gizlenmiyor",
-            "Swapped, so that nothing is assigned twice: {0}", "Hiçbir şey iki kez atanmasın diye yer değiştirildi: {0}",
+            "“{0}” had this before and is empty now.", "Bu daha önce “{0}” üzerindeydi, orası artık boş.",
+            "Default Mapping", "Varsayılan atama",
+            "Sets everything in this list back to the defaults.", "Bu listedeki her şeyi varsayılana döndürür.",
         };
         static readonly string[] Zh = {
             "Display / View", "显示 / 视图",
@@ -4678,7 +4700,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "关：控制器指向游戏菜单时不显示光束和圆点。仍可点击。Uni2VR 菜单中两者保留。",
             "Sets the value back to 0.", "将数值恢复为 0。",
             "HUD not hidden", "HUD 未隐藏",
-            "Swapped, so that nothing is assigned twice: {0}", "已互换，避免重复分配：{0}",
+            "“{0}” had this before and is empty now.", "此前由“{0}”使用，现在那里已清空。",
+            "Default Mapping", "默认分配",
+            "Sets everything in this list back to the defaults.", "将此列表中的所有项目恢复为默认值。",
         };
         static readonly string[] Zt = {
             "Display / View", "顯示 / 檢視",
@@ -5066,7 +5090,9 @@ namespace GUVR
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "關：控制器指向遊戲選單時不顯示光束和圓點。仍可點擊。Uni2VR 選單中兩者保留。",
             "Sets the value back to 0.", "將數值恢復為 0。",
             "HUD not hidden", "HUD 未隱藏",
-            "Swapped, so that nothing is assigned twice: {0}", "已互換，避免重複指派：{0}",
+            "“{0}” had this before and is empty now.", "先前由「{0}」使用，現在那裡已清空。",
+            "Default Mapping", "預設指派",
+            "Sets everything in this list back to the defaults.", "將此清單中的所有項目恢復為預設值。",
         };
         static string[] Table(string c) { switch (c) { case "de": return De; case "es": return Es; case "fr": return Fr; case "it": return It; case "ja": return Ja; case "ko": return Ko; case "pl": return Pl; case "pt": return Pt; case "ro": return Ro; case "ru": return Ru; case "tr": return Tr; case "zh": return Zh; case "zt": return Zt; } return null; }
     }

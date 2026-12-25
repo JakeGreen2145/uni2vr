@@ -64,6 +64,12 @@ namespace GUVR
             for (int n = 0; n < o.Length; n++) { string[] p = o[n].Split('|'); i.vals[n] = p[0]; i.names[n] = p[1]; } return i;
         }
         protected override void Slider(string label, string key, float def, float min, float max, float step, float mul, string unit, string help) { Item i = New(Kind.Slider, label, key, help); i.def = def.ToString(CultureInfo.InvariantCulture); i.min = min; i.max = max; i.step = step; i.mul = mul; i.unit = unit; }
+        // a button that fills its place in the list
+        protected override void Defaults(string label, string help, int set)
+        {
+            Item i = New(Kind.Note, label, null, help); i.kind = Kind.Button;
+            i.act = delegate { if (!resetAsked) { resetAsked = true; Toast("Sure? Press again."); return; } resetAsked = false; Cfg.Reset(Bind.RowKeys(set)); Bind.Rest(set, Cfg.Set); rig.ReadCfg(); Toast("Defaults restored"); };
+        }
         protected override void Button(string label, string help) { New(Kind.Button, label, null, help); }
         string[] Keys() { List<string> k = new List<string>(); foreach (string s in new[] { "KeepEffects", "MenuAt", "AimStickX", "AimStickY", "StickDead", "MenuPad", "NewPad" }) k.Add(s); List<Item> all = new List<Item>(foots); foreach (Tab t in tabs) all.AddRange(t.items); foreach (Item i in all) { if (i.kind == Kind.Choice || i.kind == Kind.Slider || i.kind == Kind.Pair) k.Add(i.key); if (i.second != null) k.Add(i.second.key); } return k.ToArray(); }
         void Toast(string s) { toast = s; toastUntil = Time.unscaledTime + 4 + s.Length / 25f; }   // long messages stay longer
@@ -90,10 +96,9 @@ namespace GUVR
         void SetIndex(Item i, int n)
         {
             if (i.kind == Kind.Tick) { if (!Cfg.Issues.Remove(i.key)) Cfg.Issues.Add(i.key); Cfg.WriteDiagnosis(); return; }
-            n = (n + i.names.Length) % i.names.Length; if (Bind.Mine(i.key)) { string other = Bind.Assign(i.key, i.vals[n], Put); if (other != null) Toast(Swapped(other)); return; } if (i.kind != Kind.Effect) { Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(); return; }
+            n = (n + i.names.Length) % i.names.Length; if (Bind.Mine(i.key)) { string other = Bind.Assign(i.key, i.vals[n], Put); if (other != null) Toast(Lang.F("“{0}” had this before and is empty now.", Lang.T(other))); return; } if (i.kind != Kind.Effect) { Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(); return; }
             List<string> k = new List<string>(Cfg.List("KeepEffects")); k.Remove(i.key); if (n == 1) k.Add(i.key); Put("KeepEffects", string.Join(",", k.ToArray()));
         }
-        static string Swapped(string s) { string[] p = s.Split('|'); return Lang.F("Swapped, so that nothing is assigned twice: {0}", Lang.T(p[0]) + " → " + Lang.T(p[1])); }
         // one combination, one option: the newest one wins
         void Double()
         {
@@ -147,7 +152,7 @@ namespace GUVR
         }
         float Room { get { return Mathf.Max(0, total - (End - Top)); } }
         const float StepW = 172; static float StepX(Cell c, int n) { return c.x + c.w - (c.i.steps.Length - n) * StepW; }   // the five buttons of the rating
-        static float CtlX(Cell c) { if (c.i.kind == Kind.Steps) return StepX(c, 0); return c.x + c.w - (c.i.kind == Kind.Pair ? PairW(c) : Ctl); }
+        static float CtlX(Cell c) { if (c.i.kind == Kind.Steps) return StepX(c, 0); if (c.i.kind == Kind.Button) return c.x; return c.x + c.w - (c.i.kind == Kind.Pair ? PairW(c) : Ctl); }
         static float PairW(Cell c) { return c.i.full ? 2 * Ctl : c.w - 150; }   // two values side by side, in a column too
         // title bar: the buttons in the middle. Footer: the switches on the left.
         float TopX(int n) { return (W - tops.Count * BtnW - (tops.Count - 1) * BtnGap) / 2 + n * (BtnW + BtnGap); }
@@ -173,7 +178,7 @@ namespace GUVR
             stops.Clear(); Stop s = new Stop(); for (int n = 0; n < tops.Count; n++) { s.area = 0; s.n = n; s.row = s.i = tops[n]; s.x = TopX(n); s.y = 9; s.w = BtnW; s.h = 42; stops.Add(s); }
             float tw = (float)W / tabs.Count; for (int n = 0; n < tabs.Count; n++) { s.area = 1; s.n = n; s.row = s.i = null; s.x = n * tw + 3; s.y = TabY; s.w = tw - 6; s.h = TabH; stops.Add(s); }
             List<Cell> l = new List<Cell>(cells); l.Sort(delegate(Cell a, Cell b) { return a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x); }); int k = 0;
-            foreach (Cell c in l) { if (c.i.kind == Kind.Steps) { for (int n = 0; n < c.i.steps.Length; n++) { s.area = 2; s.row = c.i; s.i = c.i.steps[n]; s.n = k++; s.x = StepX(c, n); s.y = c.y + 5; s.w = StepW - 6; s.h = RowH - 10; stops.Add(s); } continue; } if (c.i.kind == Kind.Slider) { s.area = 2; s.row = s.i = c.i; s.y = c.y + RowH / 2 - 14; s.h = 28; s.w = Nudge; if (HasZero(c.i.key)) { s.part = 3; s.n = k++; s.x = CtlX(c) - ZeroX; stops.Add(s); } for (s.part = 1; s.part < 3; s.part++) { s.n = k++; s.x = CtlX(c) + (s.part == 1 ? 0 : Ctl - 96 - Nudge); stops.Add(s); } s.part = 0; continue; } if (c.i.kind != Kind.Tick && c.i.kind != Kind.Choice && c.i.kind != Kind.Effect && c.i.kind != Kind.Pair) continue; s.area = 2; s.row = s.i = c.i; s.n = k++; s.y = c.y + 5; s.h = RowH - 10; float x = CtlX(c); if (c.i.kind == Kind.Pair) { float bw = (PairW(c) - 24) / 2; s.x = x; s.w = bw; stops.Add(s); s.i = c.i.second; s.n = k++; s.x = x + bw + 24; stops.Add(s); } else { if (c.i.check) { s.x = c.x + c.w - 72; s.w = 58; s.y = c.y + 8; s.h = 30; } else { s.x = x; s.w = Ctl - 6; } stops.Add(s); } }
+            foreach (Cell c in l) { if (c.i.kind == Kind.Steps) { for (int n = 0; n < c.i.steps.Length; n++) { s.area = 2; s.row = c.i; s.i = c.i.steps[n]; s.n = k++; s.x = StepX(c, n); s.y = c.y + 5; s.w = StepW - 6; s.h = RowH - 10; stops.Add(s); } continue; } if (c.i.kind == Kind.Slider) { s.area = 2; s.row = s.i = c.i; s.y = c.y + RowH / 2 - 14; s.h = 28; s.w = Nudge; if (HasZero(c.i.key)) { s.part = 3; s.n = k++; s.x = CtlX(c) - ZeroX; stops.Add(s); } for (s.part = 1; s.part < 3; s.part++) { s.n = k++; s.x = CtlX(c) + (s.part == 1 ? 0 : Ctl - 96 - Nudge); stops.Add(s); } s.part = 0; continue; } if (c.i.kind != Kind.Tick && c.i.kind != Kind.Choice && c.i.kind != Kind.Effect && c.i.kind != Kind.Pair && c.i.kind != Kind.Button) continue; s.area = 2; s.row = s.i = c.i; s.n = k++; s.y = c.y + 5; s.h = RowH - 10; float x = CtlX(c); if (c.i.kind == Kind.Pair) { float bw = (PairW(c) - 24) / 2; s.x = x; s.w = bw; stops.Add(s); s.i = c.i.second; s.n = k++; s.x = x + bw + 24; stops.Add(s); } else { if (c.i.kind == Kind.Button) { s.x = c.x; s.w = c.w; } else if (c.i.check) { s.x = c.x + c.w - 72; s.w = 58; s.y = c.y + 8; s.h = 30; } else { s.x = x; s.w = Ctl - 6; } stops.Add(s); } }
             for (int n = 0; n < foots.Count; n++) { s.area = 3; s.n = n; s.row = s.i = foots[n]; s.x = FootX(n); s.y = FootY; s.w = FootWidth(n); s.h = 40; stops.Add(s); }
         }
         // the place in the list; an option that has moved or gone since is found again by itself or by its number
@@ -248,7 +253,7 @@ namespace GUVR
                     if (c.i.kind == Kind.Slider) { float w = Ctl - 96; if (px.x < x + Nudge) { nudge = c.i; nudgeDir = -1; nudgeAt = Time.unscaledTime + .45f; Nudged(c.i, -1); } else if (px.x >= x + w - Nudge && px.x < x + w + 4) { nudge = c.i; nudgeDir = 1; nudgeAt = Time.unscaledTime + .45f; Nudged(c.i, 1); } else if (px.x < x + w) { drag = c.i; dragX = TrackX(x); dragW = TrackW; SetNum(drag, ValueAt((px.x - dragX) / dragW, drag.min, drag.max, drag.step)); } }
                     else if (c.i.kind == Kind.Steps) { int n = Mathf.Clamp((int)((px.x - x) / StepW), 0, c.i.steps.Length - 1); Use(c.i, c.i.steps[n]); }
                     else if (c.i.kind == Kind.Pair) { float bw = (PairW(c) - 24) / 2; if (px.x < x + bw + 12) Pick(c.i, c.i, x, bw); else Pick(c.i, c.i.second, x + bw + 24, bw); }
-                    else if (c.i.check) Use(c.i, c.i); else Pick(c.i, c.i, x, Ctl - 6);
+                    else if (c.i.check || c.i.kind == Kind.Button) Use(c.i, c.i); else Pick(c.i, c.i, x, Ctl - 6);
                     if (!open) return;
                 }
             }
@@ -295,6 +300,7 @@ namespace GUVR
                     if (i.kind == Kind.Note) { Text(c.x + 14, y, c.w - 20, RowH, Lang.T(i.label), 19, 0xFFC4B0FF, 0); continue; }
                     if (i.kind == Kind.Stats) { Text(c.x + 14, y, c.w - 20, RowH, Lang.F("{0} per eye", rig.EyeInfo()) + "     " + Mathf.RoundToInt(fpsShown) + " FPS", 19, Dim, 0); continue; }
                     if (i.kind == Kind.Section) { Native.guvr_menu_text(c.x + 6, y + 4, c.w - 12, RowH - 6, Lang.T(i.label), 21, 0xFFFF8866, 0, 1); Box(c.x + 4, y + RowH - 5, c.w - 8, 2, 0xFF4A3A55, 0); continue; }
+                    if (i.kind == Kind.Button) { Frame(2, 0, i, c.x, y + 4, c.w, RowH - 8, 7); Box(c.x, y + 4, c.w, RowH - 8, on ? 0xFFAB8AFF : Acc, 7); Text(c.x, y, c.w, RowH, Lang.T(i.label), 20, White, 1); continue; }
                     Box(c.x, y + 2, c.w, c.h - 4, on ? 0xF0263550 : 0xC01E222C, 7); Text(c.x + 14, y, c.w - 20, RowH, Lang.T(i.label), 20, Changed(i) ? Other : Fg, 0);
                     if (i.kind == Kind.Steps) { for (int n = 0; n < i.steps.Length; n++) { float sx = StepX(c, n); bool me = Cfg.Runs == n + 1, over = on && In(sx, StepW - 6); Frame(2, 0, i.steps[n], sx, y + 5, StepW - 6, RowH - 10, 7); Box(sx, y + 5, StepW - 6, RowH - 10, me ? Diagnosis.Colors[n] : over ? Hov : Line, 7); Text(sx, y, StepW - 6, RowH, Lang.T(i.steps[n].label), 19, me ? White : Fg, 1); } continue; }
                     if (i.kind == Kind.Pair) { float fw = (PairW(c) - 24) / 2; Frame(2, 0, i, x, y + 5, fw, RowH - 10, 7); Frame(2, 0, i.second, x + fw + 24, y + 5, fw, RowH - 10, 7); } else if (i.check) Frame(2, 0, i, c.x + c.w - 72, y + 8, 58, 30, 15); else if (i.kind == Kind.Choice) Frame(2, 0, i, x, y + 5, Ctl - 6, RowH - 10, 7);

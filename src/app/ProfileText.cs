@@ -79,6 +79,7 @@ namespace GUVR.App
         {
             if (o.Any(x => x.Key == key)) return; string v = own == null ? def : Cfg.S(key, def); if (maps && own != null && own(key) == null && (cond == null || !cond() || v == "" || v == "none")) return; o.Add(new KeyValuePair<string, string>(key, v));
         }
+        protected override void Defaults(string label, string help, int set) { }
         protected override void Add(string t) { } protected override void Section(string t) { maps = false; }
         protected override void Note(string s) { } protected override void Full() { } protected override void Button(string label, string help) { } protected override void Stats() { }
         protected override void Choice(string label, string key, string def, string help, params string[] list) { Value(key, def); if (key == "Switcher") maps = true; }
