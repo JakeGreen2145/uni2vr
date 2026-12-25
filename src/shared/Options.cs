@@ -49,11 +49,11 @@ namespace GUVR
             double o = System.Math.Max(min, System.Math.Min(max, 0)), a = Bend(min - o, .4), b = Bend(max - o, .4); return (float)(o + Bend(a + (b - a) * f, 2.5));
         }
         // the value as text; from 5 m on in metres, centimetres would not fit there
-        public static string Says(float v, float mul, string unit) { return unit == "cm" && System.Math.Abs(v) > 4.999f ? v.ToString("0.0") + " m" : System.Math.Round(v * mul).ToString("0") + (unit == "" ? "" : " " + unit); }
+        public static string Says(float v, float mul, string unit) { return unit == "cm" && System.Math.Abs(v) > 4.999f ? v.ToString(System.Math.Abs(v) > 99.9f ? "0" : "0.0") + " m" : System.Math.Round(v * mul).ToString("0") + (unit == "" ? "" : " " + unit); }
         public static float Move(float v, int dir, float min, float max, float step)
         {
             if (!Long(min, max, step)) return v + dir * step; float o = System.Math.Max(min, System.Math.Min(max, 0)), far = System.Math.Abs(v + dir * step * .5f - o) / step;   // seen from the side it goes to, so that both ways take the same steps
-            float s = step * (far < 100 ? 1 : far < 500 ? 5 : 20); return far < 100 ? v + dir * step : (float)System.Math.Round((v + dir * s) / s) * s;
+            float s = step * (far < 100 ? 1 : far < 500 ? 5 : far < 2000 ? 20 : 100); return far < 100 ? v + dir * step : (float)System.Math.Round((v + dir * s) / s) * s;
         }
         // the stick of the main hand turns the player, or else it belongs to the game. A keyboard mapping has its own entries for the sticks.
         public static bool Turns { get { return Cfg.B("KeyMap", false) || Cfg.S("RightStick", "turn") != "game"; } }
@@ -85,11 +85,11 @@ namespace GUVR
             Group("View");
             Left(); Toggle("First Person View", "BodyView", "0", "Third-person games in first person: the camera sits in the character's head, the head is hidden.");
             Toggle("Hide Player Body", "HideBody", "0", "Makes the player's character invisible, with everything it wears and carries. Weapons in your hand stay.");
-            cond = delegate { return Cfg.B("BodyView", false); }; Slider("Eyes: Y Height", "BodyUp", .08f, -5, 5, .01f, 100, "cm", "First Person View only.");
-            Slider("Eyes: Z Distance", "BodyForward", .05f, -5, 6, .01f, 100, "cm", "Move forward if neck or collar get in the way."); cond = null;
-            Slider("Camera: Y Height", "CamY", 0, -15, 15, .01f, 100, "cm", "Moves the view up or down from where the game puts its camera.");
-            Slider("Camera: X Lateral", "CamX", 0, -15, 15, .01f, 100, "cm", "Moves the view sideways from where the game puts its camera.");
-            Slider("Camera: Z Distance", "CamZ", 0, -15, 15, .01f, 100, "cm", "Moves the view forward or back from where the game puts its camera.");
+            cond = delegate { return Cfg.B("BodyView", false); }; Slider("Eyes: Y Height", "BodyUp", .08f, -.5f, .5f, .01f, 100, "cm", "First Person View only.");
+            Slider("Eyes: Z Distance", "BodyForward", .05f, -.5f, .6f, .01f, 100, "cm", "Move forward if neck or collar get in the way."); cond = null;
+            Slider("Camera: Y Height", "CamY", 0, -150, 150, .01f, 100, "cm", "Moves the view up or down from where the game puts its camera.");
+            Slider("Camera: X Lateral", "CamX", 0, -150, 150, .01f, 100, "cm", "Moves the view sideways from where the game puts its camera.");
+            Slider("Camera: Z Distance", "CamZ", 0, -150, 150, .01f, 100, "cm", "Moves the view forward or back from where the game puts its camera.");
             Choice("D3D Compatibility", "Dx9", "1", "Forces Direct3D 11 in games made before Unity 2018. Try it if the picture stays black. Some games then draw fog, water or colors wrong. Applies at the next start.", "1|Off", "0|On");
             Toggle("Aim Beam and Dot", "AimShow", "1", "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.");
             cond = delegate { return Cfg.B("AimShow", true); }; Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus."); cond = null;
@@ -104,9 +104,9 @@ namespace GUVR
             Left(); Toggle("Show HUD", "HudVisible", "1", "Menus always stay visible.");
             Choice("HUD Follows View", "HudMode", "follow", "On: the HUD moves with your head without lag. Off: it stays in the room. Game Position: as large and where the game draws it, so markers sit exactly on things in the world.", "follow|On", "room|Off", "world|Game Position");
             Slider("Curvature", "UiCurve", 0, 0, 1, .05f, 100, "%", "Bends the HUD panel around you. At 70 % every point is equally far away.");
-            Right(); Slider("Size", "UiScale", 1, .4f, 20, .05f, 100, "%", "Size of the HUD panel.");
-            Slider("Y Height", "UiHeight", 0, -10, 15, .05f, 100, "cm", "Center of the HUD panel above eye level.");
-            Slider("Z Distance", "UiDistance", 2.5f, 1, 60, .1f, 100, "cm", "Distance of the HUD panel.");
+            Right(); Slider("Size", "UiScale", 1, .4f, 2, .05f, 100, "%", "Size of the HUD panel.");
+            Slider("Y Height", "UiHeight", 0, -1, 1.5f, .05f, 100, "cm", "Center of the HUD panel above eye level.");
+            Slider("Z Distance", "UiDistance", 2.5f, 1, 6, .1f, 100, "cm", "Distance of the HUD panel.");
             Group("Effects");
             string[] fx = { "motionblur|Motion Blur", "dof|Depth of Field", "blur|Menu Blur", "grain|Film Grain", "chromatic|Chromatic Aberration", "vignette|Vignette", "distortion|Lens Distortion", "temporal|Game TAA", "ssr|Screen Space Reflections", "lensdirt|Lens Dirt" };
             foreach (string s in fx) { string[] p = s.Split('|'); Effect(p[1], p[0], "Off is recommended for VR. On: the game's own setting applies."); }
@@ -119,9 +119,9 @@ namespace GUVR
             Toggle("Hide Right Arm", "HideRightArm", "1", "The right hand too. A model with both arms in one only disappears when both are on.");
             Toggle("Hide Left Arm", "HideLeftArm", "1", "The game's arms keep their own pose on the weapon. Hidden, the controller holds the weapon alone.");
             Right(); Slider("Size", "HandScale", 1, .4f, 4, .05f, 100, "%", "Size of weapon and arms in the hand. Changing it turns Auto Size off.");
-            Slider("Y Height", "HandY", -.16f, -5, 5, .01f, 100, "cm", "Moves the weapon in the hand.");
-            Slider("X Lateral", "HandX", .14f, -5, 5, .01f, 100, "cm", "Moves the weapon in the hand.");
-            Slider("Z Distance", "HandZ", .4f, -3, 12, .01f, 100, "cm", "Moves the weapon in the hand.");
+            Slider("Y Height", "HandY", -.16f, -.5f, .5f, .01f, 100, "cm", "Moves the weapon in the hand.");
+            Slider("X Lateral", "HandX", .14f, -.5f, .5f, .01f, 100, "cm", "Moves the weapon in the hand.");
+            Slider("Z Distance", "HandZ", .4f, -.3f, 1.2f, .01f, 100, "cm", "Moves the weapon in the hand.");
             Group("Crosshair");
             Left(); Choice("Show", "ReticleShow", "always", "The crosshair sits in the world where the shot lands.", "always|Always", "never|Never", "aim|While Aiming (LT)", "walk|While Walking", "stand|While Standing");
             Choice("Shape", "ReticleShape", "dot", "Shape of the crosshair in the world.", "ring|Ring + Dot", "circle|Ring", "dot|Dot", "cross|Cross");
