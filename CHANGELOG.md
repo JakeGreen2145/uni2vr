@@ -1,6 +1,7 @@
 ## v1.32 – changes since v1.16
 
 **New**
+- The filter box understands Ctrl + Backspace.
 - Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Replaces the "Playable" rating.
 - Add a game by its EXE, or start it flat without VR.
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
@@ -25,10 +26,16 @@
 - Button prompts no longer jump between gamepad and mouse with Input Device "Gamepad". The grips and triggers reach the game even if it shows a mouse cursor.
 - The view stays calm during scripted rides, and walking no longer trembles in games that move in slow physics steps.
 - Seated scenes are recognized as first person, with the correct eye height.
+- The view stays calm in vehicles that shake or stutter while driving or flying (e.g. Morphite).
+- "Press any key" also accepts the controller, for games that ignored gamepad buttons there (e.g. Doorways: Prelude).
+- Aiming no longer trembles in games that react late to the stick (e.g. Scanner Sombre).
+- Menu buttons can be pressed even if a Windows dialog lies over the game (e.g. the firewall question).
+- If a game crashes while a key is held, the key is released.
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
 - First Person View: eyeballs, glasses and hats go with the hidden head (e.g. The Inquisitor), and a companion is no longer mistaken for the player (e.g. Phoning Home).
+- First Person View and Hide Player Body: fur collars disappear with the character (e.g. Praey for the Gods).
 - The in-game menu and the HUD panel have smooth lines and outlines instead of jagged ones (mipmaps, clear edge).
 - The HUD follows the head in real time.
 - The menu appears at eye level.
@@ -44,6 +51,7 @@
 - Scenery no longer moves along with the view in some games.
 - Distant objects stay visible and detailed longer in games with a narrow field of view.
 - Weapons return to the hand after being lowered. Vehicle interiors are no longer mistaken for weapons.
+- Oversized weapons in the hand are scaled correctly (e.g. Slime Rancher).
 - The desktop window shows the picture with the menu instead of staying black in some games.
 - HUD stays transparent in games with their own fog effects. Menus drawn by a game's own script appear in the headset.
 - Less flicker, and arms turn with the view in more games.
@@ -51,6 +59,8 @@
 **Stability**
 - Much higher frame rate in games with the HD render pipeline (e.g. The Inquisitor), without the short, regular halts (e.g. REVEIL).
 - No more regular stutters in games with very large worlds.
+- Walking is smooth in more games (e.g. The Story of Henry Bishop).
+- Fixed a freeze in Direct3D 9 games that filled their memory (e.g. Shadow Puppeteer).
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 
@@ -63,4 +73,4 @@
 - "Attach Now" is now called "Inject Now".
 - Logs: three per game, freezes are noted, account data is masked.
 
-Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Death in the Water 2, DREDGE, Golden Light, In Sound Mind, Outer Wilds, Red Wings, REVEIL, Sable, Schedule I, Sludge Life, Sons of the Forest, Sunkenland, The Inquisitor, The Music Machine, The Signal From Tölva, Too Many Weapons, Tormented Souls, Valley, Waking, Yonder.
+Improved in particular: All the Delicate Duplicates, Among the Sleep, Boxes: Lost Fragments, Death in the Water 2, DREDGE, Golden Light, In Sound Mind, Morphite, Outer Wilds, Praey for the Gods, Rain of Reflections, Red Wings, REVEIL, Sable, Scanner Sombre, Schedule I, Shadow Puppeteer, Slime Rancher, Sludge Life, Sons of the Forest, Sunkenland, The Inquisitor, The Music Machine, The Signal From Tölva, Too Many Weapons, Tormented Souls, Valley, Waking, Yonder.

@@ -38,7 +38,7 @@ namespace GUVR.App
         static int Test(string[] a)
         {
             Game g = Game.FromExe(a[1]); if (g == null || !g.Ok) return 2; int sim = a.Length > 2 ? int.Parse(a[2]) : 0, sec = a.Length > 3 ? int.Parse(a[3]) : 60;
-            int pid; string err = null; Process[] on = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a[1])); if (on.Length > 0) pid = on[0].Id; else err = Engine.Launch(g, (Engine.Args(g) + " " + (a.Length > 4 ? a[4] : "")).Trim(), out pid, sim); if (pid == 0) return 4; Process p = Process.GetProcessById(pid); if (!Engine.Early.Contains(pid)) { Thread.Sleep(Environment.GetEnvironmentVariable("UNI2VR_DATA") != null ? 100 : 1500); /* a test comes before the Uni2VR that may be open */ err = Engine.Inject(g, pid, sim); } File.WriteAllText(Path.Combine(Engine.Root, "logs", "host_test.txt"), err ?? "ok"); if (err != null) return 3; p.WaitForExit(sec * 1000); return 0;
+            int pid; string err = null; Process[] on = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a[1])); if (on.Length > 0) pid = on[0].Id; else err = Engine.Launch(g, (Engine.Args(g) + " " + (a.Length > 4 ? a[4] : "")).Trim(), out pid, sim); if (pid == 0) return 4; Process p = Process.GetProcessById(pid); if (!Engine.Early.Contains(pid)) { Thread.Sleep(Environment.GetEnvironmentVariable("UNI2VR_DATA") != null ? 100 : 1500); /* a test comes before the Uni2VR that may be open */ err = Engine.Inject(g, pid, sim); } File.WriteAllText(Path.Combine(Engine.Root, "logs", "host_test.txt"), err ?? "ok"); if (err != null) return 3; Engine.Hold(pid); if (p.WaitForExit(sec * 1000)) Engine.LetGo(); return 0;
         }
     }
 
@@ -141,6 +141,7 @@ namespace GUVR.App
                 if (now == null) { if (DateTime.Now < waitUntil) return; wanted = null; Show(Fg, Lang.T("Ready"), Lang.T("New game: start it once the usual way (Steam, desktop, Store) while this window is open. Only then does it appear below as a profile.") + "\n" + Lang.T("Known game: connect the headset, pick the game below and press “Start in VR”."), null, null); return; }
                 if (now.Pid == Engine.GamePid)
                 {
+                    Engine.Hold(now.Pid);
                     // the game may take the focus from this window: Windows only lets the program in front give it away
                     if (GetForegroundWindow() == Handle) AllowSetForegroundWindow(now.Pid);
                     string st = Engine.Status; if (st != said) { said = st; Engine.Log(now.Key + ": " + st); } if (st == "NEED_GPU")
@@ -174,7 +175,7 @@ namespace GUVR.App
         IntPtr watch; string said; int flatPid; DateTime foundAt, askedAt; string askedKey; bool flatAsked;
         void Gone()
         {
-            string how = Proc.EndOf(watch); watch = IntPtr.Zero; Engine.Log(now.Key + ", pid " + now.Pid + ": " + how); try { string f = Path.Combine(Engine.Root, "logs", now.Key + ".log"); if (now.Pid == Engine.GamePid && File.Exists(f)) File.AppendAllText(f, "window: the game " + how + "\r\n"); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            Engine.LetGo(); string how = Proc.EndOf(watch); watch = IntPtr.Zero; Engine.Log(now.Key + ", pid " + now.Pid + ": " + how); try { string f = Path.Combine(Engine.Root, "logs", now.Key + ".log"); if (now.Pid == Engine.GamePid && File.Exists(f)) File.AppendAllText(f, "window: the game " + how + "\r\n"); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             // The wait after a start ends with the game, otherwise the card keeps showing the old state with its button. Not if another game was started from here in the meantime.
             string name = now.Name; now = null; error = null; said = null; if (askedAt < foundAt) { if ((DateTime.Now - foundAt).TotalSeconds < 20 && DateTime.Now < waitUntil) { if (waitUntil > DateTime.Now.AddSeconds(30)) waitUntil = DateTime.Now.AddSeconds(30); Show(Fg, name, Lang.T("Starting..."), null, null); } else { wanted = null; flatAsked = false; waitUntil = DateTime.MinValue; } }
         }

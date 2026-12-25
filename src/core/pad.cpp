@@ -141,6 +141,10 @@ static char KeyStr(char real, P n, int what) {
 static char h_ks(P n) { if (g_walk && n) { char w; int i = WalkKey(Str(n)); if (i >= 0 && WalkHeld(g_wcode[i], w)) return w; } return KeyStr(o_ks(n), n, 0); }
 static char h_kds(P n) { return KeyStr(o_kds(n), n, 1); }
 static char h_kus(P n) { return KeyStr(o_kus(n), n, 2); }
+// "Press any key": the buttons of a gamepad count as well
+static char (*o_any)(), (*o_anyd)(); static bool Some(const XINPUT_GAMEPAD& p) { for (int i = 0; i < 10; i++) if (Btn(p, i)) return true; return false; }
+static char h_any() { return !g_block && (o_any() || (g_on && Some(g_pad))); }
+static char h_anyd() { if (g_block) return 0; if (o_anyd()) return 1; if (!g_on) return 0; for (int i = 0; i < 10; i++) if (Btn(g_pad, i) && !Btn(g_prev, i)) return 1; return 0; }
 static P (*l_class)(P, const char*, const char*); static P (*l_corlib)(); static P (*l_new)(P, uintptr_t); static P (*l_str)(const char*);
 static P h_names() {
     if (g_text) { P a = o_names(); if (!g_on) return a; P k = l_class(l_corlib(), "System", "String"), r = k ? l_new(k, 1) : nullptr; if (!r) return a; P s = l_str("Controller (XBOX 360 For Windows)"); static auto set = (void(*)(P, P*, P))GetProcAddress(GetModuleHandleW(L"GameAssembly.dll"), "il2cpp_gc_wbarrier_set_field"); if (set) set(r, (P*)r + 4, s); else ((P*)r)[4] = s; return r; }
@@ -257,7 +261,7 @@ static void HookUnityInput(HMODULE mono, P type) {
     P k2 = nullptr; { P(*image)(P) = nullptr; P(*byName)(P, const char*, const char*) = nullptr; if (get(image, "mono_class_get_image") && get(byName, "mono_class_from_name")) for (auto ns : {"UnityEngine.Internal", "UnityEngine"}) if (!k2) k2 = byName(image(k), ns, "InputUnsafeUtility"); }
     auto hook = [&](std::initializer_list<const char*> names, int argc, void* h, void* o) { for (P c : {k2, k}) if (c) for (auto n : names) { P m = m_method(c, n, argc); P f = m ? m_icall(m) : nullptr; if (f && Hook(f, h, (void**)o)) { ok += std::string(" ") + n; return; } } ok += std::string(" -") + *names.begin(); };
     hook({"GetAxis"}, 1, (void*)h_ax, &o_ax); hook({"GetAxisRaw"}, 1, (void*)h_axr, &o_axr); hook({"GetButton"}, 1, (void*)h_b, &o_b); hook({"GetButtonDown"}, 1, (void*)h_bd, &o_bd); hook({"GetButtonUp"}, 1, (void*)h_bu, &o_bu);
-    hook({"GetKeyInt"}, 1, (void*)h_k, &o_k); hook({"GetKeyDownInt"}, 1, (void*)h_kd, &o_kd); hook({"GetKeyUpInt"}, 1, (void*)h_ku, &o_ku); hook({"GetKeyString"}, 1, (void*)h_ks, &o_ks); hook({"GetKeyDownString"}, 1, (void*)h_kds, &o_kds); hook({"GetKeyUpString"}, 1, (void*)h_kus, &o_kus); hook({"GetJoystickNames"}, 0, (void*)h_names, &o_names); Log("UnityEngine.Input hooks:%s", ok.c_str());
+    hook({"GetKeyInt"}, 1, (void*)h_k, &o_k); hook({"GetKeyDownInt"}, 1, (void*)h_kd, &o_kd); hook({"GetKeyUpInt"}, 1, (void*)h_ku, &o_ku); hook({"GetKeyString"}, 1, (void*)h_ks, &o_ks); hook({"GetKeyDownString"}, 1, (void*)h_kds, &o_kds); hook({"GetKeyUpString"}, 1, (void*)h_kus, &o_kus); hook({"GetJoystickNames"}, 0, (void*)h_names, &o_names); hook({"get_anyKey"}, 0, (void*)h_any, &o_any); hook({"get_anyKeyDown"}, 0, (void*)h_anyd, &o_anyd); Log("UnityEngine.Input hooks:%s", ok.c_str());
 }
 // IL2CPP: the same functions, asked for by name
 static void HookIl2cpp(HMODULE g) {
@@ -265,7 +269,7 @@ static void HookIl2cpp(HMODULE g) {
     auto hook = [&](const char* n, void* h, void* o) {
         for (auto end : {"_Injected", ""}) for (auto c : {"UnityEngine.Internal.InputUnsafeUtility::", "UnityEngine.Input::"}) { P f = icall((std::string(c) + n + end).c_str()); if (!f) continue; if (*end && strncmp(n, "GetKey", 6) | !strcmp(n + strlen(n) - 6, "String")) g_text = 2; if (Hook(f, h, (void**)o)) { ok += std::string(" ") + n; return; } } ok += std::string(" -") + n; };
     hook("GetAxis", (void*)h_ax, &o_ax); hook("GetAxisRaw", (void*)h_axr, &o_axr); hook("GetButton", (void*)h_b, &o_b); hook("GetButtonDown", (void*)h_bd, &o_bd); hook("GetButtonUp", (void*)h_bu, &o_bu); hook("GetKeyInt", (void*)h_k, &o_k); hook("GetKeyDownInt", (void*)h_kd, &o_kd); hook("GetKeyUpInt", (void*)h_ku, &o_ku);
-    hook("GetKeyString", (void*)h_ks, &o_ks); hook("GetKeyDownString", (void*)h_kds, &o_kds); hook("GetKeyUpString", (void*)h_kus, &o_kus); if (l_class && l_corlib && l_new && l_str) hook("GetJoystickNames", (void*)h_names, &o_names); Log("UnityEngine.Input hooks:%s", ok.c_str());
+    hook("GetKeyString", (void*)h_ks, &o_ks); hook("GetKeyDownString", (void*)h_kds, &o_kds); hook("GetKeyUpString", (void*)h_kus, &o_kus); if (l_class && l_corlib && l_new && l_str) hook("GetJoystickNames", (void*)h_names, &o_names); hook("get_anyKey", (void*)h_any, &o_any); hook("get_anyKeyDown", (void*)h_anyd, &o_anyd); Log("UnityEngine.Input hooks:%s", ok.c_str());
 }
 // Input libraries look once, when they start: the gamepad has to be plugged in by then. So the loader calls this long before the rest can start.
 API void guvr_pad_early() { static volatile LONG done; if (InterlockedExchange(&done, 1)) return; MH_Initialize(); g_on = true; HookDll<0>(L"xinput1_4.dll"); HookDll<1>(L"xinput1_3.dll"); HookDll<2>(L"xinput9_1_0.dll"); }

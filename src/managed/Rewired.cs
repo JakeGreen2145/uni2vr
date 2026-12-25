@@ -23,17 +23,19 @@ namespace GUVR
             if (Native.guvr_pad_known() == 1 && Native.guvr_pad_wants() == -1) { off = true; if (step > 0) Native.guvr_log("InControl: gamepad found"); return true; }
             if (++step > 2) { off = true; Native.guvr_log("InControl: does not ask for the gamepad"); return true; } Native.guvr_log("InControl: no gamepad seen, new device announced to " + Native.guvr_pad_arrive() + " windows"); return true;
         }
+        static void Taken() { Native.guvr_log(Native.guvr_pad_raw_start("RewiredMesssageWindow") == 1 ? "Rewired: gamepad taken, its reports begin" : "Rewired: gamepad taken, but nothing describes its reports"); }
         static void Look()
         {
             if (input == null && (input = Rig.FindType("Rewired.ReInput")) == null) { if (InControl()) return; if (++tries > 10) off = true; return; }
-            if (Native.guvr_pad_known() == 1) { off = true; if (step > 0) Native.guvr_log("Rewired: gamepad found"); return; }
+            bool seen = Native.guvr_pad_known() == 1;   // Unity itself or the overlay of a shop reads the gamepad as well: that says nothing about Rewired, only its own count does (REVEIL)
             object ready = Static("isReady"); if (ready == null || !(bool)ready) return; if (since == 0) since = Time.unscaledTime; if (Time.unscaledTime - since < (step == 0 ? 2 : 4)) return; since = Time.unscaledTime;
-            object c = Static("configuration"), n = Get(Static("controllers"), "joystickCount"), x = Get(c, "useXInput"), src = Get(c, "windowsStandalonePrimaryInputSource"); if (c == null || x == null) { off = true; return; }
+            object c = Static("configuration"), n = Get(Static("controllers"), "joystickCount"), x = Get(c, "useXInput"), src = Get(c, "windowsStandalonePrimaryInputSource"); if (c == null || x == null || seen && !(n is int && (int)n == 0)) { off = true; if (step > 0) Native.guvr_log("Rewired: gamepad found"); if (listed && n is int && (int)n > 0) Taken(); return; }
             Native.guvr_log("Rewired: no gamepad seen, joysticks " + n + ", XInput " + x + ", source " + src + ", native input " + (Equals(Get(c, "disableNativeInput"), true) ? "off" : "on") + ", Unity input " + Static("usingUnityInput"));
-            if (n is int && (int)n > 0) { off = true; if (listed) Native.guvr_log(Native.guvr_pad_raw_start("RewiredMesssageWindow") == 1 ? "Rewired: gamepad taken, its reports begin" : "Rewired: gamepad taken, but nothing describes its reports"); return; }   // a real one is there, or ours from the list
+            if (n is int && (int)n > 0) { off = true; if (listed) Taken(); return; }   // a real one is there, or ours from the list
             PropertyInfo use = Ty.Of(c).GetProperty("useXInput"), from = Ty.Of(c).GetProperty("windowsStandalonePrimaryInputSource"); step++;
             if (step == 1) Native.guvr_log("Rewired: new device announced to " + Native.guvr_pad_arrive() + " windows");
             else if (step == 2 && (bool)x && src != null && src.ToString() == "RawInput" && Fixes.May(Fix.RawPad, "the gamepad is added to the list of raw input devices")) { if (listed = Native.guvr_pad_raw() == 1) Native.guvr_log("Rewired: gamepad listed, announced to " + Native.guvr_pad_arrive() + " windows"); }
+            else if (seen && step >= 2) off = true;   /* the game may live well with what Unity gives it: its settings stay as they are */
             else if (step == 2 && !(bool)x) { use.SetValue(c, true, null); reset = true; Native.guvr_log("Rewired: XInput switched on"); }
             else if (step == 3 && reset && from != null && src != null && src.ToString() != "XInput") { from.SetValue(c, Ty.Parse(from.PropertyType, "XInput"), null); Native.guvr_log("Rewired: XInput is the source now"); }
             else off = true;

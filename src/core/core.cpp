@@ -166,9 +166,13 @@ static void TryConnect() {
     g_connecting = false;
 }
 
+// Keys and mouse buttons held for the player. They lie in shared memory, so that the Uni2VR window can let them go if the game ends in the middle of it: Windows would keep them pressed for every other program.
+struct Held { bool key[512], btn[8]; }; static Held g_ownHeld, *g_held = &g_ownHeld;
+static void ShareHeld() { wchar_t n[64]; swprintf(n, 64, L"Local\\Uni2VR_Held_%lu", GetCurrentProcessId()); HANDLE m = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Held), n); if (void* p = m ? MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Held)) : nullptr) g_held = (Held*)p; }
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID ending) {
     if (r == DLL_PROCESS_DETACH && ending) Leave9();
-    if (r == DLL_PROCESS_ATTACH) { DisableThreadLibraryCalls(h); g_module = h; wchar_t p[MAX_PATH]; GetModuleFileNameW(h, p, MAX_PATH); *wcsrchr(p, L'\\') = 0; g_dir = p; InitializeCriticalSection(&g_logCs);
+    if (r == DLL_PROCESS_ATTACH) { DisableThreadLibraryCalls(h); g_module = h; ShareHeld(); wchar_t p[MAX_PATH]; GetModuleFileNameW(h, p, MAX_PATH); *wcsrchr(p, L'\\') = 0; g_dir = p; InitializeCriticalSection(&g_logCs);
         g_shm = OpenShared(); if (g_shm) { g_dir = std::wstring(g_shm->root) + L"\\logs"; g_log = g_dir + L"\\" + GameKey() + L".log"; } }
     return TRUE;
 }
@@ -271,11 +275,14 @@ static bool OverGame() {
     static int said;   // a press on the controller is a clear wish, the option is not needed for it
     if (said < 5) { said++; Log("another window lies over the game, bringing the game to the top"); } Raise(w); return ours();
 }
-static bool g_btn[5]; static volatile ULONGLONG g_beat;
+#define g_btn g_held->btn
+#define g_key g_held->key
+static volatile ULONGLONG g_beat;
 static DWORD WINAPI Watch(void*) { for (;;) { Sleep(250); if ((g_btn[0] || g_btn[1]) && GetTickCount64() - g_beat > 1500) for (int b = 0; b < 2; b++) if (g_btn[b]) { g_btn[b] = false; INPUT i = {}; i.type = INPUT_MOUSE; i.mi.dwFlags = b ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP; SendInput(1, &i, sizeof i); Log("game stands still, mouse button released"); } } }
-API void guvr_mouse_button(int b, int down) { bool* st = g_btn; if (b < 0 || b > 4) return; if (st[b] == (down != 0) || (down && !Foreground())) return; if (down) { static bool w = false; if (!w) { w = true; CloseHandle(CreateThread(0, 0, Watch, 0, 0, 0)); } IntoWindow(); if (!OverGame()) return; } g_beat = GetTickCount64(); st[b] = down != 0; if (!down) g_btnUp[b] = GetTickCount64(); INPUT i = {}; i.type = INPUT_MOUSE; static const DWORD fl[5][2] = {{MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN}, {MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_RIGHTDOWN}, {MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MIDDLEDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}}; i.mi.dwFlags = fl[b][down ? 1 : 0]; if (b > 2) i.mi.mouseData = b == 3 ? XBUTTON1 : XBUTTON2; SendInput(1, &i, sizeof i); }
+static bool g_clickLost; API int guvr_click_lost() { return g_clickLost; }   // the last press was kept back, another program's window lies over the game
+API void guvr_mouse_button(int b, int down) { bool* st = g_btn; if (b < 0 || b > 4) return; if (st[b] == (down != 0) || (down && !Foreground())) return; if (down) { static bool w = false; if (!w) { w = true; CloseHandle(CreateThread(0, 0, Watch, 0, 0, 0)); } IntoWindow(); g_clickLost = !OverGame(); if (g_clickLost) return; } g_beat = GetTickCount64(); st[b] = down != 0; if (!down) g_btnUp[b] = GetTickCount64(); INPUT i = {}; i.type = INPUT_MOUSE; static const DWORD fl[5][2] = {{MOUSEEVENTF_LEFTUP, MOUSEEVENTF_LEFTDOWN}, {MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_RIGHTDOWN}, {MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MIDDLEDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}, {MOUSEEVENTF_XUP, MOUSEEVENTF_XDOWN}}; i.mi.dwFlags = fl[b][down ? 1 : 0]; if (b > 2) i.mi.mouseData = b == 3 ? XBUTTON1 : XBUTTON2; SendInput(1, &i, sizeof i); }
 // vk + 256: the twin on the right side of the keyboard (numpad enter and the like)
-static bool g_key[512]; API int guvr_hotkey(int vk) { static bool was[256]; bool d = (GetAsyncKeyState(vk) & 0x8000) != 0 && !g_key[vk] && Foreground(), e = d && !was[vk]; was[vk] = d; return e; }   // pressed by the player, not by us
+API int guvr_hotkey(int vk) { static bool was[256]; bool d = (GetAsyncKeyState(vk) & 0x8000) != 0 && !g_key[vk] && Foreground(), e = d && !was[vk]; was[vk] = d; return e; }   // pressed by the player, not by us
 static int g_keyTurn[512]; static ULONGLONG g_keyUp[512];
 API void guvr_key(int vk, int down) { bool* st = g_key; vk &= 511; if ((st[vk] == (down != 0) && (!down || g_keyTurn[vk] == g_turn)) || (down && !Foreground())) return; st[vk] = down != 0; if (down) g_keyTurn[vk] = g_turn; else g_keyUp[vk] = GetTickCount64(); INPUT i = {}; i.type = INPUT_KEYBOARD; bool ext = vk > 255 || (vk >= 0x21 && vk <= 0x2E) || vk == 0xA3 || vk == 0xA5 || vk == 0x6F; vk &= 255; i.ki.wVk = (WORD)vk; i.ki.wScan = (WORD)MapVirtualKeyW(vk, 0); i.ki.dwFlags = (down ? 0 : KEYEVENTF_KEYUP) | (ext ? KEYEVENTF_EXTENDEDKEY : 0); SendInput(1, &i, sizeof i); }
 // Is the player at the real keyboard or mouse? What we press ourselves does not count. 1: keys, 2: mouse buttons, 4: the mouse moves

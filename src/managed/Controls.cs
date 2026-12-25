@@ -227,7 +227,7 @@ namespace GUVR
             // The mouse cursor stays visible in the middle of the game and nothing looks like a menu: a game for mouse and keyboard (point and click, 2.5D). It would miss the stick of a gamepad, so walking goes as keys as well.
             bool byMouse = !keys && how == "auto" && mode == Mode.Menu && haveWorld && Time.timeScale > 0 && (Mouse.Visible || cursorGame) && !Mouse.Locked && UiProbe.flat + UiProbe.world.Count <= 1;
             bool padStick = byMouse && Fixes.On(Fix.PadPlays) && !padDeaf && Native.guvr_pad_known() == 1; if (mode != Mode.Menu) mouseGame = false; byMouseFor = byMouse ? byMouseFor + dt : 0; if (byMouse) { if (byMouseFor > 4) mouseGame = true; /* intros and loading screens often show it for a moment */ if (padStick) StickMoves(lx, ly, false, camPos, dt); else Move(lx, ly); if (!saidByMouse) { saidByMouse = true; Native.guvr_log("the game is played with a visible mouse cursor, walking also with keys"); } } else if (wasByMouse) ReleaseKeys(); wasByMouse = byMouse; if (mouseGame && !keys && mode == Mode.Menu) { Native.guvr_key(0x1B, b & Start); b &= ~Start; }
-            Digits(keys || (mode == Mode.Aim && walk != 2 && !OnlyPad) ? b & 15 : 0); if (keys) { b &= ~stale; if (mode == Mode.Aim) { FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); if (walk == 2) walk = 0; DeafAgain(); } Keyboard(b, lt, rt, lx, ly); Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); } else
+            Digits(keys || (mode == Mode.Aim && walk != 2 && !OnlyPad) ? b & 15 : 0); if (keys) { b &= ~stale; if (mode == Mode.Aim) { FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); if (walk == 2) walk = 0; DeafAgain(); } padBusy = false; /* from the gamepad to the keys in the middle of a step: it stayed held for good, and the camera no longer followed the hand */ Keyboard(b, lt, rt, lx, ly); Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); } else
             {
                 // Many games use another look sensitivity as soon as a gamepad stick moves. Hand aim needs the mouse, so walking and shooting go the same way.
                 if (mixed)
@@ -483,20 +483,21 @@ namespace GUVR
         // One press, one click. The trigger and A do the same on whatever the pointer is on. While pressing, the hand always moves a little: the pointer stays where it was when the press began, unless it is clearly dragged.
         // Then a look at the button itself: if it did not feel the mouse (another window over the game, a menu that only listens to the gamepad), it is pressed directly.
         bool aClick, pressing, dragged, pressDone, mouseSeen, saidDirect; float heldAt = -1, downAt, upAt; int downFrames; Vector2 pressUv; Component pressOn;
+        bool pressHangs; /* a button that hangs in the world */
         Component Under(Vector2 at) { return rig.cursorInWorld ? null : UiProbe.At(at); }
         bool Press(float trigger, ref Vector2 at)
         {
             float now = Time.unscaledTime; bool a = R(20) > .5f; if (!a) aClick = false; else if (!aWas && !padLast && !ownCursor.Follows && (Under(at) != null || rig.OnWorldButton)) aClick = true; aWas = a;
             bool touch = trigger > .12f || aClick; if (!touch) { heldAt = -1; if (!pressing && !dragged && now - upAt < .08f) at = pressUv; /* the game must see the release where the press was: a pointer that jumps back to the hand in the same picture loses the click */ if (!pressing) dragged = false; else if (!dragged) at = pressUv; } else if (heldAt < 0) { heldAt = now; pressUv = at; dragged = false; }
             if (touch && !dragged) { Vector2 d = at - pressUv; d.x *= Screen.width / (float)Mathf.Max(1, Screen.height); if (d.magnitude > .045f) { if (pressing) dragged = true; else pressUv = at; } if (!dragged) at = pressUv; }
-            bool down = pressing ? trigger > .3f || aClick : trigger > .45f || aClick; if (down && !pressing) { pressing = true; pressDone = false; downAt = now; downFrames = 0; pressOn = Under(at); }
+            bool down = pressing ? trigger > .3f || aClick : trigger > .45f || aClick; if (down && !pressing) { pressing = true; pressDone = false; downAt = now; downFrames = 0; pressOn = Under(at); pressHangs = pressOn == null && rig.cursorInWorld && rig.OnWorldButton; if (pressHangs) pressOn = UiProbe.On(rig.WorldButton); if (Cfg.B("Debug", false)) Native.guvr_log("press on " + (pressOn == null ? "nothing known" : pressOn.name) + (pressHangs ? " in the world" : "")); }
             if (!down && pressing && (now - downAt > .05f && downFrames > 1)) { pressing = false; upAt = now; if (!dragged) at = pressUv; } if (!pressing) return false; downFrames++; if (pressDone) return false;
             if (pressOn != null && !dragged && UiProbe.Reads(pressOn))
             {
                 if (UiProbe.Held(pressOn)) { mouseSeen = true; pressOn = null; }
                 else if (now - downAt > .15f && downFrames > 5)
                 {
-                    bool front = Native.guvr_focus(0) != 0; int lies = UiProbe.MouseOver(); if ((!front || lies == 0 || lies < 0 && !mouseSeen) && Fixes.On(Fix.SureClicks)) { pressDone = UiProbe.Submit(pressOn); if (pressDone && !saidDirect) { saidDirect = true; Native.guvr_log("the button " + pressOn.name + " did not feel the mouse" + (front ? "" : ", the game is not in front") + ": pressed directly"); } } pressOn = null;
+                    bool front = Native.guvr_focus(0) != 0; bool lost = Native.guvr_click_lost() == 1; int lies = pressHangs ? 1 : UiProbe.MouseOver(); if ((!front || lost || lies == 0 || lies < 0 && !mouseSeen) && Fixes.On(Fix.SureClicks)) { pressDone = UiProbe.Submit(pressOn); if (pressDone && !saidDirect) { saidDirect = true; Native.guvr_log("the button " + pressOn.name + " did not feel the mouse" + (lost ? ", another window lies over the game" : front ? "" : ", the game is not in front") + ": pressed directly"); } } pressOn = null;
                 }
             }
             return !pressDone;
@@ -630,7 +631,7 @@ namespace GUVR
                 test = dt; testAt = angle; testErr = err; Soft(); push = Mathf.Clamp(Mathf.RoundToInt(4 / Mathf.Abs(gain)), 1, 150) * (err * gain > 0 ? -1 : 1); return true;
             }
             public void Forget() { lag = 0; gain = 0; cand = 0; k = 12; wraps = 0; Soft(); }
-            public bool busy; float busyErr = -1;
+            public bool busy; float away, rest;
             public void Soft() { sent = pend = rem = quiet = lately = 0; phase = 0; bad = 0; hold = false; }
             // rates are tuned for 90 frames per second, n = how many of those this frame stands for
             public int Step(float angle, float err, float obs, float dt, float lead = 0)   // lead: how far the target itself moved since the last frame
@@ -639,7 +640,7 @@ namespace GUVR
                 if (gain == 0) return Measure(angle, dt); Overshoot(err, obs);
                 int other; if (doubt && Fixes.On(Fix.MouseReversed) && Reversed(angle, err, obs, dt, out other)) return other;
                 // a held gamepad button can switch the game to another look sensitivity: let go of the mouse when that makes it worse
-                if (!busy) busyErr = -1; else { bad = 0; float e = Mathf.Abs(err); if (busyErr < 0 || e < busyErr) busyErr = e; if (e > busyErr + 12) { sent = pend = rem = 0; return 0; } }
+                if (!busy) away = rest = 0; else if (Fixes.On(Fix.BusyAim)) { bad = 0; if (rest > 0) { rest -= dt; sent = pend = rem = 0; return 0; } /* worse is the camera running away from the hand, not the hand turning on: that used to stop the camera for as long as the player walked */ away = Mathf.Max(0, away - obs * Mathf.Sign(err) - dt * 2); if (away > 12) { away = 0; rest = .7f; Fixes.May(Fix.BusyAim, "the camera runs away from the hand while a button is held"); } } else bad = 0;
                 // Movement the game has not shown yet. Many games smooth the mouse: the camera comes round over a few hundredths of a second. As long as it is on its way nothing is forgotten, otherwise the rest would be sent
                 // once more and the camera would run past the hand. Only when it stands still although something is missing was the movement swallowed. What the camera does beyond that is the game's own doing (kick of a weapon).
                 float due = pend + sent * gain, came = lag > 0 ? obs : due * obs > 0 ? Mathf.Min(Mathf.Abs(obs), Mathf.Abs(due)) * Mathf.Sign(due) : 0, few = lag > 0 ? Mathf.Min(.045f, .15f * dt / lag / n) : .045f, boost = lag > 0 ? Mathf.Clamp(lag / .09f, 1, 1.4f) : 1; pend = due - came; quiet = Mathf.Abs(pend) < .05f ? 0 : Mathf.Abs(came) > few * n * Mathf.Abs(pend) ? Mathf.Max(0, quiet - dt * .5f) : Mathf.Min(quiet + dt, Mathf.Max(.15f, lag * 1.5f)); if (lag > 0 && Mathf.Abs(sent * gain) > .05f * Mathf.Abs(pend) + .02f) quiet = 0;
@@ -731,7 +732,7 @@ namespace GUVR
         // look out of the side window soon, and the loop would pull at the camera all the time. Known by both together: carried along, and the camera turns away from the hand. Then the view goes with the camera
         // and nothing is steered, until the camera has been quiet for a while or the player walks.
         bool led, saidLed; float ledGo, ledErr, ledWay, ledCarried, ledQuiet, ledRest; Vector3 ledAt; int ledFrame;
-        bool Led(Vector3 p, float yaw, float oy, float dt)
+        float ledDue, ledDue2; bool Led(Vector3 p, float yaw, float oy, float dt)
         {
             Vector3 way = Rig.Untilt * (p - ledAt); way.y = 0; bool fresh = Time.frameCount - ledFrame > 1; ledAt = p; ledFrame = Time.frameCount; float u = rig.worldScale;
             if (fresh || !firstPerson || steady || Walking && !(led && ledQuiet < .3f) || Time.timeScale == 0 || !Fixes.On(Fix.LedView)) { led = false; ledGo = ledWay = ledCarried = ledErr = 0; return false; }
@@ -740,9 +741,9 @@ namespace GUVR
                 if (way.magnitude < 2 * u) ledGo = Mathf.Lerp(ledGo, way.magnitude / Mathf.Max(dt, .001f), 1 - Mathf.Exp(-dt * 6)); /* in physics steps some pictures stand still */ ledCarried = Mathf.Clamp(ledCarried + (ledGo > .5f * u ? dt : -dt), 0, 1);
                 if (Mathf.Abs(oy) > 25) ledWay = 0; else if (Mathf.Abs(ledErr) > 8 && oy * ledErr < 0) ledWay += Mathf.Abs(oy); else ledWay = Mathf.Max(0, ledWay - Mathf.Abs(oy) * 2);
                 if (ledWay < 12 || ledCarried < .4f) return false;
-                led = true; ledQuiet = 0; ledRest = Mathf.DeltaAngle(viewYaw, yaw) - oy; sx.Soft(); sy.Soft(); cx.Soft(); cy.Soft(); frozen = false; stuck = 0; if (!saidLed) { saidLed = true; Native.guvr_log("the game leads the player and turns the camera: the view goes along"); }
+                led = true; ledDue = ledDue2 = 0; ledQuiet = 0; ledRest = Mathf.DeltaAngle(viewYaw, yaw) - oy; sx.Soft(); sy.Soft(); cx.Soft(); cy.Soft(); frozen = false; stuck = 0; if (!saidLed) { saidLed = true; Native.guvr_log("the game leads the player and turns the camera: the view goes along"); }
             }
-            ledQuiet = Mathf.Abs(oy) < 1.5f * dt ? ledQuiet + dt : 0; float k = Mathf.Clamp(ledRest, -40 * dt, 40 * dt); ledRest -= k; viewYaw = Mathf.Repeat(viewYaw + oy + k, 360);
+            ledQuiet = Mathf.Abs(oy) < 1.5f * dt ? ledQuiet + dt : 0; float k = Mathf.Clamp(ledRest, -40 * dt, 40 * dt); ledRest -= k; /* games turn their camera in physics steps, 30 a second in Blackwood Crossing: two soft stages make an even turn of it */ float soft = 1 - Mathf.Exp(-dt * 16), one, two; ledDue += oy; one = ledDue * soft; ledDue -= one; ledDue2 += one; two = ledDue2 * soft; ledDue2 -= two; viewYaw = Mathf.Repeat(viewYaw + two + k, 360);
             stickX = stickY = 0; cx.sent = cy.sent = 0; haveWas = false; reach = 0; aimReady = false; if (ledQuiet > 2.5f) { led = false; ledWay = ledCarried = ledErr = 0; } return true;
         }
         // The game holds its camera, often because something is looked at from all sides: now the mouse follows the movement of the hand and nothing else. Once a second a tiny push finds out whether the camera moves again.

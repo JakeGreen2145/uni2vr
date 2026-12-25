@@ -47,6 +47,7 @@ namespace GUVR
         // Does the game's mouse lie on anything of its interface? 1 yes, 0 no, -1 it does not say. Yes, but the button felt nothing: something else covers it.
         static bool overSought; static PropertyInfo evNow; static MethodInfo evOver;
         public static int MouseOver() { try { if (!overSought) { overSought = true; Type t = Rig.FindType("UnityEngine.EventSystems.EventSystem"); if (t != null) { evNow = t.GetProperty("current"); foreach (MethodInfo m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public)) if (m.Name == "IsPointerOverGameObject" && m.GetParameters().Length == 0) evOver = m; } } if (evNow == null || evOver == null) return -1; object e = evNow.GetValue(null, null); return e == null ? -1 : (bool)evOver.Invoke(e, null) ? 1 : 0; } catch (Exception) { return -1; } }
+        public static Component On(Component r) { try { return r == null || sel == null ? null : r.GetComponent(sel); } catch (Exception) { return null; } }
         // presses it without mouse and gamepad, the way Unity does it for the Enter key
         public static bool Submit(Component c)
         {

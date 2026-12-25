@@ -110,12 +110,12 @@ namespace GUVR
             Lively.Figure(of); if (of != skinsOf || Time.unscaledTime > skinsAt) { skinsOf = of; skinsAt = Time.unscaledTime + 2; skins.Clear(); foreach (Renderer r in of.GetComponentsInChildren<Renderer>()) if (r != null && (cam == null || !r.transform.IsChildOf(cam))) skins.Add(r); if (!saidGone && skins.Count > 0) { saidGone = true; Native.guvr_log("player body hidden: " + of.name + ", " + skins.Count + " parts"); } }
             gone_ = true; foreach (Renderer r in skins) if (r != null && r.enabled && !Lively.Undress(r)) { r.enabled = false; off.Add(r); }
         }
-        public static void Hurry() { skinsAt = 0; }
+        public static void Hurry() { skinsAt = 0; Fur.Hurry(); }
         static bool gone_; static float seenAt; static void Appear()
         {
             if (!gone_) return; gone_ = false; Lively.DressAll(); if (Time.unscaledTime > seenAt) { seenAt = Time.unscaledTime + 30; int n = 0, all = 0; foreach (Renderer r in skins) if (r != null && (r.enabled || off.Contains(r))) { all++; if (Bare.Visible(r)) n++; } Native.guvr_log("hidden body: " + n + " of " + all + " parts still count as seen, " + off.Count + " switched off"); }
             foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); }
-        public static void Hide() { if (On && Rig.I != null && Rig.I.InBody) Lively.Figure(root); Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; HideParts(); }
+        public static void Hide() { Cabin.Shift(); FurRest(); if (On && Rig.I != null && Rig.I.InBody) Lively.Figure(root); Turn(); Vanish(); if (!On || hidden || head == null || Rig.I == null || !Rig.I.InBody || !Fixes.On(Fix.HideHead)) return; headScale = head.localScale; head.localScale = Vector3.one * .0001f; hidden = true; HideParts(); }
         // Eyes, glasses, a hat: objects of their own on the head bone. Some games set their size or place again after us, so they are not drawn either. What hangs on the camera stays.
         static readonly List<Renderer> onHead = new List<Renderer>(); static Transform onHeadOf; static float onHeadAt; static bool partsOff;
         static void HideParts()
@@ -126,9 +126,15 @@ namespace GUVR
                 Transform cam = Rig.I.Main == null ? null : Rig.I.Main.transform; bool fresh = head != onHeadOf; onHeadOf = head; onHeadAt = Time.unscaledTime + 2; onHead.Clear(); string s = "";
                 foreach (MeshRenderer r in head.GetComponentsInChildren<MeshRenderer>()) if (r != null && (cam == null || !r.transform.IsChildOf(cam))) { onHead.Add(r); if (onHead.Count < 6) s += (s == "" ? "" : ", ") + r.name; } if (fresh && s != "") Fixes.May(Fix.HeadParts, onHead.Count + " objects on " + head.name + " of " + root.name + ": " + s);
             }
-            foreach (Renderer r in onHead) if (r != null && r.enabled && !Lively.Undress(r)) { r.enabled = false; off.Add(r); } partsOff = onHead.Count > 0;
+            foreach (Renderer r in onHead) if (r != null && r.enabled && !Lively.Undress(r)) { r.enabled = false; off.Add(r); } partsOff = true;
         }
-        public static void Show() { Unturn(); Appear(); if (partsOff) { partsOff = false; Lively.DressAll(); foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); } if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
+        // Fur that a script draws goes with the body, and with the head when the body stays
+        static void FurRest()
+        {
+            Rig r = Rig.I; if (r == null) return; bool all = Cfg.B("HideBody", false), eyes = On && r.InBody; if (!all && !eyes) { Fur.Wake(); return; } Transform of = r.FirstPerson ? r.PlayerBody : model; if (of == null) return;
+            foreach (Renderer x in Fur.Rest(of, head, all)) if (x != null && x.enabled && !all && !Lively.Undress(x)) { x.enabled = false; off.Add(x); } if (!all) partsOff = true;
+        }
+        public static void Show() { Unturn(); Cabin.Back(); Appear(); if (partsOff) { partsOff = false; Lively.DressAll(); foreach (Renderer r in off) if (r != null) r.enabled = true; off.Clear(); } if (!hidden) return; hidden = false; if (head != null) head.localScale = headScale; }
         // Through the eyes of the figure the body hangs below the player's eyes: while the eyes are drawn it is turned to where the player looks, its neck always under them. Many games keep
         // the figure facing their own way (or turn it back), and looking down the body would stand crosswise. The game never sees the turn: right after the eyes it is back.
         static bool turnedOn; static Vector3 turnPos; static Quaternion turnRot; static Transform turnT; static Vector3 srcRoot, srcHead;

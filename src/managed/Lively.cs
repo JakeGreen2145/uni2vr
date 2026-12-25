@@ -34,7 +34,7 @@ namespace GUVR
         static readonly List<Bare_> bare = new List<Bare_>();
         public static bool Undress(Renderer r)
         {
-            if (noStrip || !(r is MeshRenderer || r is SkinnedMeshRenderer) || !Fixes.On(Fix.HideBySkin)) return false; Bare_ b;
+            if (noStrip || !(r is MeshRenderer || r is SkinnedMeshRenderer) || !Fixes.On(Fix.HideBySkin)) return false; foreach (Bare_ x in bare) if (x.r == r) return true; Bare_ b;
             try { if (Strip(r, out b)) { bare.Add(b); return true; } } catch (Exception) { } noStrip = true; Native.guvr_log("materials cannot be taken off in this game, hidden parts are switched off instead"); return false;
         }
         public static void DressAll() { if (bare.Count == 0) return; foreach (Bare_ b in bare) if (b.r != null) Dress(b); bare.Clear(); }

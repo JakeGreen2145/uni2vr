@@ -130,7 +130,12 @@ namespace GUVR.App
             Fill = Theme.Surface; Box.BackColor = Fill; Box.ForeColor = Theme.Fg; Controls.Add(Box); Cursor = Cursors.IBeam;
             Box.HandleCreated += (s, e) => SendMessage(Box.Handle, 0x1501, (IntPtr)1, hint);   // EM_SETCUEBANNER: the hint stays while the field has the focus
             Box.TextChanged += (s, e) => Invalidate(); Box.GotFocus += (s, e) => Invalidate(); Box.LostFocus += (s, e) => Invalidate();
-            Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { Box.Text = ""; e.SuppressKeyPress = true; } };
+            Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Back && e.Control && !e.Alt) { e.SuppressKeyPress = true; WordBack(); } else if (e.KeyCode == Keys.Escape) { Box.Text = ""; e.SuppressKeyPress = true; } };
+        }
+        // Ctrl+Backspace takes the word before the cursor, as everywhere else. A plain text field of Windows writes a box character instead.
+        void WordBack()
+        {
+            if (Box.SelectionLength == 0) { string t = Box.Text; int end = Box.SelectionStart, i = end; while (i > 0 && !char.IsLetterOrDigit(t[i - 1])) i--; while (i > 0 && char.IsLetterOrDigit(t[i - 1])) i--; if (i == end) return; Box.Select(i, end - i); } Box.SelectedText = "";
         }
         RectangleF Cross { get { float k = Theme.Scale(this); return new RectangleF(Width - 24 * k, 0, 24 * k, Height); } }
         protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); float k = Theme.Scale(this); int x = (int)(28 * k); Box.SetBounds(x, (Height - Box.Height) / 2, Math.Max(10, Width - x - (int)(26 * k)), Box.Height); }

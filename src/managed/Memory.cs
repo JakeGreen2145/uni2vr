@@ -22,7 +22,7 @@ namespace GUVR
     {
         static readonly Queue<float> mb = new Queue<float>(), at = new Queue<float>(); static bool searched; static Type movie; static PropertyInfo playing, loop; static MethodInfo pause; static float told;
         // Image effects that take a picture per frame and never give it back. Whatever existed while things were normal is left alone, so are the newest ones.
-        static readonly Dictionary<string, HashSet<int>> normal = new Dictionary<string, HashSet<int>>(); static readonly Dictionary<string, int> before = new Dictionary<string, int>(); static readonly Dictionary<string, int> streak = new Dictionary<string, int>(); static float nextLook; static int removed;
+        static readonly Dictionary<string, HashSet<int>> normal = new Dictionary<string, HashSet<int>>(); static readonly Dictionary<string, int> before = new Dictionary<string, int>(); static readonly Dictionary<string, int> streak = new Dictionary<string, int>(); static float nextLook; static int removed, tiny; static bool swept;
         public static void Pictures()
         {
             if (Time.realtimeSinceStartup < nextLook) return; Dictionary<string, List<RenderTexture>> all = new Dictionary<string, List<RenderTexture>>();
@@ -44,7 +44,12 @@ namespace GUVR
         }
         public static void Check()   // every two seconds
         {
-            float now = Time.realtimeSinceStartup, m = Native.guvr_memory(); mb.Enqueue(m); at.Enqueue(now); while (at.Count > 5) { at.Dequeue(); mb.Dequeue(); } if (at.Count < 5) return;
+            float now = Time.realtimeSinceStartup, m = Native.guvr_memory();
+#if !IL2CPP
+            // tiny textures the game makes again and again and forgets (Shadow Puppeteer: one per picture)
+            int n = Native.guvr_tiny9(); if (m < 1200) tiny = n; else if (n - tiny > 2500 && m > 1600 && Fixes.On(Fix.MemoryGuard)) { tiny = n; if (!swept) { swept = true; Native.guvr_log("the game loses tiny textures, they are cleaned up now and then (" + (int)m + " MB)"); } Resources.UnloadUnusedAssets(); mb.Clear(); at.Clear(); return; }
+#endif
+            mb.Enqueue(m); at.Enqueue(now); while (at.Count > 5) { at.Dequeue(); mb.Dequeue(); } if (at.Count < 5) return;
             float rate = (m - mb.Peek()) / Mathf.Max(1, now - at.Peek()), last = -1; foreach (float x in mb) { if (x < last) return; last = x; } if (rate < 60 || m < 1500) return;   // steady growth only, loading a level goes up and down
             if (now > told) { told = now + 20; Native.guvr_log("memory grows by " + (int)rate + " MB per second, now " + (int)m + " MB"); }
             if (!searched) { searched = true; movie = typeof(Texture).Assembly.GetType("UnityEngine.MovieTexture") ?? Rig.FindType("UnityEngine.MovieTexture"); if (movie != null) { playing = movie.GetProperty("isPlaying"); loop = movie.GetProperty("loop"); pause = movie.GetMethod("Pause"); } }

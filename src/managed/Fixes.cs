@@ -1,4 +1,4 @@
-// Every correction Uni2VR makes on its own, without an option for the player. One name each, so a side effect in another game can be traced to one of them.
+﻿// Every correction Uni2VR makes on its own, without an option for the player. One name each, so a side effect in another game can be traced to one of them.
 // The program for players has them all built in as they stand here and reads no switches. Only the developer build (build.cmd with UNI2VR_DEV=1) reads dev.ini, see the end of this file.
 // To take a fix out for good: delete its name here, the compiler then points at every place that belongs to it.
 using System;
@@ -11,8 +11,11 @@ namespace GUVR
     {
         // name: what it does (games it was made for or seen in)
         AimLead,             // the game camera follows the hand without lagging behind (Golden Light)
+        ArmsOnBody,          // arms that hang on the player's body instead of the camera are hidden too (Rememoried)
         BodyFollowsView,     // first person view: the figure turns with the view
         BodyOfCamera,        // first person view: the figure the camera hangs on is the player, not a companion that walks along (Phoning Home)
+        BusyAim,             // the camera keeps following the hand while a gamepad button or the walking stick is held (REVEIL)
+        CabinCalm,           // riding in something: the eyes stand firm in the cabin, and a vehicle that moves unevenly is drawn evenly (Morphite, landing pod)
         CalmCamera,          // first person view: the game camera only follows while something is aimed at
         CalmTurns,           // third person: the view does not swing along when the game turns its camera
         DrawnCross,          // a flat crosshair a script of the game draws right into the picture is left out (Valley)
@@ -22,12 +25,14 @@ namespace GUVR
         FilmsOnPanel,        // films laid right onto a camera are shown on the panel instead of over the whole view
         FitInner,            // cameras that draw into a picture inside the world get the size of the eye
         FitWindow,           // picture and window have different sizes: set the resolution again
+        FurRests,            // fur drawn by a script goes with the hidden body, a collar with the head (Praey for the Gods)
         FullTrees,           // trees do not turn into flat pictures close by
         HandAimThird,        // third person: the left trigger lets the hand aim
         HandsBack,           // after a real gamepad or mouse the VR pointer comes back as soon as the hand points somewhere (The Inquisitor)
         HdrpLayers,          // HDRP: a camera that keeps the picture before it does not hide the world, and draws only once (REVEIL, looking at things)
         HeadEars,            // hearing follows the head
         HeadParts,           // first person view: eyes, glasses and hats that hang on the head as objects of their own go with it (The Inquisitor, eyeballs)
+        GiantWeapons,        // weapons built many times too large far in front of the camera become as large as a hand holds them (Slime Rancher)
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeadlessBones,       // a figure without a bone called head: the bone that carries its eyes, or the last one of the neck (Phoning Home, robot)
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
@@ -71,9 +76,11 @@ namespace GUVR
         SmoothSteps,         // walking in physics steps is evened out
         StackedMenus,        // URP: the menu cameras are drawn in one stack (Boxes: Lost Fragments)
         StickAgain,          // the right stick gets a second try after a film held the camera (In Sound Mind)
+        StickSwing,          // aiming with the stick: a camera that swings around the hand is steered more gently (Scanner Sombre)
         StickMoves,          // the stick of the gamepad does not move the figure although the game asks for one: keys take over
         StillGrass,          // grass does not turn with the head
         SureClicks,          // a button that did not feel the mouse click is pressed directly
+        TeleCamera,          // a camera far away with an extreme zoom: the eyes go to where the picture shows the same size (Mosaic, computer screen)
         TwinCameras,         // cameras that copy the main one for a picture follow the eyes (portals)
         UiLast,              // HDRP: the panel is drawn after the eyes, else its camera takes the light of the sky from them (Sunkenland: one eye flashed)
         UiOnce,              // the game's interface is drawn once per frame

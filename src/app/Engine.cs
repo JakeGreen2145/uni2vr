@@ -50,6 +50,15 @@ namespace GUVR.App
         }
         public static string NoAccess { get { return Lang.T("No access to the game."); } }
         public static bool Admin { get { using (System.Security.Principal.WindowsIdentity i = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(i).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); } }
+        // Keys the mod held for the player when the game ended: nobody else would let them go, Windows keeps them pressed for every other program.
+        static MemoryMappedFile held; static int heldPid; [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra); [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra); [DllImport("user32.dll")] static extern uint MapVirtualKey(uint c, uint how);
+        public static void Hold(int pid) { if (held != null && heldPid == pid) return; if (held != null) LetGo(); try { held = MemoryMappedFile.OpenExisting("Local\\Uni2VR_Held_" + pid); heldPid = pid; } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } }
+        public static void LetGo()
+        {
+            if (held == null) return; byte[] b = new byte[520]; try { using (MemoryMappedViewAccessor v = held.CreateViewAccessor(0, 520, MemoryMappedFileAccess.Read)) v.ReadArray(0, b, 0, 520); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } held.Dispose(); held = null; int n = 0;
+            for (int k = 1; k < 512; k++) if (b[k] != 0) { n++; int vk = k & 255; bool ext = k > 255 || vk >= 0x21 && vk <= 0x2E || vk == 0xA3 || vk == 0xA5 || vk == 0x6F; keybd_event((byte)vk, (byte)MapVirtualKey((uint)vk, 0), 2u | (ext ? 1u : 0), UIntPtr.Zero); }
+            uint[] up = { 4, 0x10, 0x40, 0x100, 0x100 }; for (int i = 0; i < 5; i++) if (b[512 + i] != 0) { n++; mouse_event(up[i], 0, 0, i == 3 ? 1u : i == 4 ? 2u : 0, UIntPtr.Zero); } if (n > 0) Log("the game ended with " + n + " keys held, let go");
+        }
         public static int GamePid { get { return view.ReadInt32(8); } }
         public static string Status { get { byte[] b = new byte[256]; view.ReadArray(12, b, 0, 256); int n = Array.IndexOf(b, (byte)0); return Encoding.UTF8.GetString(b, 0, n < 0 ? 256 : n); } }
 
