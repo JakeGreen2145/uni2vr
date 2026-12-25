@@ -119,6 +119,8 @@ static bool PanelBlack(ID3D11Texture2D* src) {
     int lit = 0, clear = 0; g_touched = 0; for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) { BYTE* p = (BYTE*)m.pData + y * m.RowPitch + x * 4; lit += g_lit[y][x] = p[0] > 127; clear += p[1] > 127; g_solid[y][x] = p[1] <= 127; g_touched += g_touch[y][x] = p[2] > 127; } g_lits = lit; g_solidOk = true; g_ctx->Unmap(s, 0);
     bool was = g_black >= 6; g_black = lit <= g_allow && !clear ? g_black + 1 : 0; if (was != (g_black >= 6)) Log(was ? "panel has content again" : "panel is completely black, hidden"); return g_black >= 6;
 }
+static std::atomic<int> g_hudOff{0}; API void guvr_hud_off(int on) { g_hudOff = on; }   // the panel is measured, but not shown
+API int guvr_panel_count() { return g_solidOk ? g_touched : -1; }
 // cells (of 32 x 18) that may be lit, because our own pointer is on the panel; -1 = never hide
 API void guvr_panel(int cells) { g_allow = cells; }
 // how much of the panel around this point (0..1, origin top left) is painted, 0..1; -1 = not measured
@@ -480,7 +482,7 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
         if (i < 2) { auto& a = f.view[i].fov; float tn[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn); DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12); } else { g_off = t.edge; if (i == 2 && g_uiOk) DrawPanel(t.picV.Get(), t.w, t.h); else { Blit(f.tex[i].Get(), t.picV.Get(), t.w, t.h, i == 3 ? 3 : -1); if (i == 3) MenuDot(t.picV.Get(), t.w, t.h); } g_off = 0; HandPanel(t, ix); } if (!g_sim) XRC(xrReleaseSwapchainImage(t.sc, nullptr));
     }
     if (eyes && f.mirror) DrawMirror(f.mirror.Get(), f.tex[0].Get(), ui); f.mirror = nullptr;
-    if (ui && PanelBlack(g_uiOk ? g_ui.t.Get() : f.tex[2].Get())) ui = false;
+    if (ui && (PanelBlack(g_uiOk ? g_ui.t.Get() : f.tex[2].Get()) || g_hudOff)) ui = false;
     if (g_sim && g_simSeq > 0 && eyes) { wchar_t n[40]; swprintf_s(n, L"sim_seq_%02d.bmp", 24 - g_simSeq); if (g_simSeq == 24) if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"w", _SH_DENYNO)) fclose(t); if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"a", _SH_DENYNO)) { fprintf(t, "%f %f\n", g_simPose[slot & 3][0], g_simPose[slot & 3][1]); fclose(t); } DumpBmp(g_tgt[0], n); g_simSeq--; }
     if (g_sim) { if (g_count % 300 == 0 && ui) Log("sim panel at %.2f %.2f %.2f, turn %.2f %.2f %.2f %.2f, %.2f x %.2f, curve %.2f, eye %dx%d", f.quad[0], f.quad[1], f.quad[2], f.quad[3], f.quad[4], f.quad[5], f.quad[6], f.quad[7], f.quad[8], f.curve, f.ew, f.eh); ++g_count; if (g_simMode == 2 && eyes && g_count % 300 == 285) DumpBmp(g_tgt[0], L"sim_neutral.bmp"); if (g_count % 300 == 0) { if (eyes) { DumpBmp(g_tgt[0], L"sim_left.bmp"); DumpBmp(g_tgt[1], L"sim_right.bmp"); } if (ui) DumpBmp(g_tgt[2], L"sim_ui.bmp"); if (menu) DumpBmp(g_tgt[3], L"sim_menu.bmp"); } }
     else {

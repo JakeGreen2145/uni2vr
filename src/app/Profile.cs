@@ -75,7 +75,7 @@ namespace GUVR.App
             Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(i);
         }
         void SetNum(Item i, float v) { v = Math.Max(i.min, Math.Min(i.max, (float)Math.Round(v / i.step) * i.step)); if (Math.Abs(v - Num(i)) < i.step * .01f) return; Put(i.key, v.ToString("0.####", CultureInfo.InvariantCulture)); }
-        void Step(Item i, int dir) { SetNum(i, Num(i) + dir * i.step); }
+        void Step(Item i, int dir) { SetNum(i, Options.Move(Num(i), dir, i.min, i.max, i.step)); }
         // one combination, one option: the newest one wins
         void Double(Item changed)
         {
@@ -120,15 +120,15 @@ namespace GUVR.App
             Theme.Text(g, "‹", head, new RectangleF(a.X, a.Y - 2 * k, aw, a.Height), hp == 1 ? Theme.Accent : Theme.Dim, Theme.Center); Theme.Text(g, "›", head, new RectangleF(a.Right - aw, a.Y - 2 * k, aw, a.Height), hp == 3 ? Theme.Accent : Theme.Dim, Theme.Center);
             Theme.Text(g, Lang.T(i.names[Index(i)]), Font, new RectangleF(a.X + aw, a.Y, a.Width - 2 * aw, a.Height), Theme.Fg, Theme.Center);
         }
-        float NumW { get { return 52 * k; } } float NudgeW { get { return 22 * k; } }
+        float NumW { get { return 60 * k; } } float NudgeW { get { return 22 * k; } }
         RectangleF Track(RectangleF a) { return new RectangleF(a.X + NudgeW + 12 * k, a.Y, a.Width - NumW - 2 * NudgeW - 24 * k, a.Height); }
         void Slider(Graphics g, Item i, RectangleF a, bool on)
         {
-            RectangleF t = Track(a), lo = new RectangleF(a.X, a.Y + (a.Height - NudgeW) / 2, NudgeW, NudgeW), hi = new RectangleF(t.Right + 12 * k, lo.Y, NudgeW, NudgeW); float val = Num(i), f = Math.Max(0, Math.Min(1, (val - i.min) / (i.max - i.min))), cy = a.Y + a.Height / 2;
+            RectangleF t = Track(a), lo = new RectangleF(a.X, a.Y + (a.Height - NudgeW) / 2, NudgeW, NudgeW), hi = new RectangleF(t.Right + 12 * k, lo.Y, NudgeW, NudgeW); float val = Num(i), f = Options.At(val, i.min, i.max, i.step), cy = a.Y + a.Height / 2;
             for (int n = 0; n < 2; n++) { RectangleF b = n == 0 ? lo : hi; bool h = on && part == (n == 0 ? 1 : 3); Theme.Fill(g, b, h ? Theme.Accent : Theme.Raised, 5 * k); if (!h) Theme.Stroke(g, b, Theme.Line, 5 * k); Theme.Text(g, n == 0 ? "‹" : "›", head, new RectangleF(b.X, b.Y - 2 * k, b.Width, b.Height), h ? Color.White : Theme.Fg, Theme.Center); }
             Theme.Fill(g, new RectangleF(t.X, cy - 2 * k, t.Width, 4 * k), Theme.Track, 2 * k); Theme.Fill(g, new RectangleF(t.X, cy - 2 * k, Math.Max(4 * k, t.Width * f), 4 * k), Theme.Accent, 2 * k);
             float kx = t.X + t.Width * f, kd = (on && part == 2 || drag == i ? 16 : 14) * k; RectangleF kb = new RectangleF(kx - kd / 2, cy - kd / 2, kd, kd); Theme.Fill(g, kb, Color.White, kd / 2); Theme.Stroke(g, kb, Theme.Accent, kd / 2);
-            Theme.Text(g, Math.Round(val * i.mul).ToString("0") + (i.unit == "" ? "" : " " + i.unit), Font, new RectangleF(a.Right - NumW, a.Y, NumW, a.Height), Theme.Fg, Theme.Right);
+            Theme.Text(g, Options.Says(val, i.mul, i.unit), Font, new RectangleF(a.Right - NumW, a.Y, NumW, a.Height), Theme.Fg, Theme.Right);
         }
 
         // ---- mouse ----
@@ -154,7 +154,7 @@ namespace GUVR.App
         {
             base.OnMouseMove(e); mouse = e.Location;
             if (bar) { float h = Math.Max(30 * k, Height * Height / total); scroll = Math.Max(0, Math.Min(Room, (e.Y - barAt) / Math.Max(1, Height - h) * Room)); Invalidate(); return; }
-            if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, drag.min + (drag.max - drag.min) * (e.X - t.X) / t.Width); } Invalidate(); return; }
+            if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, Options.ValueAt((e.X - t.X) / t.Width, drag.min, drag.max, drag.step)); } Invalidate(); return; }
             Cell c; int pt; Item was = hot; int wp = part; hot = Find(e.Location, out c, out pt) ? c.i : null; part = pt; Cursor = hot != null && pt > 0 ? Cursors.Hand : Cursors.Default;
             if (hot != was || (part == 9) != (wp == 9)) Help?.Invoke(hot == null ? "" : pt == 9 ? Lang.T(Profile.ForGame ? "Remove this profile's own value. Then the setting for all games applies again." : "Back to the default value.") : Lang.T(hot.help));
             if (hot != was || part != wp) Invalidate();

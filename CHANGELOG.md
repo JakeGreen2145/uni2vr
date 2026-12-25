@@ -8,6 +8,7 @@
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
 - New settings: Hide Player Body, Pointer Speed, Contrast, Fix Clipping Objects (against objects popping in and out), Wide Field of View and View Distance (all off by default), Right Stick (turn, or leave it to the game).
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
+- Ten times the range for camera, HUD, eye and weapon distances (camera up to 15 m each way) and for HUD Size. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Uni2VR offers to restart as administrator if the game runs that way.
 
@@ -36,6 +37,7 @@
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
+- Show HUD off now also works in games that keep a mouse cursor or buttons on the screen while playing, takes effect while the in-game menu is open, and also hides HUDs with a camera of their own. Menus still appear.
 - Games that draw a small, coarse picture first and stretch it over the screen now appear in 3D at full resolution, with their menus on the panel, instead of as a flat window (e.g. A Short Hike).
 - Grass no longer vanishes when the hand points to the side (e.g. Sons of the Forest).
 - First Person View: eyeballs, glasses and hats go with the hidden head (e.g. The Inquisitor), and a companion is no longer mistaken for the player (e.g. Phoning Home).

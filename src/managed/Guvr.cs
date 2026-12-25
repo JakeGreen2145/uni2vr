@@ -73,6 +73,8 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_clip(float x, float y, float w, float h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_curve(float radius);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_hud_live(int on);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_hud_off(int on);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_panel_count();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern float guvr_period();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_box(float x, float y, float w, float h, float round, uint argb);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)] public static extern void guvr_menu_text(float x, float y, float w, float h, string s, float size, uint argb, int align, int bold);
@@ -232,7 +234,7 @@ namespace GUVR
         float close = 1, closeWant = 1, closeAt; public float userScale = 1, autoScale = 1, uiHeight, uiScale = 1; public float worldScale { get { return userScale * autoScale * close; } } public bool lockHorizon; public static Rig I; Controls ctl; bool rendering; Vector3 uiCenter; float nextDebug; Camera main;
         Camera uiCam; readonly List<Canvas> canvases = new List<Canvas>(); string lastCams = ""; int errors;
 
-        struct Shot { public Camera cam; public Vector3 pos, real; public Quaternion rot; public Vector3 lp; public Quaternion lr; public Rect rect; public bool over; public float fov; public RenderTexture rt; }
+        internal struct Shot { public Camera cam; public Vector3 pos, real; public Quaternion rot; public Vector3 lp; public Quaternion lr; public Rect rect; public bool over; public float fov; public RenderTexture rt; }
         readonly List<Shot> world = new List<Shot>(); readonly List<Camera> ui = new List<Camera>();
 
         public static void Log(string s) { Native.guvr_log(s); }
@@ -368,8 +370,8 @@ namespace GUVR
                     Gm.Mark("us: aim, ui"); Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); bool uiLast = w3 && Quality.Hd && byHand.Count == 0 && Fixes.On(Fix.UiLast); Gm.Mark("us: render ui"); if (!uiLast) RenderUi(); Gm.Mark("us: before eyes");
                     Native.guvr_panel(ctl.cursorOn && !cursorInWorld ? 8 : 0); Native.guvr_curve(PanelRadius()); Native.guvr_hud_live(folLive && folOn && !HudInWorld ? 1 : 0);
-                    Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); bool noHud = HudOff; HudHide.Look(noHud, w3 ? world[ms].cam : null, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, worldScale); try { Pinned.On(); HudHide.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); FarOut(ms); Gm.Mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Gm.Mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Gm.Mark("panel"); Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Gm.Mark("Uni2VR"); } finally { FarBack(); ByHand(null); HudHide.Off(); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); FovWide(ms); WideCulling(ms); Entry.Keep();
-                    l = eyePtr[0]; r = eyePtr[1]; u = uiPtr; uw = uiWPtr; quad = QuadPose(); if (noHud) u = uw = IntPtr.Zero; More(ms); if (ctl.menu.open) mn = new IntPtr(1);
+                    Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); bool noHud = HudOff(w3, w3 ? world[ms].real : Vector3.zero); Native.guvr_hud_off(noHud ? 1 : 0); HudHide.Look(noHud, world, w3 ? world[ms].cam : null, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, worldScale); try { Pinned.On(); HudHide.On(); if (w3) if (!Tilted) Billboards.On(ToWorld(Head()), mainYaw); FarOut(ms); Gm.Mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Gm.Mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Gm.Mark("panel"); Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Gm.Mark("Uni2VR"); } finally { FarBack(); ByHand(null); HudHide.Off(); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); FovWide(ms); WideCulling(ms); Entry.Keep();
+                    l = eyePtr[0]; r = eyePtr[1]; u = uiPtr; uw = uiWPtr; quad = QuadPose(); More(ms); if (ctl.menu.open) mn = new IntPtr(1);
                 }
             }
             finally
@@ -1734,7 +1736,17 @@ namespace GUVR
         }
 
         // ---- UI: overlay canvases belong to no camera, so they get one of ours ----
-        bool HudOff { get { return ctl.mode != Controls.Mode.Menu && !ctl.menu.open && film == null && !Cfg.B("HudVisible", true); } }
+        // "Show HUD" off. While our own menu is open the answer from before counts, so the switch in it shows at once what it does.
+        readonly HudGate gate = new HudGate(); bool gateMenu, gateTold; bool HudOff(bool w3, Vector3 at)
+        {
+            bool off = !Cfg.B("HudVisible", true); if (!ctl.menu.open)
+            {
+                Vector3 p = Body.On && Body.Figure ? Body.At : at; HudGate.In g = new HudGate.In(); g.world = w3; g.frozen = Time.timeScale == 0; g.menu = ctl.mode == Controls.Mode.Menu; g.buttons = UiProbe.flat + UiProbe.world.Count; g.chosen = UiProbe.Chosen;
+                g.stick = ctl.WalkStick; g.x = p.x; g.y = p.y; g.z = p.z; g.unit = worldScale; g.opener = ctl.Opener || Native.guvr_hotkey(0x1B) != 0; g.painted = Native.guvr_panel_count(); gate.Step(g, Time.unscaledDeltaTime, Time.unscaledTime);
+                if (off && (!gateTold || gate.Show != gateMenu)) { gateTold = true; gateMenu = gate.Show; Log("HUD off: panel " + (gate.Show ? "shown, a menu is open" : "hidden") + " (controls " + ctl.mode + ", " + g.buttons + " buttons, " + g.painted + " cells painted)"); } if (!off) gateTold = false;
+            }
+            return off && film == null && !gate.Show;
+        }
         void ScanCanvases()
         {
             if (uiCam == null)

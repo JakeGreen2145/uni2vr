@@ -259,6 +259,9 @@ namespace GUVR
             bool t = haveWorld && aims && (handValid || headAim) && Time.timeScale > 0 && UiProbe.menu && UiProbe.flat == 0 && UiProbe.world.Count > 0 && Mouse.Locked && (cx.gain != 0 || StickAims()); if (!t) { talkOff = false; talkStill = 0; return false; }
             talkStill = frozen ? talkStill + dt : 0; if (talkStill > 1) talkOff = true; if (!talkOff && !saidTalk) { saidTalk = true; Native.guvr_log("buttons in the world, but the player still looks around: the hand keeps aiming"); } return !talkOff;
         }
+        // for HudGate: the stick that walks, and the buttons that usually open a menu
+        public float WalkStick { get { return Mathf.Max(desk ? 0 : Mathf.Sqrt(L(17) * L(17) + L(18) * L(18)), padThere ? Mathf.Sqrt(pad[3] * pad[3] + pad[4] * pad[4]) : 0); } }
+        public bool Opener { get { return L(22) > .5f || padThere && ((int)pad[0] & (Start | Back)) != 0; } }
         float handSeen = -9, realSince = -1, stickAt; bool cursorOn0, byStick; static Vector3 Feet(Vector3 cam) { return Body.On && Body.Figure ? Body.At : cam; }
         // Games show the mouse for a blink when the player changes between mouse and keys. While walking only a real menu counts at once: a stopped game, or no 3D world.
         // Buttons on the screen, but the stick makes the player walk: that is the HUD, no menu.
