@@ -56,7 +56,8 @@ namespace GUVR.App
                 List<string> t = new List<string> { Head, "; " + (own.Get("GameTitle") ?? key), "; Runs: " + (runs > 0 ? Diagnosis.Runs[runs - 1] + " (" + runs + "/5)" : int.TryParse(old, out p) ? "~" + p + " %" : "Not rated") };
                 List<string> bad = Library.Issues(key); if (bad.Count > 0) t.Add("; Problems: " + string.Join(", ", bad.Select(x => { string n = Diagnosis.Known.FirstOrDefault(y => y.StartsWith(x + "|")); return n == null ? x : n.Substring(x.Length + 1); })));
                 ProfileText s = new ProfileText(own.Get); s.Build(); List<KeyValuePair<string, string>> v = new List<KeyValuePair<string, string>>();
-                foreach (string k in new[] { "GameTitle", "GameExe", "SteamAppId", "StoreApp" }) if (own.Get(k) != null) v.Add(new KeyValuePair<string, string>(k, own.Get(k)));
+                string unity = own.Get("UnityVersion") ?? Game.UnityOf(own.Get("GameExe")); if (unity != null) own.Set("UnityVersion", unity);   // profiles from before the versions were noted
+                foreach (string k in new[] { "GameTitle", "GameExe", "SteamAppId", "StoreApp", "UnityVersion", "Uni2VRVersion" }) if (own.Get(k) != null) v.Add(new KeyValuePair<string, string>(k, own.Get(k)));
                 v.Add(new KeyValuePair<string, string>("AutoAttach", Cfg.Get("AutoAttach")));
                 v.AddRange(s.o); HashSet<string> had = new HashSet<string>(v.Select(x => x.Key), StringComparer.OrdinalIgnoreCase);
                 t.AddRange(l.Where(x => x.TrimStart().StartsWith(";"))); t.AddRange(v.Select(x => x.Key + "=" + x.Value)); t.AddRange(l.Where(x => !x.TrimStart().StartsWith(";") && x.Trim() != "" && !had.Contains(x.Split('=')[0].Trim())));
@@ -67,6 +68,12 @@ namespace GUVR.App
             finally { Cfg.Get = was; }
         }
         // without the head Uni2VR wrote before, also the long one of early 1.32. Comments of the player stay.
+        // Which versions belong together: noted right before the injection, so the game does not write the file at the same time. A game that only runs flat says nothing about Uni2VR.
+        public static void Versions(Game g)
+        {
+            try { Ini f = Ini.For(g.Key); string u = g.Unity == "?" ? f.Get("UnityVersion") : g.Unity; if (f.Get("UnityVersion") == u && f.Get("Uni2VRVersion") == Version) return; f.Set("UnityVersion", u); f.Set("Uni2VRVersion", Version); f.Save(); One(g.Key); }
+            catch (IOException e) { Engine.Log("profile " + g.Key + ": " + e.Message); } catch (UnauthorizedAccessException e) { Engine.Log("profile " + g.Key + ": " + e.Message); }
+        }
         static List<string> Bare(List<string> lines)
         {
             List<string> l = lines.ToList(); int a = l.IndexOf(From), b = l.IndexOf(To); if (a >= 0 && b > a) l.RemoveRange(a, b - a + 1);

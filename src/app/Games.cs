@@ -19,6 +19,19 @@ namespace GUVR.App
         public bool Ok { get { return !AntiCheat && (!Il2Cpp || X64); } }
         public string State { get { return AntiCheat ? "anti-cheat, blocked" : Il2Cpp && !X64 ? "32-bit IL2CPP, not supported" : Vr ? "has VR already" : "ready"; } }
 
+        // Unity version out of the first bytes of the game's data, null when it cannot be read
+        static readonly Regex unity = new Regex(@"\d+\.\d+\.\d+[abfp]\d+");
+        public static string UnityOf(string exe)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null; string dir = Path.GetDirectoryName(exe), data = Path.Combine(dir, Path.GetFileNameWithoutExtension(exe) + "_Data"); if (!Directory.Exists(data)) data = Path.Combine(dir, "Data");
+                string head = new[] { "globalgamemanagers", "mainData", "data.unity3d" }.Select(f => Path.Combine(data, f)).FirstOrDefault(File.Exists); if (head == null) return null;
+                byte[] b = new byte[4096]; using (FileStream s = new FileStream(head, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) s.Read(b, 0, b.Length); Match m = unity.Match(Encoding.ASCII.GetString(b)); return m.Success ? m.Value : null;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { return null; }
+        }
+
         // null when the exe is no Unity game
         public static Game FromExe(string exe, string name = null)
         {

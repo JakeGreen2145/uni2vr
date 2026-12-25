@@ -261,7 +261,7 @@ namespace GUVR.App
                 Remember(g); Select(g.Key);
                 // Unity 4 and 5 need their arguments from the start, newer ones only if they turn out to draw with Direct3D 12
                 if ((g.Unity.StartsWith("4.") || g.Unity.StartsWith("5.") || g.Unity.StartsWith("2017.")) && !Engine.Fits(g)) { await Restart(Engine.Args(g), "draws in a way that fits VR"); return; }
-                Show(Fg, g.Name, Lang.T("Loading Uni2VR..."), null, null); error = await Task.Run(() => Engine.Inject(g, g.Pid)); if (error != null) Failed(g);
+                ProfileText.Versions(g); Show(Fg, g.Name, Lang.T("Loading Uni2VR..."), null, null); error = await Task.Run(() => Engine.Inject(g, g.Pid)); if (error != null) Failed(g);
             }
             finally { if (mine) busy = false; }
         }
