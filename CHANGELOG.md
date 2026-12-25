@@ -37,6 +37,8 @@
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
+- Menus and HUD are much smoother and easier to read, the in-game menu too: Uni2VR now shrinks them itself to the size the headset shows, instead of leaving that to the headset software.
+- Menu Blur off also reaches blur that is part of a bigger effect (e.g. Layers of Fear).
 - Show HUD off now also works in games that keep a mouse cursor or buttons on the screen while playing, takes effect while the in-game menu is open, and also hides HUDs with a camera of their own. Menus still appear.
 - Games that draw a small, coarse picture first and stretch it over the screen now appear in 3D at full resolution, with their menus on the panel, instead of as a flat window (e.g. A Short Hike).
 - Grass no longer vanishes when the hand points to the side (e.g. Sons of the Forest).

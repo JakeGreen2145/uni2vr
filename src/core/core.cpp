@@ -37,8 +37,8 @@ static XrInstance g_inst; static XrSystemId g_sys; static XrSession g_ses; stati
 static XrEnvironmentBlendMode g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 static ComPtr<ID3D11Device> g_dev; static ComPtr<ID3D11Device1> g_dev1; static ComPtr<ID3D11DeviceContext> g_ctx; static ComPtr<ID3D11DeviceContext1> g_ctx1;
 static ComPtr<ID3DDeviceContextState> g_cs; static ComPtr<ID3D11VertexShader> g_vs; static ComPtr<ID3D11PixelShader> g_ps[4]; static ComPtr<ID3D11SamplerState> g_smp; static ComPtr<ID3D11RasterizerState> g_rs;
-struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0, edge = 0, mips = 1; std::vector<ComPtr<ID3D11Texture2D>> img; ComPtr<ID3D11Texture2D> pic; ComPtr<ID3D11RenderTargetView> picV; ComPtr<ID3D11ShaderResourceView> picS; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
-static Target g_tgt[4];  // left, right, ui, menu
+struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0, edge = 0, sw = 0, sh = 0; float off = 0; bool fitted = false; std::vector<ComPtr<ID3D11Texture2D>> img; ComPtr<ID3D11Texture2D> pic; ComPtr<ID3D11RenderTargetView> picV; ComPtr<ID3D11ShaderResourceView> picS; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
+static int g_recW = 0; static Target g_tgt[4];  // left, right, ui, menu
 static int g_w, g_h, g_ew, g_eh, g_maxW = 8192, g_maxH = 8192; static std::atomic<float> g_out{1}; static std::atomic<int> g_sym{1}; static bool g_symOn;
 struct Frame { XrTime time; bool render, menu; int ew, eh; XrView view[2]; ComPtr<ID3D11Texture2D> tex[5], gui, mirror; void* tex9[5]; float quad[18], more[44], curve; XrPosef head; bool headOk, live; };
 static Frame g_fr[4]; static int g_slot; static HANDLE g_done; static bool g_warned; static unsigned g_count;
@@ -69,33 +69,33 @@ static bool InitD3D() {
     if (FAILED(hr)) { Log("CreateDeviceContextState 0x%08x", hr); return false; }
     return true;
 }
-// Panel and menu are shown smaller than they are drawn. They get smaller copies of themselves (mipmaps), else the headset skips pixels and every line crawls,
-// and a clear edge all around, because nobody smooths the outline of such a panel. w, h: the drawn part without that edge.
+// Panel and menu are drawn larger than the headset shows them, and not every runtime shrinks such a layer properly (Virtual Desktop never asks for the good filter): it skips pixels, letters fall apart
+// and every line crawls. So they are drawn in full size into a picture of our own (pic) and shrunk by us, with a good filter, to about the size they have in the headset (see FitPanel).
+// A clear edge all around, because nobody smooths the outline of such a panel. w, h: the drawn part without that edge; sw, sh: what the headset gets, with it.
 static const int PanelEdge = 12; static int g_off = 0;   // where in its target the picture starts while a panel is drawn
-static bool MakeTarget(Target& t, int w, int h, bool panel = false) {
-    t.w = w; t.h = h; t.edge = panel ? PanelEdge : 0; t.mips = panel ? 5 : 1; w += 2 * t.edge; h += 2 * t.edge; std::vector<ID3D11Texture2D*> tex; DXGI_FORMAT fmt = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+static bool MakeChain(Target& t, int w, int h, bool panel, DXGI_FORMAT& fmt) {
+    std::vector<ID3D11Texture2D*> tex; t.rtv.clear(); t.img.clear(); t.sw = w; t.sh = h; fmt = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     if (g_sim) {
-        CD3D11_TEXTURE2D_DESC d(fmt, w, h, 1, t.mips, D3D11_BIND_RENDER_TARGET); if (FAILED(g_dev->CreateTexture2D(&d, 0, &t.simTex))) return false; tex.push_back(t.simTex.Get());
+        CD3D11_TEXTURE2D_DESC d(fmt, w, h, 1, 1, D3D11_BIND_RENDER_TARGET); if (FAILED(g_dev->CreateTexture2D(&d, 0, t.simTex.ReleaseAndGetAddressOf()))) return false; tex.push_back(t.simTex.Get());
     } else {
         uint32_t n = 0; xrEnumerateSwapchainFormats(g_ses, 0, &n, nullptr); std::vector<int64_t> f(n); xrEnumerateSwapchainFormats(g_ses, n, &n, f.data());
         bool rgba = false, bgra = false; for (auto x : f) { rgba |= x == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; bgra |= x == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; }
         if (!rgba && bgra) fmt = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; else if (!rgba) { Log("no sRGB swapchain format"); return false; }
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO}; ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-        ci.format = fmt; ci.sampleCount = 1; ci.width = w; ci.height = h; ci.faceCount = ci.arraySize = 1; ci.mipCount = t.mips; if (panel) ci.usageFlags |= XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
-        XrResult made = XRC(xrCreateSwapchain(g_ses, &ci, &t.sc)); if (XR_FAILED(made) && panel) { Log("panel: no mipmaps with this runtime"); ci.mipCount = t.mips = 1; made = XRC(xrCreateSwapchain(g_ses, &ci, &t.sc)); } if (XR_FAILED(made)) return false;
+        ci.format = fmt; ci.sampleCount = 1; ci.width = w; ci.height = h; ci.faceCount = ci.arraySize = ci.mipCount = 1; if (XR_FAILED(XRC(xrCreateSwapchain(g_ses, &ci, &t.sc)))) return false;
         xrEnumerateSwapchainImages(t.sc, 0, &n, nullptr); std::vector<XrSwapchainImageD3D11KHR> im(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
         if (XR_FAILED(XRC(xrEnumerateSwapchainImages(t.sc, n, &n, (XrSwapchainImageBaseHeader*)im.data())))) return false;
         for (auto& i : im) tex.push_back(i.texture);
     }
-    if (panel) {
-        CD3D11_TEXTURE2D_DESC d(fmt, w, h, 1, t.mips, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, 1, 0, t.mips > 1 ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0); HRESULT hr = g_dev->CreateTexture2D(&d, 0, &t.pic);
-        if (FAILED(hr) || FAILED(g_dev->CreateRenderTargetView(t.pic.Get(), nullptr, &t.picV)) || FAILED(g_dev->CreateShaderResourceView(t.pic.Get(), nullptr, &t.picS))) { Log("panel picture 0x%08x", hr); return false; }
-        for (auto x : tex) t.img.push_back(x); return true;
-    }
-    for (auto x : tex) { CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, fmt); ComPtr<ID3D11RenderTargetView> v; HRESULT hr = g_dev->CreateRenderTargetView(x, &rd, &v); if (FAILED(hr)) { Log("RTV 0x%08x", hr); return false; } t.rtv.push_back(v); }
+    for (auto x : tex) { CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, fmt); ComPtr<ID3D11RenderTargetView> v; HRESULT hr = g_dev->CreateRenderTargetView(x, &rd, &v); if (FAILED(hr)) { Log("RTV 0x%08x", hr); return false; } t.rtv.push_back(v); if (panel) t.img.push_back(x); }
     return true;
 }
-static void HandPanel(Target& t, uint32_t ix) { if (t.mips > 1) g_ctx->GenerateMips(t.picS.Get()); for (int m = 0; m < t.mips; m++) g_ctx->CopySubresourceRegion(t.img[ix].Get(), m, 0, 0, 0, t.pic.Get(), m, nullptr); }
+static bool MakeTarget(Target& t, int w, int h, bool panel = false) {
+    t.w = w; t.h = h; t.edge = panel ? PanelEdge : 0; w += 2 * t.edge; h += 2 * t.edge; DXGI_FORMAT fmt; if (!MakeChain(t, w, h, panel, fmt)) return false; if (!panel) return true;
+    CD3D11_TEXTURE2D_DESC d(fmt, w, h, 1, 4, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, 1, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS); HRESULT hr = g_dev->CreateTexture2D(&d, 0, t.pic.ReleaseAndGetAddressOf());
+    if (FAILED(hr) || FAILED(g_dev->CreateRenderTargetView(t.pic.Get(), nullptr, t.picV.ReleaseAndGetAddressOf())) || FAILED(g_dev->CreateShaderResourceView(t.pic.Get(), nullptr, t.picS.ReleaseAndGetAddressOf()))) { Log("panel picture 0x%08x", hr); return false; }
+    return true;
+}
 static void Blit(ID3D11Texture2D* src, ID3D11RenderTargetView* dst, int w, int h, int force = -1) {
     float c[4] = {}; g_ctx->ClearRenderTargetView(dst, c); if (!src) return;
     D3D11_TEXTURE2D_DESC d; src->GetDesc(&d); DXGI_FORMAT f = d.Format; int ps = 0;
@@ -142,8 +142,8 @@ API int guvr_panel_touch(float u, float v) {
 #include "menu.h"
 #include "dx9.h"
 static void DumpBmp(Target& t, const wchar_t* name) {
-    D3D11_TEXTURE2D_DESC d; t.simTex->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; ComPtr<ID3D11Texture2D> s; if (FAILED(g_dev->CreateTexture2D(&d, 0, &s))) return;
-    g_ctx->CopyResource(s.Get(), t.simTex.Get()); D3D11_MAPPED_SUBRESOURCE m; if (FAILED(g_ctx->Map(s.Get(), 0, D3D11_MAP_READ, 0, &m))) return;
+    ID3D11Texture2D* from = t.pic ? t.pic.Get() : t.simTex.Get(); D3D11_TEXTURE2D_DESC d; from->GetDesc(&d); d.MipLevels = 1; d.MiscFlags = 0; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; ComPtr<ID3D11Texture2D> s; if (FAILED(g_dev->CreateTexture2D(&d, 0, &s))) return;
+    g_ctx->CopySubresourceRegion(s.Get(), 0, 0, 0, 0, from, 0, nullptr); D3D11_MAPPED_SUBRESOURCE m; if (FAILED(g_ctx->Map(s.Get(), 0, D3D11_MAP_READ, 0, &m))) return;
     FILE* f = nullptr; _wfopen_s(&f, (g_dir + L"\\" + name).c_str(), L"wb");
     if (f) {
         BITMAPFILEHEADER fh = {}; BITMAPINFOHEADER ih = {}; ih.biSize = 40; ih.biWidth = t.w; ih.biHeight = -t.h; ih.biPlanes = 1; ih.biBitCount = 32; fh.bfType = 0x4D42; fh.bfOffBits = 54; fh.bfSize = 54 + t.w * t.h * 4;
@@ -343,7 +343,7 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
         if (XR_FAILED(XRC(xrCreateSession(g_inst, &ci, &g_ses)))) { if (other) guvr_status("NEED_GPU"); DropSession(); return 0; }
         XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; rs.poseInReferenceSpace.orientation.w = 1; XRC(xrCreateReferenceSpace(g_ses, &rs, &g_space)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (XR_FAILED(xrCreateReferenceSpace(g_ses, &rs, &g_headSpace))) g_headSpace = XR_NULL_HANDLE; InitInput();
         uint32_t n = 2; XrViewConfigurationView vc[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}}; XRC(xrEnumerateViewConfigurationViews(g_inst, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &n, vc));
-        if (vc[0].maxImageRectWidth > 1000) { g_maxW = min(8192, (int)vc[0].maxImageRectWidth); g_maxH = min(8192, (int)vc[0].maxImageRectHeight); } g_w = (int)(vc[0].recommendedImageRectWidth * scale) & ~3; g_h = (int)(vc[0].recommendedImageRectHeight * scale) & ~3;
+        if (vc[0].maxImageRectWidth > 1000) { g_maxW = min(8192, (int)vc[0].maxImageRectWidth); g_maxH = min(8192, (int)vc[0].maxImageRectHeight); } g_recW = (int)vc[0].recommendedImageRectWidth; g_w = (int)(vc[0].recommendedImageRectWidth * scale) & ~3; g_h = (int)(vc[0].recommendedImageRectHeight * scale) & ~3;
         uint32_t bn = 0; XrEnvironmentBlendMode bm[8]; if (XR_SUCCEEDED(xrEnumerateEnvironmentBlendModes(g_inst, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 8, &bn, bm)) && bn) g_blend = bm[0];
     }
     if (!MakeTarget(g_tgt[0], g_w, g_h) || !MakeTarget(g_tgt[1], g_w, g_h) || !MakeTarget(g_tgt[2], 1920, 1080, true) || !MakeTarget(g_tgt[3], MenuW, MenuH, true)) { DropSession(); g_state = Failed; return 0; }
@@ -467,6 +467,20 @@ static void SetPeriod(float s) { g_period = s; }
 static int g_scrPhase; static bool g_scrAsked; static ComPtr<ID3D11Texture2D> g_ground[2];
 // two small textures, black and white, the window starts with
 API void guvr_grounds(void* black, void* white) { g_ground[0] = (ID3D11Texture2D*)black; g_ground[1] = (ID3D11Texture2D*)white; }
+// The size a panel has in the headset, in pixels, and a bit more than that, because the headset samples it once more. Changed only when it is clearly off for a while: every change makes a new swapchain.
+static void FitPanel(Target& t, const Frame& f, int i) {
+    if (!p_shrink || g_postState != 2) return; auto& a = g_view[0].fov; float open = tanf(a.angleRight) - tanf(a.angleLeft); if (!(open > .2f)) return;
+    XrVector3f h = f.headOk ? f.head.position : g_view[0].pose.position; const float* p = f.quad + (i - 2) * 9; float x = p[0] - h.x, y = p[1] - h.y, z = p[2] - h.z, dist = sqrtf(x * x + y * y + z * z); if (!(p[7] > 0) || !(dist > .05f)) return;
+    int all = t.w + 2 * t.edge, tall = t.h + 2 * t.edge; float want = p[7] / dist * (g_recW ? g_recW : g_w) / open * 1.3f * all / t.w, k = max(.2f, min(1.f, want / all)), now = (float)t.sw / all; if (k > .9f) k = 1;
+    if (t.fitted && k < now * 1.18f && k > now * .8f) { t.off = 0; return; } t.off += 1; if (t.fitted && t.off < 45) return; t.off = 0; t.fitted = true; int w = k == 1 ? all : (int)(all * k) & ~3, hh = k == 1 ? tall : (int)(tall * k) & ~3; if (w == t.sw && hh == t.sh) return;
+    Target n; DXGI_FORMAT fmt; if (!MakeChain(n, w, hh, true, fmt)) { Log("panel: new size not possible"); if (n.sc) xrDestroySwapchain(n.sc); return; }
+    t.rtv.clear(); t.img.clear(); if (t.sc) xrDestroySwapchain(t.sc); t.sc = n.sc; t.rtv = n.rtv; t.img = n.img; t.simTex = n.simTex; t.sw = w; t.sh = hh; Log("%s: %d x %d pixels for the headset, drawn with %d x %d", i == 2 ? "panel" : "menu", w, hh, all, tall);
+}
+static void HandPanel(Target& t, ID3D11RenderTargetView* to, ID3D11Texture2D* img) {
+    int w = t.w + 2 * t.edge, h = t.h + 2 * t.edge; if (t.sw == w && t.sh == h) { g_ctx->CopySubresourceRegion(img, 0, 0, 0, 0, t.pic.Get(), 0, nullptr); return; }
+    g_ctx->GenerateMips(t.picS.Get()); float k = (float)w / t.sw; int m = 0; while (k >= 2 && m < 3) { k /= 2; m++; }
+    float cb[8] = {0, 0, (float)(w >> m), (float)(h >> m), (float)m, max(1.f, k), 0, 0}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Pass(p_shrink.Get(), {t.picS.Get()}, to, t.sw, t.sh, true);
+}
 static void FillGrounds() { for (int i = 0; i < 2; i++) if (g_ground[i]) { D3D11_TEXTURE2D_DESC d; g_ground[i]->GetDesc(&d); CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS ? DXGI_FORMAT_B8G8R8A8_UNORM : d.Format); ComPtr<ID3D11RenderTargetView> v; if (FAILED(g_dev->CreateRenderTargetView(g_ground[i].Get(), &rd, &v))) continue; float c[4] = {(float)i, (float)i, (float)i, 0}; g_ctx->ClearRenderTargetView(v.Get(), c); } }
 static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
     if (slot >= 64) { if (slot & 2) { FillGrounds(); return; } g_scrPhase = slot & 1; g_scrAsked = true; return; }   // the window was given its ground for this frame
@@ -477,9 +491,9 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
     bool eyes = f.render && f.tex[0] && f.tex[1], ui = f.render && f.tex[2], menu = f.render && f.menu; if (menu) { f.tex[3] = MenuPicture(); menu = f.tex[3] != nullptr; }
     if (ui) { MergeUi(f.tex[2].Get(), f.tex[4].Get(), f.gui.Get()); g_holeX = g_holeY = 0; if (f.more[0] > 1.5f) { /* carried out of an inventory: what hangs on the cursor */ g_hole = g_uiOk ? .11f : 0; g_holeX = f.more[41]; g_holeY = f.more[42]; } else FindIcon(f.more[0] > .5f); } else { g_uiOk = false; g_hole = 0; }
     RMark("pictures to the headset"); for (int i = 0; i < 4; i++) {
-        if (i < 2 ? !eyes : i == 2 ? !ui : !menu) continue; Target& t = g_tgt[i]; uint32_t ix = 0;
+        if (i < 2 ? !eyes : i == 2 ? !ui : !menu) continue; Target& t = g_tgt[i]; uint32_t ix = 0; if (i > 1) FitPanel(t, f, i);
         if (!g_sim) { if (XR_FAILED(XRC(xrAcquireSwapchainImage(t.sc, nullptr, &ix)))) { eyes = false; continue; } XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 1000000000; XRC(xrWaitSwapchainImage(t.sc, &wi)); }
-        if (i < 2) { auto& a = f.view[i].fov; float tn[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn); DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12); } else { g_off = t.edge; if (i == 2 && g_uiOk) DrawPanel(t.picV.Get(), t.w, t.h); else { Blit(f.tex[i].Get(), t.picV.Get(), t.w, t.h, i == 3 ? 3 : -1); if (i == 3) MenuDot(t.picV.Get(), t.w, t.h); } g_off = 0; HandPanel(t, ix); } if (!g_sim) XRC(xrReleaseSwapchainImage(t.sc, nullptr));
+        if (i < 2) { auto& a = f.view[i].fov; float tn[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn); DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12); } else { g_off = t.edge; if (i == 2 && g_uiOk) DrawPanel(t.picV.Get(), t.w, t.h); else { Blit(f.tex[i].Get(), t.picV.Get(), t.w, t.h, i == 3 ? 3 : -1); if (i == 3) MenuDot(t.picV.Get(), t.w, t.h); } g_off = 0; HandPanel(t, t.rtv[ix].Get(), t.img[ix].Get()); } if (!g_sim) XRC(xrReleaseSwapchainImage(t.sc, nullptr));
     }
     if (eyes && f.mirror) DrawMirror(f.mirror.Get(), f.tex[0].Get(), ui); f.mirror = nullptr;
     if (ui && (PanelBlack(g_uiOk ? g_ui.t.Get() : f.tex[2].Get()) || g_hudOff)) ui = false;
@@ -488,7 +502,7 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
     else {
         XrCompositionLayerProjectionView pv[2]; for (int i = 0; i < 2; i++) { pv[i] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}; pv[i].pose = f.view[i].pose; pv[i].fov = f.view[i].fov; pv[i].subImage.swapchain = g_tgt[i].sc; pv[i].subImage.imageRect = {{0, 0}, {g_tgt[i].w, g_tgt[i].h}}; pv[i].subImage.imageArrayIndex = 0; }
         XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; pl.space = g_space; pl.viewCount = 2; pl.views = pv;
-        XrCompositionLayerQuad ql[2]; for (int i = 0; i < 2; i++) { auto& q = ql[i]; const float* p = f.quad + i * 9; const Target& g = g_tgt[2 + i]; int gw = g.w + 2 * g.edge, gh = g.h + 2 * g.edge; q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; q.space = g_space; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage.swapchain = g_tgt[2 + i].sc; q.subImage.imageRect = {{0, 0}, {gw, gh}};
+        XrCompositionLayerQuad ql[2]; for (int i = 0; i < 2; i++) { auto& q = ql[i]; const float* p = f.quad + i * 9; const Target& g = g_tgt[2 + i]; int gw = g.w + 2 * g.edge, gh = g.h + 2 * g.edge; q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; q.space = g_space; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage.swapchain = g_tgt[2 + i].sc; q.subImage.imageRect = {{0, 0}, {g.sw, g.sh}};
             q.pose.position = {p[0], p[1], p[2]}; q.pose.orientation = {p[3], p[4], p[5], p[6]}; q.size = {p[7] * gw / g.w, p[8] * gh / g.h}; }
         // A HUD that goes with the view hangs on the headset itself, not on the room: the headset moves it with every picture of its own, however slowly the game draws.
         if (f.live && f.headOk) {

@@ -42,7 +42,7 @@ namespace GUVR
             }
             foreach (string k in done) undo.Remove(k);
         }
-        class Info { public bool kill, focus; public List<MemberInfo> bools = new List<MemberInfo>(); public List<FieldInfo> bends = new List<FieldInfo>(); public string special; }
+        class Info { public bool kill, focus; public List<MemberInfo> bools = new List<MemberInfo>(); public List<FieldInfo> bends = new List<FieldInfo>(), blurs = new List<FieldInfo>(); public string special; }
         static readonly Dictionary<Type, Info> types = new Dictionary<Type, Info>(); static readonly Dictionary<string, bool> logged = new Dictionary<string, bool>();
         static Type ppVolume, srpVolume; static bool searched;
 
@@ -133,6 +133,7 @@ namespace GUVR
             foreach (PropertyInfo p in t.GetProperties(BindingFlags.Instance | BindingFlags.Public)) if (p.PropertyType == typeof(bool) && p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0 && Bad(p.Name)) n.bools.Add(p);
             foreach (FieldInfo f in t.GetFields(All)) if (f.FieldType == typeof(bool) && !f.IsInitOnly && Bad(f.Name) && !f.Name.StartsWith("<")) n.bools.Add(f);
             /* a bent picture (old television, fish eye): straight, the rest of the effect may stay */ if (off.Contains("lensdistortion")) foreach (FieldInfo f in t.GetFields(All)) if (f.FieldType == typeof(float) && !f.IsInitOnly && !f.IsLiteral && Norm(f.Name).Contains("distortion") && !Norm(f.Name).Contains("speed")) n.bends.Add(f);
+            /* a blur behind menus as one part of a bigger effect (Layers of Fear): its switches off, its strength 0 while the eyes are drawn */ if (blurOff && image && (nn.Contains("postpro") || Combined(t)) && !nn.Contains("bloom") && !nn.Contains("glow")) { string all = ""; foreach (FieldInfo f in t.GetFields(All)) { if (f.IsInitOnly || f.IsLiteral || !Norm(f.Name).Contains("blur")) continue; all += " " + f.FieldType.Name + " " + f.Name; if (!Blur(f.Name)) continue; if (f.FieldType == typeof(bool)) { if (!n.bools.Contains(f)) n.bools.Add(f); } else if (f.FieldType == typeof(float) && Strength(Norm(f.Name))) n.blurs.Add(f); } if (all != "") Once("blur inside " + t.Name + ":" + all); }
             /* colour fringes as one part of a bigger effect */ if (off.Contains("chromaticaberration")) foreach (FieldInfo f in t.GetFields(All)) if (f.FieldType == typeof(float) && !f.IsInitOnly && !f.IsLiteral && Norm(f.Name).Contains("aberration") && !Norm(f.Name).Contains("speed") && !n.bends.Contains(f)) n.bends.Add(f);
             return n;
         }
@@ -155,15 +156,21 @@ namespace GUVR
             foreach (MemberInfo m in n.bools)
             {
                 PropertyInfo p = m as PropertyInfo; FieldInfo f = m as FieldInfo;
-                if (p != null ? (bool)p.GetValue(b, null) : (bool)f.GetValue(b)) { if (p != null) p.SetValue(b, false, null); else f.SetValue(b, false); Remember(Group(m.Name), b, m.Name, delegate { if (p != null) p.SetValue(b, true, null); else f.SetValue(b, true); }); Once("effect off: " + t.Name + "." + m.Name); }
+                if (p != null ? (bool)p.GetValue(b, null) : (bool)f.GetValue(b)) { if (p != null) p.SetValue(b, false, null); else f.SetValue(b, false); Remember(Group(m.Name) ?? "blur", b, m.Name, delegate { if (p != null) p.SetValue(b, true, null); else f.SetValue(b, true); }); Once("effect off: " + t.Name + "." + m.Name); }
             }
+            if (n.blurs.Count > 0 && !blurry.Contains(b)) blurry.Add(b);
             foreach (FieldInfo m in n.bends) { FieldInfo f = m; float v = (float)f.GetValue(b); if (v == 0) continue; f.SetValue(b, 0f); bool fringe = Norm(f.Name).Contains("aberration"); Remember(fringe ? "chromatic" : "distortion", b, f.Name, delegate { f.SetValue(b, v); }); Once((fringe ? "no colour fringes: " : "picture no longer bent: ") + t.Name + "." + f.Name); }
         }
         // some games write their quality settings back every frame: look again right before the eyes are drawn
         static readonly List<MonoBehaviour> layers = new List<MonoBehaviour>();
         static readonly List<MonoBehaviour> killed = new List<MonoBehaviour>();   // film sequences animate effects on again every frame
         class Fx { public UnityEngine.Object o; public FieldInfo active; } static readonly List<Fx> killedFx = new List<Fx>();   // effects in volumes: autofocus scripts switch them on again all the time
-        public static void BeforeEyes() { for (int i = killedFx.Count - 1; i >= 0; i--) { if (killedFx[i].o == null) killedFx.RemoveAt(i); else if ((bool)killedFx[i].active.GetValue(killedFx[i].o)) { killedFx[i].active.SetValue(killedFx[i].o, false); Once("effect came back, off again: " + Ty.Of(killedFx[i].o).Name); } } for (int i = killed.Count - 1; i >= 0; i--) { if (killed[i] == null) { killed.RemoveAt(i); continue; } if (killed[i].enabled) killed[i].enabled = false; } for (int i = layers.Count - 1; i >= 0; i--) { if (layers[i] == null) { layers.RemoveAt(i); continue; } if (Live.Is(layers[i])) AntiAliasing(layers[i], Ty.Of(layers[i])); } }
+        static bool Strength(string n) { if (n == "blur") return true; foreach (string s in new[] { "amount", "strength", "intensity", "power", "weight", "opacity", "alpha", "blend", "factor", "value", "progress", "level" }) if (n.Contains(s)) return true; return false; }
+        // The game fades such a value itself, so it gets its own number back as soon as the eyes are drawn.
+        class Was { public MonoBehaviour b; public FieldInfo f; public float v; } static readonly List<MonoBehaviour> blurry = new List<MonoBehaviour>(); static readonly List<Was> was = new List<Was>();
+        static void BlurOut() { was.Clear(); if (!blurOff) return; for (int i = blurry.Count - 1; i >= 0; i--) { MonoBehaviour b = blurry[i]; if (b == null) { blurry.RemoveAt(i); continue; } Info n; if (!b.enabled || !types.TryGetValue(Ty.Of(b), out n)) continue; foreach (FieldInfo f in n.blurs) { float v = (float)f.GetValue(b); if (v == 0) continue; Was w = new Was(); w.b = b; w.f = f; w.v = v; was.Add(w); f.SetValue(b, 0f); Once("effect off: " + Ty.Of(b).Name + "." + f.Name + " " + v.Txt("F2")); } } }
+        public static void AfterEyes() { foreach (Was w in was) if (w.b != null) w.f.SetValue(w.b, w.v); was.Clear(); }
+        public static void BeforeEyes() { BlurOut(); for (int i = killedFx.Count - 1; i >= 0; i--) { if (killedFx[i].o == null) killedFx.RemoveAt(i); else if ((bool)killedFx[i].active.GetValue(killedFx[i].o)) { killedFx[i].active.SetValue(killedFx[i].o, false); Once("effect came back, off again: " + Ty.Of(killedFx[i].o).Name); } } for (int i = killed.Count - 1; i >= 0; i--) { if (killed[i] == null) { killed.RemoveAt(i); continue; } if (killed[i].enabled) killed[i].enabled = false; } for (int i = layers.Count - 1; i >= 0; i--) { if (layers[i] == null) { layers.RemoveAt(i); continue; } if (Live.Is(layers[i])) AntiAliasing(layers[i], Ty.Of(layers[i])); } }
         // Post Processing v2, URP, HDRP: temporal anti-aliasing mixes both eyes
         static void AntiAliasing(MonoBehaviour b, Type t)
         {

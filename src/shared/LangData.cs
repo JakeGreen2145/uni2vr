@@ -385,6 +385,7 @@ namespace GUVR
             "Aim Beam and Dot", "Zielstrahl und Zielpunkt",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Aus: weder Strahl noch Punkt, solange der Controller auf Menüs des Spiels zeigt. Klicken geht weiter. Im Uni2VR-Menü bleibt beides sichtbar.",
             "Sets the value back to 0.", "Setzt den Wert auf 0 zurück.",
+            "HUD not hidden", "HUD wird nicht ausgeblendet",
         };
         static readonly string[] Es = {
             "Display / View", "Pantalla / Vista",
@@ -788,6 +789,7 @@ namespace GUVR
             "Aim Beam and Dot", "Rayo y punto de puntería",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Desactivado: ni rayo ni punto mientras el mando apunta a los menús del juego. Se puede seguir haciendo clic. El menú de Uni2VR conserva ambos.",
             "Sets the value back to 0.", "Vuelve a poner el valor en 0.",
+            "HUD not hidden", "El HUD no se oculta",
         };
         static readonly string[] Fr = {
             "Display / View", "Affichage / Vue",
@@ -1192,6 +1194,7 @@ namespace GUVR
             "Aim Beam and Dot", "Rayon et point de visée",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Désactivé : ni rayon ni point quand la manette pointe vers les menus du jeu. Le clic fonctionne toujours. Le menu Uni2VR garde les deux.",
             "Sets the value back to 0.", "Remet la valeur à 0.",
+            "HUD not hidden", "HUD non masqué",
         };
         static readonly string[] It = {
             "Display / View", "Schermo / Vista",
@@ -1575,6 +1578,7 @@ namespace GUVR
             "Aim Beam and Dot", "Raggio e punto di mira",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Disattivato: né raggio né punto mentre il controller punta ai menu del gioco. Il clic funziona comunque. Il menu di Uni2VR li mantiene entrambi.",
             "Sets the value back to 0.", "Riporta il valore a 0.",
+            "HUD not hidden", "HUD non nascosto",
         };
         static readonly string[] Ja = {
             "Display / View", "ディスプレイ / ビュー",
@@ -1961,6 +1965,7 @@ namespace GUVR
             "Aim Beam and Dot", "エイムビームと照準点",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "オフ: コントローラーがゲームのメニューを指している間、ビームも点も表示しません。クリックは可能です。Uni2VR のメニューでは両方表示されます。",
             "Sets the value back to 0.", "値を0に戻します。",
+            "HUD not hidden", "HUDが非表示にならない",
         };
         static readonly string[] Ko = {
             "Display / View", "디스플레이 / 보기",
@@ -2347,6 +2352,7 @@ namespace GUVR
             "Aim Beam and Dot", "조준 빔과 조준점",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "끔: 컨트롤러가 게임 메뉴를 가리킬 때 빔과 점을 표시하지 않습니다. 클릭은 계속 됩니다. Uni2VR 메뉴에서는 둘 다 표시됩니다.",
             "Sets the value back to 0.", "값을 0으로 되돌립니다.",
+            "HUD not hidden", "HUD가 숨겨지지 않음",
         };
         static readonly string[] Pl = {
             "Display / View", "Ekran / Widok",
@@ -2730,6 +2736,7 @@ namespace GUVR
             "Aim Beam and Dot", "Promień i punkt celowania",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Wył.: ani promienia, ani punktu, gdy kontroler wskazuje menu gry. Klikanie nadal działa. W menu Uni2VR oba pozostają widoczne.",
             "Sets the value back to 0.", "Przywraca wartość 0.",
+            "HUD not hidden", "HUD się nie ukrywa",
         };
         static readonly string[] Pt = {
             "Display / View", "Tela / Visão",
@@ -3114,6 +3121,7 @@ namespace GUVR
             "Aim Beam and Dot", "Raio e ponto de mira",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Desligado: nem raio nem ponto enquanto o controle aponta para os menus do jogo. Clicar continua funcionando. O menu do Uni2VR mantém os dois.",
             "Sets the value back to 0.", "Repõe o valor em 0.",
+            "HUD not hidden", "HUD não é ocultado",
         };
         static readonly string[] Ro = {
             "Display / View", "Afișare / Vedere",
@@ -3497,6 +3505,7 @@ namespace GUVR
             "Aim Beam and Dot", "Raza și punctul de țintire",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Oprit: nici rază, nici punct cât timp controlerul indică spre meniurile jocului. Clicul funcționează în continuare. Meniul Uni2VR le păstrează pe amândouă.",
             "Sets the value back to 0.", "Readuce valoarea la 0.",
+            "HUD not hidden", "HUD-ul nu se ascunde",
         };
         static readonly string[] Ru = {
             "Display / View", "Экран / Вид",
@@ -3883,6 +3892,7 @@ namespace GUVR
             "Aim Beam and Dot", "Луч и точка прицеливания",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Выкл.: ни луча, ни точки, пока контроллер указывает на меню игры. Нажатия работают. В меню Uni2VR видны оба.",
             "Sets the value back to 0.", "Возвращает значение к 0.",
+            "HUD not hidden", "HUD не скрывается",
         };
         static readonly string[] Tr = {
             "Display / View", "Ekran / Görünüm",
@@ -4269,6 +4279,7 @@ namespace GUVR
             "Aim Beam and Dot", "Nişan ışını ve noktası",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Kapalı: kumanda oyunun menülerine işaret ederken ışın da nokta da görünmez. Tıklama çalışmaya devam eder. Uni2VR menüsünde ikisi de kalır.",
             "Sets the value back to 0.", "Değeri 0'a döndürür.",
+            "HUD not hidden", "HUD gizlenmiyor",
         };
         static readonly string[] Zh = {
             "Display / View", "显示 / 视图",
@@ -4655,6 +4666,7 @@ namespace GUVR
             "Aim Beam and Dot", "瞄准光束和瞄准点",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "关：控制器指向游戏菜单时不显示光束和圆点。仍可点击。Uni2VR 菜单中两者保留。",
             "Sets the value back to 0.", "将数值恢复为 0。",
+            "HUD not hidden", "HUD 未隐藏",
         };
         static readonly string[] Zt = {
             "Display / View", "顯示 / 檢視",
@@ -5041,6 +5053,7 @@ namespace GUVR
             "Aim Beam and Dot", "瞄準光束和瞄準點",
             "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "關：控制器指向遊戲選單時不顯示光束和圓點。仍可點擊。Uni2VR 選單中兩者保留。",
             "Sets the value back to 0.", "將數值恢復為 0。",
+            "HUD not hidden", "HUD 未隱藏",
         };
         static string[] Table(string c) { switch (c) { case "de": return De; case "es": return Es; case "fr": return Fr; case "it": return It; case "ja": return Ja; case "ko": return Ko; case "pl": return Pl; case "pt": return Pt; case "ro": return Ro; case "ru": return Ru; case "tr": return Tr; case "zh": return Zh; case "zt": return Zt; } return null; }
     }

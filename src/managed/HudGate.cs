@@ -11,16 +11,19 @@ namespace GUVR
             public int buttons; public bool chosen;   // clickable on the screen; the game has selected one of them
             public float stick, x, y, z, unit;  // how far the walking stick is moved; where the player stands; one metre
             public bool opener;                 // Start, Back or Esc was pressed
+            public int scene;                   // which camera shows the world
             public int painted;                 // cells of the panel (of 576) with something on them, -1 = not measured
         }
+        public string Why = "no picture yet";
         public bool Show = true;   // a menu needs the panel
-        bool playing, opened, chosen, pressed, still; float rest, push, px, py, pz, askAt = -9, over, under; int had, low = -1, from;
+        bool playing, opened, chosen, pressed, still; float rest, push, px, py, pz, askAt = -9, over, under; int had, low = -1, from, scene; float going;
 
         public bool Step(In i, float dt, float now)
         {
             bool press = i.opener && !pressed, pick = i.chosen && !chosen; pressed = i.opener; chosen = i.chosen;
-            if (!i.world || i.frozen) { playing = opened = false; askAt = -9; rest = push = 0; low = -1; return Show = true; }
-            bool walks = Walks(i, dt);
+            if (i.scene != scene) { scene = i.scene; playing = opened = false; askAt = -9; low = -1; going = 0; }
+            if (!i.world || i.frozen) { Why = i.world ? "the game is paused" : "no 3D camera"; playing = opened = false; askAt = -9; rest = push = 0; low = -1; return Show = true; }
+            bool walks = Walks(i, dt); going = i.stick >= .3f && !i.menu ? going + dt : 0; if (going > 1.5f) { going = 0; walks = true; }   // a menu nobody can tell from the game: whoever holds the stick that long plays
             // a menu nothing else tells of (no cursor, no buttons, the time runs on): Start was pressed, and right after it there is much more on the panel
             if (i.painted >= 0)
             {
@@ -31,7 +34,7 @@ namespace GUVR
             if (!i.menu) playing = false;
             else if (playing) { if (press || pick || i.buttons > had + 1) playing = false; else if (i.buttons < had) had = i.buttons; }
             else if (walks) { playing = true; had = i.buttons; }
-            return Show = opened || i.menu && !playing;
+            Why = opened ? "opened with Start" : "a menu is open"; return Show = opened || i.menu && !playing;
         }
         // stood still, then the stick was moved, then the player moved: no menu does that, its background moves by itself or not at all
         bool Walks(In i, float dt)
