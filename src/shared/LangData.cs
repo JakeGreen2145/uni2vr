@@ -382,6 +382,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Über 100 %: zeichnet weiter als das Spiel. Hohe Last. Was das Spiel nicht geladen hat, bleibt unsichtbar.",
             "Fix Clipping Objects", "Objekt-Clipping beheben",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Ausprobieren, wenn Objekte beim Umsehen auftauchen und verschwinden: Das Spiel kann nicht mehr ausblenden, was seine flache Kamera nicht sieht. Wirkt vollständig ab dem nächsten Laden. Kostet Leistung.",
+            "Aim Beam and Dot", "Zielstrahl und Zielpunkt",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Aus: weder Strahl noch Punkt, solange der Controller auf Menüs des Spiels zeigt. Klicken geht weiter. Im Uni2VR-Menü bleibt beides sichtbar.",
         };
         static readonly string[] Es = {
             "Display / View", "Pantalla / Vista",
@@ -782,6 +784,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Por encima del 100 %: dibuja más lejos que el juego. Carga alta. Lo que el juego no ha cargado sigue invisible.",
             "Fix Clipping Objects", "Corregir clipping de objetos",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Pruébalo si aparecen y desaparecen objetos al mirar alrededor: el juego ya no puede ocultar lo que su cámara plana no ve. Efecto completo tras la próxima carga. Consume rendimiento.",
+            "Aim Beam and Dot", "Rayo y punto de puntería",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Desactivado: ni rayo ni punto mientras el mando apunta a los menús del juego. Se puede seguir haciendo clic. El menú de Uni2VR conserva ambos.",
         };
         static readonly string[] Fr = {
             "Display / View", "Affichage / Vue",
@@ -1183,6 +1187,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Au-dessus de 100 % : affiche plus loin que le jeu. Charge élevée. Ce que le jeu n’a pas chargé reste invisible.",
             "Fix Clipping Objects", "Corriger le clipping d'objets",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "À essayer si des objets apparaissent et disparaissent quand vous regardez autour : le jeu ne peut plus masquer ce que sa caméra plate ne voit pas. Plein effet après le prochain chargement. Coûte des performances.",
+            "Aim Beam and Dot", "Rayon et point de visée",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Désactivé : ni rayon ni point quand la manette pointe vers les menus du jeu. Le clic fonctionne toujours. Le menu Uni2VR garde les deux.",
         };
         static readonly string[] It = {
             "Display / View", "Schermo / Vista",
@@ -1563,6 +1569,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Oltre il 100 %: disegna più lontano del gioco. Carico elevato. Ciò che il gioco non ha caricato resta invisibile.",
             "Fix Clipping Objects", "Correggi clipping oggetti",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Da provare se gli oggetti appaiono e scompaiono guardandosi intorno: il gioco non può più nascondere ciò che la sua telecamera piatta non vede. Effetto completo dal prossimo caricamento. Costa prestazioni.",
+            "Aim Beam and Dot", "Raggio e punto di mira",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Disattivato: né raggio né punto mentre il controller punta ai menu del gioco. Il clic funziona comunque. Il menu di Uni2VR li mantiene entrambi.",
         };
         static readonly string[] Ja = {
             "Display / View", "ディスプレイ / ビュー",
@@ -1946,6 +1954,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "100 % 超：ゲームより遠くまで描画します。負荷が高くなります。ゲームが読み込んでいないものは表示されません。",
             "Fix Clipping Objects", "オブジェクトのクリッピング修正",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "見回すと物が現れたり消えたりする場合に試してください。平面カメラに映らない物をゲームが隠せなくなります。次のロード後に完全に有効になります。負荷が上がります。",
+            "Aim Beam and Dot", "エイムビームと照準点",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "オフ: コントローラーがゲームのメニューを指している間、ビームも点も表示しません。クリックは可能です。Uni2VR のメニューでは両方表示されます。",
         };
         static readonly string[] Ko = {
             "Display / View", "디스플레이 / 보기",
@@ -2329,6 +2339,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "100 % 초과: 게임보다 더 멀리 그립니다. 부하가 높습니다. 게임이 불러오지 않은 것은 보이지 않습니다.",
             "Fix Clipping Objects", "오브젝트 클리핑 수정",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "둘러볼 때 물체가 나타났다 사라지면 사용해 보세요. 평면 카메라에 보이지 않는 것을 게임이 숨기지 못합니다. 다음 로딩 후 완전히 적용됩니다. 성능이 떨어집니다.",
+            "Aim Beam and Dot", "조준 빔과 조준점",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "끔: 컨트롤러가 게임 메뉴를 가리킬 때 빔과 점을 표시하지 않습니다. 클릭은 계속 됩니다. Uni2VR 메뉴에서는 둘 다 표시됩니다.",
         };
         static readonly string[] Pl = {
             "Display / View", "Ekran / Widok",
@@ -2709,6 +2721,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Powyżej 100 %: rysuje dalej niż gra. Duże obciążenie. To, czego gra nie wczytała, pozostaje niewidoczne.",
             "Fix Clipping Objects", "Napraw clipping obiektów",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Wypróbuj, jeśli obiekty pojawiają się i znikają przy rozglądaniu: gra nie może już ukrywać tego, czego nie widzi jej płaska kamera. Pełny efekt po następnym wczytaniu. Obniża wydajność.",
+            "Aim Beam and Dot", "Promień i punkt celowania",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Wył.: ani promienia, ani punktu, gdy kontroler wskazuje menu gry. Klikanie nadal działa. W menu Uni2VR oba pozostają widoczne.",
         };
         static readonly string[] Pt = {
             "Display / View", "Tela / Visão",
@@ -3090,6 +3104,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Acima de 100 %: desenha mais longe que o jogo. Carga alta. O que o jogo não carregou continua invisível.",
             "Fix Clipping Objects", "Corrigir clipping de objetos",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Experimente se objetos aparecem e somem ao olhar em volta: o jogo não pode mais esconder o que sua câmera plana não vê. Efeito completo após o próximo carregamento. Custa desempenho.",
+            "Aim Beam and Dot", "Raio e ponto de mira",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Desligado: nem raio nem ponto enquanto o controle aponta para os menus do jogo. Clicar continua funcionando. O menu do Uni2VR mantém os dois.",
         };
         static readonly string[] Ro = {
             "Display / View", "Afișare / Vedere",
@@ -3470,6 +3486,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Peste 100 %: desenează mai departe decât jocul. Solicitare mare. Ce nu a încărcat jocul rămâne invizibil.",
             "Fix Clipping Objects", "Corectează clipping-ul obiectelor",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Încearcă dacă obiectele apar și dispar când privești în jur: jocul nu mai poate ascunde ce nu vede camera lui plată. Efect complet după următoarea încărcare. Consumă performanță.",
+            "Aim Beam and Dot", "Raza și punctul de țintire",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Oprit: nici rază, nici punct cât timp controlerul indică spre meniurile jocului. Clicul funcționează în continuare. Meniul Uni2VR le păstrează pe amândouă.",
         };
         static readonly string[] Ru = {
             "Display / View", "Экран / Вид",
@@ -3853,6 +3871,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "Выше 100 %: рисует дальше, чем игра. Высокая нагрузка. То, что игра не загрузила, остаётся невидимым.",
             "Fix Clipping Objects", "Исправить клиппинг объектов",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Попробуйте, если объекты появляются и исчезают при осмотре: игра больше не может скрывать то, чего не видит её плоская камера. Полный эффект после следующей загрузки. Снижает производительность.",
+            "Aim Beam and Dot", "Луч и точка прицеливания",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Выкл.: ни луча, ни точки, пока контроллер указывает на меню игры. Нажатия работают. В меню Uni2VR видны оба.",
         };
         static readonly string[] Tr = {
             "Display / View", "Ekran / Görünüm",
@@ -4236,6 +4256,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "%100 üzeri: oyundan daha uzağı çizer. Yüksek yük. Oyunun yüklemediği şeyler görünmez kalır.",
             "Fix Clipping Objects", "Nesne clipping'ini düzelt",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "Etrafa bakarken nesneler belirip kayboluyorsa dene: oyun, düz kamerasının görmediği şeyleri artık gizleyemez. Tam etkisi bir sonraki yüklemeden sonra. Performansı düşürür.",
+            "Aim Beam and Dot", "Nişan ışını ve noktası",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "Kapalı: kumanda oyunun menülerine işaret ederken ışın da nokta da görünmez. Tıklama çalışmaya devam eder. Uni2VR menüsünde ikisi de kalır.",
         };
         static readonly string[] Zh = {
             "Display / View", "显示 / 视图",
@@ -4619,6 +4641,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "高于 100 %：绘制得比游戏更远。负载高。游戏未加载的内容仍不可见。",
             "Fix Clipping Objects", "修复物体裁剪",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "环顾四周时物体忽隐忽现，可以试试：游戏无法再隐藏其平面摄像机看不到的东西。下次加载后完全生效。会降低性能。",
+            "Aim Beam and Dot", "瞄准光束和瞄准点",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "关：控制器指向游戏菜单时不显示光束和圆点。仍可点击。Uni2VR 菜单中两者保留。",
         };
         static readonly string[] Zt = {
             "Display / View", "顯示 / 檢視",
@@ -5002,6 +5026,8 @@ namespace GUVR
             "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.", "高於 100 %：繪製得比遊戲更遠。負載高。遊戲未載入的內容仍不可見。",
             "Fix Clipping Objects", "修復物體裁剪",
             "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.", "環顧四周時物體忽隱忽現，可以試試：遊戲無法再隱藏其平面攝影機看不到的東西。下次載入後完全生效。會降低效能。",
+            "Aim Beam and Dot", "瞄準光束和瞄準點",
+            "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.", "關：控制器指向遊戲選單時不顯示光束和圓點。仍可點擊。Uni2VR 選單中兩者保留。",
         };
         static string[] Table(string c) { switch (c) { case "de": return De; case "es": return Es; case "fr": return Fr; case "it": return It; case "ja": return Ja; case "ko": return Ko; case "pl": return Pl; case "pt": return Pt; case "ro": return Ro; case "ru": return Ru; case "tr": return Tr; case "zh": return Zh; case "zt": return Zt; } return null; }
     }

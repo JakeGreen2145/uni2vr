@@ -22,7 +22,9 @@ static const int N = 6; static FGet o_get[N]; static FSet o_set[N]; static FCaps
 // who asks what, each combination once
 static void Asked(int what, DWORD u) { static volatile LONG seen[4]; LONG bit = 1 << ((u & 3) * 2 + (g_on ? 1 : 0)); if (u < 4 && !(InterlockedOr(&seen[what], bit) & bit) && u == 0) Log("XInput %s asked, pad %s", what == 0 ? "state" : what == 1 ? "capabilities" : "extended capabilities", g_on ? "on" : "off"); }
 float g_simPad[8]; static volatile bool g_block;   // g_block: our menu is open, the game gets nothing from any gamepad
+static volatile int g_copy = -1, g_realAt = -1; API void guvr_pad_copy(int on) { g_copy = on ? g_realAt : -1; }   // the slot of a virtual gamepad that repeats the VR controllers: for the game it is not there
 static DWORD Get(FGet o, DWORD u, XINPUT_STATE* s) {
+    if (o && (int)u == g_copy) o = nullptr;
     Asked(0, u); if (g_block && s) { DWORD r = o ? o(u, s) : ERROR_DEVICE_NOT_CONNECTED; if (r == ERROR_SUCCESS || (!u && g_on)) { DWORD n = r == ERROR_SUCCESS ? s->dwPacketNumber : 0; ZeroMemory(s, sizeof *s); s->dwPacketNumber = n + g_packet; return ERROR_SUCCESS; } return r; }
     DWORD r = o ? o(u, s) : ERROR_DEVICE_NOT_CONNECTED; if (u || !s || !g_on) return r;
     if (InterlockedExchange(&g_seen, 1) == 0) Log("game reads the gamepad through XInput");
@@ -282,7 +284,7 @@ API void guvr_pad_block(int on) { g_block = on != 0; }
 API int guvr_real_pad(float* o) {
     memset(o, 0, 7 * sizeof(float)); if (g_simPad[7]) { memcpy(o, g_simPad, 7 * sizeof(float)); return 1; } FGet f = nullptr; for (int i = 0; i < 3 && !f; i++) f = o_get[i]; if (!f) return 0; static int at = -1; static ULONGLONG next; XINPUT_STATE s;
     if (at < 0) { if (GetTickCount64() < next) return 0; next = GetTickCount64() + 3000; for (DWORD u = 0; u < 4 && at < 0; u++) if (f(u, &s) == ERROR_SUCCESS) { at = (int)u; Log("a real gamepad is connected (number %d)", at + 1); } if (at < 0) return 0; }
-    if (f(at, &s) != ERROR_SUCCESS) { Log("the real gamepad is gone"); at = -1; return 0; } auto n = [](SHORT v) { return fabsf(v / 32767.f) < .22f ? 0 : v / 32767.f; }; auto& g = s.Gamepad; o[0] = g.wButtons; o[1] = g.bLeftTrigger / 255.f; o[2] = g.bRightTrigger / 255.f; o[3] = n(g.sThumbLX); o[4] = n(g.sThumbLY); o[5] = n(g.sThumbRX); o[6] = n(g.sThumbRY); return 1;
+    g_realAt = at; if (f(at, &s) != ERROR_SUCCESS) { Log("the real gamepad is gone"); at = g_copy = -1; return 0; } auto n = [](SHORT v) { return fabsf(v / 32767.f) < .22f ? 0 : v / 32767.f; }; auto& g = s.Gamepad; o[0] = g.wButtons; o[1] = g.bLeftTrigger / 255.f; o[2] = g.bRightTrigger / 255.f; o[3] = n(g.sThumbLX); o[4] = n(g.sThumbLY); o[5] = n(g.sThumbRX); o[6] = n(g.sThumbRY); return 1;
 }
 // Called once per frame, at its end: the next frame sees the new state, button edges last exactly one frame.
 API void guvr_pad(int on, int buttons, float lt, float rt, float lx, float ly, float rx, float ry) {

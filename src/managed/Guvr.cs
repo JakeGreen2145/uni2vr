@@ -57,7 +57,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_walk(int on, float x, float y, int arrows, float bend);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_walk_step();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_walk_exact();
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_focus(int asked); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_real_keys(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_mouse_at([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_real_pad([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_block(int on); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_vram([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_front(int on);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_focus(int asked); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_copy(int on); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_real_keys(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_mouse_at([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_real_pad([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pad_block(int on); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_vram([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_front(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_pulse(int hand, float amp);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_lefty(int on);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)] public static extern void guvr_menu_font(string family);
@@ -1361,7 +1361,7 @@ namespace GUVR
                 finally { rendering = false; FitsBack(); OldGui.Resume(); s.cam.targetTexture = s.rt; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.nearClipPlane = near; Bare.Occlusion(s.cam, occ); s.cam.rect = s.rect; if (flatParent) { t.SetParent(up, false); t.SetSiblingIndex(place); } t.localScale = ls; ReleaseChildren(); StackedOff(); t.localPosition = s.lp; t.localRotation = s.lr; }
                 if (n == aimShot) { aimEyePos = s.pos + anchor * hp; aimEyeRot = anchor * hr; }
             }
-            Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if ((ctl.rayOn || ctl.menu.pointing) && Cfg.B("AimBeam", true)) DrawLaser(i); if (Cfg.B("ShowFps", false)) DrawFps(i); if (i == 1) trace = false;
+            Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (Cfg.B("ShowFps", false)) DrawFps(i); if (i == 1) trace = false;
         }
 
         // ---- first person aim: the untouched game camera is the aim ray, the reticle sits where it hits ----
@@ -1786,7 +1786,7 @@ namespace GUVR
             } return over; }
         void DrawCursor(RenderTexture to)
         {
-            if (!Lines()) return; if (ctl.desk) { DrawArrow(to); return; } RenderTexture old = RenderTexture.active; RenderTexture.active = to; GL.PushMatrix(); GL.LoadPixelMatrix(0, Screen.width, 0, Screen.height); lineMat.SetPass(0); GL.Begin(GL.QUADS);
+            if (!Lines()) return; if (ctl.desk) { DrawArrow(to); return; } if (!Cfg.B("AimShow", true)) return; RenderTexture old = RenderTexture.active; RenderTexture.active = to; GL.PushMatrix(); GL.LoadPixelMatrix(0, Screen.width, 0, Screen.height); lineMat.SetPass(0); GL.Begin(GL.QUADS);
             Vector3 keep = aimPoint; aimPoint = new Vector3(ctl.cursor.x * Screen.width, (1 - ctl.cursor.y) * Screen.height, 0); float s = Screen.height * .011f; Ring(new Vector3(s, 0, 0), new Vector3(0, s, 0), 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(new Vector3(s, 0, 0), new Vector3(0, s, 0), 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep;
             GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }

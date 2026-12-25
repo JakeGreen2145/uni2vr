@@ -54,6 +54,7 @@ namespace GUVR
         MouseReversed,       // the game's menu turned "invert mouse" on or off: the pointer no longer hangs at the upper or lower end (The Music Machine)
         NoUpscaler,          // URP: FSR sizes its picture by the window, not by the eye, and smears the rest of the view (Death in the Water 2)
         OwnGravity,          // small planets: "up" is where the figure has its head (Outer Wilds)
+        PadCopies,           // a virtual gamepad that only repeats the VR controllers is no real one: the controllers keep playing (Virtual Desktop's gamepad emulation)
         PadPlays,            // a visible mouse cursor is no menu while the player walks with the gamepad: all buttons go to the game, no keys, no mouse (Too Many Weapons, Tormented Souls)
         PadStays,            // input device "Gamepad": after the stick was used, the pointer sends no mouse until it is really used again (Tormented Souls)
         PadPrompts,          // the game shows the prompts of the device in use
