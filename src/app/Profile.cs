@@ -85,7 +85,8 @@ namespace GUVR.App
 
         // ---- the parts of a row ----
         RectangleF Ctl(Cell c, int line = 0) { RectangleF r = c.r; float w = c.i.Check ? 110 * k : Math.Min(210 * k, r.Width * .52f); if (c.i.kind == Kind.Pair) w = c.i.full ? Math.Min(w * 2, r.Width * .66f) : r.Width - 110 * k; return new RectangleF(r.Right - w - 6 * k, r.Y + line * RowH + 4 * k, w, RowH - 8 * k); }
-        RectangleF UndoBox(Cell c) { RectangleF a = Ctl(c); return new RectangleF(a.X - 30 * k, c.r.Y + (RowH - 22 * k) / 2, 22 * k, 22 * k); }
+        RectangleF UndoBox(Cell c) { RectangleF a = Ctl(c); return new RectangleF(a.X - (Options.HasZero(c.i.key) ? 58 : 30) * k, c.r.Y + (RowH - 22 * k) / 2, 22 * k, 22 * k); }
+        RectangleF ZeroBox(Cell c) { RectangleF a = Ctl(c); return new RectangleF(a.X - NudgeW - 6 * k, a.Y + (a.Height - NudgeW) / 2, NudgeW, NudgeW); }
         Cell Shown(Cell c) { c.r = new RectangleF(c.r.X, c.r.Y - scroll, c.r.Width, c.r.Height); return c; }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -99,8 +100,9 @@ namespace GUVR.App
                 if (i.kind == Kind.Section) { Theme.Text(g, Lang.T(i.label).ToUpper(), small, new RectangleF(r.X + 4 * k, r.Y + 8 * k, r.Width, r.Height - 8 * k), Theme.Accent2, Theme.Left); continue; }
                 if (i.kind == Kind.Note) { if (!string.IsNullOrEmpty(i.label)) Theme.Text(g, Lang.T(i.label), Font, new RectangleF(r.X + 10 * k, r.Y, r.Width - 12 * k, r.Height), Theme.Dim, Theme.Left); continue; }
                 Theme.Fill(g, new RectangleF(r.X, r.Y + 2 * k, r.Width, r.Height - 4 * k), on ? Theme.Hover : Theme.Surface, Theme.Radius * k);
-                bool mine = Own(i); RectangleF a = Ctl(c); float lw = a.X - r.X - (mine ? 42 : 16) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Changed(i) ? Theme.Mix(Theme.Fg, Theme.Warn, .7f) : Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
+                bool mine = Own(i); RectangleF a = Ctl(c); float lw = a.X - r.X - ((mine ? 42 : 16) + (i.kind == Kind.Slider && Options.HasZero(i.key) ? 28 : 0)) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Changed(i) ? Theme.Mix(Theme.Fg, Theme.Warn, .7f) : Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
                 if (mine) { RectangleF u = UndoBox(c); bool uh = on && part == 9; if (uh) Theme.Fill(g, u, Theme.Raised, 4 * k); Theme.Text(g, "×", Font, u, uh ? Theme.Fg : Theme.Dim, Theme.Center); }
+                if (i.kind == Kind.Slider && Options.HasZero(i.key)) { RectangleF z = ZeroBox(c); bool zh = on && part == 4, zero = Num(i) == 0; Theme.Fill(g, z, zh ? Theme.Accent : Theme.Raised, 5 * k); if (!zh) Theme.Stroke(g, z, Theme.Line, 5 * k); Theme.Text(g, "0", Font, z, zh ? Color.White : zero ? Theme.Dim : Theme.Fg, Theme.Center); }
                 if (i.kind == Kind.Slider) Slider(g, i, a, on);
                 else if (i.Check)
                 {
@@ -138,6 +140,7 @@ namespace GUVR.App
             {
                 Cell q = Shown(q0); if (!q.r.Contains(p) || q.i.kind == Kind.Tab || q.i.kind == Kind.Section || q.i.kind == Kind.Note) continue; c = q; RectangleF a = Ctl(q);
                 if (Own(q.i) && UndoBox(q).Contains(p)) { pt = 9; return true; }
+                if (q.i.kind == Kind.Slider && Options.HasZero(q.i.key) && ZeroBox(q).Contains(p)) { pt = 4; return true; }
                 if (q.i.kind == Kind.Slider) { RectangleF t = Track(a); pt = p.X >= a.X && p.X < t.X - 4 * k ? 1 : p.X > t.Right + 4 * k && p.X < t.Right + 12 * k + NudgeW ? 3 : p.X >= t.X - 4 * k && p.X <= t.Right + 4 * k ? 2 : 0; return true; }
                 if (q.i.Check) { pt = p.X >= a.X - 20 * k ? 2 : 0; return true; }
                 if (q.i.kind == Kind.Pair)
@@ -156,7 +159,7 @@ namespace GUVR.App
             if (bar) { float h = Math.Max(30 * k, Height * Height / total); scroll = Math.Max(0, Math.Min(Room, (e.Y - barAt) / Math.Max(1, Height - h) * Room)); Invalidate(); return; }
             if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, Options.ValueAt((e.X - t.X) / t.Width, drag.min, drag.max, drag.step)); } Invalidate(); return; }
             Cell c; int pt; Item was = hot; int wp = part; hot = Find(e.Location, out c, out pt) ? c.i : null; part = pt; Cursor = hot != null && pt > 0 ? Cursors.Hand : Cursors.Default;
-            if (hot != was || (part == 9) != (wp == 9)) Help?.Invoke(hot == null ? "" : pt == 9 ? Lang.T(Profile.ForGame ? "Remove this profile's own value. Then the setting for all games applies again." : "Back to the default value.") : Lang.T(hot.help));
+            if (hot != was || (part == 9) != (wp == 9) || (part == 4) != (wp == 4)) Help?.Invoke(hot == null ? "" : pt == 4 ? Lang.T("Sets the value back to 0.") : pt == 9 ? Lang.T(Profile.ForGame ? "Remove this profile's own value. Then the setting for all games applies again." : "Back to the default value.") : Lang.T(hot.help));
             if (hot != was || part != wp) Invalidate();
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (drag == null && !bar) { hot = null; Invalidate(); } }
@@ -166,6 +169,7 @@ namespace GUVR.App
             if (e.X > Width - BarW - 2 && Room > 0) { float h = Math.Max(30 * k, Height * Height / total), y = scroll / Room * (Height - h); barAt = e.Y >= y && e.Y <= y + h ? e.Y - y : h / 2; bar = true; OnMouseMove(e); return; }
             Cell c; int pt; if (!Find(e.Location, out c, out pt)) return; Item i = c.i;
             if (pt == 9) { Undo(i); return; }
+            if (pt == 4) { SetNum(i, 0); Invalidate(); return; }
             if (i.kind == Kind.Slider) { if (pt == 1 || pt == 3) { nudge = i; nudgeDir = pt == 1 ? -1 : 1; Step(i, nudgeDir); repeat.Interval = 380; repeat.Start(); } else if (pt == 2) { drag = i; OnMouseMove(e); } return; }
             if (i.Check) { SetIndex(i, Index(i) + 1); return; }
             Item v = i.kind == Kind.Pair && pt >= 10 ? i.second : i; int p = pt % 10; if (p == 0) { if (i.kind == Kind.Pair) return; p = 2; }

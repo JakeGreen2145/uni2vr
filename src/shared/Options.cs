@@ -48,6 +48,8 @@ namespace GUVR
             f = System.Math.Max(0, System.Math.Min(1, f)); if (!Long(min, max, step)) return min + (max - min) * f;
             double o = System.Math.Max(min, System.Math.Min(max, 0)), a = Bend(min - o, .4), b = Bend(max - o, .4); return (float)(o + Bend(a + (b - a) * f, 2.5));
         }
+        // these sliders have a button of their own that sets them back to 0
+        public static bool HasZero(string key) { return key == "CamX" || key == "CamY" || key == "CamZ"; }
         // the value as text; from 5 m on in metres, centimetres would not fit there
         public static string Says(float v, float mul, string unit) { return unit == "cm" && System.Math.Abs(v) > 4.999f ? v.ToString(System.Math.Abs(v) > 99.9f ? "0" : "0.0") + " m" : System.Math.Round(v * mul).ToString("0") + (unit == "" ? "" : " " + unit); }
         public static float Move(float v, int dir, float min, float max, float step)

@@ -8,7 +8,7 @@
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
 - New settings: Hide Player Body, Pointer Speed, Contrast, Fix Clipping Objects (against objects popping in and out), Wide Field of View and View Distance (all off by default), Right Stick (turn, or leave it to the game).
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
-- Camera distances go up to 150 m each way. The sliders stay fine near zero.
+- Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Uni2VR offers to restart as administrator if the game runs that way.
 
