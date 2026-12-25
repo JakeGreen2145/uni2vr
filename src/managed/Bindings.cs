@@ -4,8 +4,59 @@ using System.Collections.Generic;
 
 namespace GUVR
 {
+    delegate void Putter(string key, string value);
     static class Bind
     {
+        // ---- no gamepad button and no key belongs to two rows: whoever takes one gives its own in return ----
+        // Rows of one mapping: 0 gamepad buttons (Map...), 1 keyboard (Key...). None and Move Mouse may be there as often as wanted.
+        static int Count(int set) { return set == 0 ? PCount : PCount + Sticks.Length; }
+        static string RowKey(int set, int i) { return set == 0 ? mapKeys[i] : KeyName(i); }
+        static string RowDef(int set, int i) { return set == 0 ? PadDefault(i) : KeyDefault(i); }
+        static string RowNow(int set, int i) { string v = Cfg.S(RowKey(set, i), ""); return v == "" ? RowDef(set, i) : v; }
+        static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        static bool Free(string v) { return Same(v, "none") || Same(v, "MouseDir"); }
+        static int Holder(int set, string v, int not) { if (!Free(v)) for (int i = 0; i < Count(set); i++) if (i != not && Same(RowNow(set, i), v)) return i; return -1; }
+        static bool Row(string key, out int set, out int row) { for (set = 0; set < 2; set++) for (row = 0; row < Count(set); row++) if (RowKey(set, row) == key) return true; row = -1; return false; }
+        static string NameOf(string[] list, string v) { foreach (string s in list) if (Same(s.Substring(0, s.IndexOf('|')), v)) return s.Substring(s.IndexOf('|') + 1); return v; }
+        // The arrows go through all values one by one. The row being changed keeps in mind what it had at first, and every step gives the last partner its own back: only the final choice is swapped.
+        static string lastKey, lastSet, lastOwn, lastPartner, lastTook; static bool busy;
+        // value null: back to the default. Returns "row|value" of the row that got the other one, null when nobody had it. False from Mine: no row of a mapping.
+        public static bool Mine(string key) { int s, r; return Row(key, out s, out r); }
+        public static string Assign(string key, string value, Putter put)
+        {
+            int set, row; if (!Row(key, out set, out row)) { put(key, value); return null; }
+            busy = true; try
+            {
+                string own = RowNow(set, row); int p, ps;
+                if (lastKey == key && Same(lastSet, own)) { own = lastOwn; if (lastPartner != null && Row(lastPartner, out ps, out p) && Same(RowNow(ps, p), Give(own))) put(lastPartner, lastTook); }
+                put(key, value); string v = RowNow(set, row); int h = Holder(set, v, row); lastKey = key; lastSet = v; lastOwn = own; lastPartner = null; if (h < 0) return null;
+                lastTook = v; lastPartner = RowKey(set, h); string give = Give(own); put(lastPartner, give);
+                return (h < PCount ? Shown[h] : SticksShown[h - PCount]) + "|" + NameOf(set == 0 ? Pad : KeysAxis, give);
+            }
+            finally { busy = false; }
+        }
+        static string Give(string own) { return Free(own) ? "none" : own; }
+        // Profiles from before this rule: the row somebody has set keeps the button, the other one gets what that row had by default, or else the next one nobody uses.
+        public static bool Settle(Putter put)
+        {
+            if (busy) return false; int set = Cfg.B("KeyMap", false) ? 1 : Cfg.B("Remap", false) ? 0 : -1; if (set < 0) return false; bool any = false; busy = true;
+            try
+            {
+                for (int i = 0; i < Count(set); i++)
+                {
+                    int o; string v = RowNow(set, i); while ((o = Holder(set, v, i)) >= 0)
+                    {
+                        bool mine = !Same(v, RowDef(set, i)); int keep = mine ? i : o, lose = mine ? o : i; string get = "none", a = RowDef(set, keep), b = RowDef(set, lose); lastKey = null;
+                        if (!Free(a) && !Taken(set, a)) get = a; else if (!Free(b) && !Taken(set, b)) get = b; else for (int n = 0; n < Count(set); n++) { string d = RowDef(set, n); if (!Free(d) && !Taken(set, d)) { get = d; break; } }
+                        put(RowKey(set, lose), get); any = true; if (lose == i) break;
+                    }
+                }
+            }
+            finally { busy = false; }
+            return any;
+        }
+        static bool Taken(int set, string v) { return Holder(set, v, -1) >= 0; }
+
         // physical buttons, always in this order
         public const int PA = 0, PB = 1, PX = 2, PY = 3, PLG = 4, PRG = 5, PLT = 6, PRT = 7, PL3 = 8, PR3 = 9, PMenu = 10, PUp = 11, PCount = 15;
         public static readonly string[] Ids = { "A", "B", "X", "Y", "LGrip", "RGrip", "LT", "RT", "L3", "R3", "Menu", "DUp", "DDown", "DLeft", "DRight" };

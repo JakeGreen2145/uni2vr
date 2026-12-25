@@ -72,6 +72,7 @@ namespace GUVR.App
         void SetIndex(Item i, int n)
         {
             n = (n + i.names.Length) % i.names.Length; if (i.kind == Kind.Effect) { List<string> k = Kept(); k.Remove(i.key); if (n == 1) k.Add(i.key); Put("KeepEffects", string.Join(",", k)); return; }
+            if (Bind.Mine(i.key)) { string o = Bind.Assign(i.key, i.vals[n], (a, b) => Put(a, b)); if (o != null) { string[] p = o.Split('|'); Help?.Invoke(Lang.F("Swapped, so that nothing is assigned twice: {0}", Lang.T(p[0]) + " → " + Lang.T(p[1]))); } return; }
             Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(i);
         }
         void SetNum(Item i, float v) { v = Math.Max(i.min, Math.Min(i.max, (float)Math.Round(v / i.step) * i.step)); if (Math.Abs(v - Num(i)) < i.step * .01f) return; Put(i.key, v.ToString("0.####", CultureInfo.InvariantCulture)); }
@@ -197,7 +198,7 @@ namespace GUVR.App
             sel = selected; View.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.AutoSize)); View.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             title.AutoSize = true; title.Font = new Font(Lang.Font, 13); title.ForeColor = Theme.Fg; title.Margin = new Padding(0, 0, 0, 6); View.Controls.Add(title, 0, 0);
             Panel body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) }; body.Controls.Add(sheet); body.Controls.Add(manual); View.Controls.Add(body, 0, 1);
-            sheet.Font = new Font(Lang.Font, 9.25f); sheet.Help += s => help.Text = s; sheet.Put = (k, v) => { Put(k, v); Load(); }; sheet.Own = i => sel() != null && i.Keys.Any(k => own.Get(k) != null && !ProfileText.Same(own.Get(k), ProfileText.General(k, x => rule == null ? null : rule.Get(x), all))); sheet.Undo = i => { foreach (string k in i.Keys) Put(k, null); Load(); };
+            sheet.Font = new Font(Lang.Font, 9.25f); sheet.Help += s => help.Text = s; sheet.Put = (k, v) => { Put(k, v); Load(); }; sheet.Own = i => sel() != null && i.Keys.Any(k => own.Get(k) != null && !ProfileText.Same(own.Get(k), ProfileText.General(k, x => rule == null ? null : rule.Get(x), all))); sheet.Undo = i => { foreach (string k in i.Keys) Bind.Assign(k, null, Put); Load(); };
             help.Dock = DockStyle.Fill; help.ForeColor = Theme.Dim; help.Margin = new Padding(2, 6, 0, 4); help.AutoSize = false; View.Controls.Add(help, 0, 2);
             TableLayoutPanel btn = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) }; btn.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); for (int n = 0; n < 3; n++) btn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
             Btn[] bs = { All, Reset, Language }; for (int n = 0; n < 3; n++) { bs[n].Margin = new Padding(n == 0 ? 0 : 4, 0, n == 2 ? 0 : 4, 0); btn.Controls.Add(bs[n], n, 0); } View.Controls.Add(btn, 0, 3);
@@ -228,7 +229,7 @@ namespace GUVR.App
         void Read() { string g = sel(); all = Ini.Global; own = g == null ? all : Ini.For(g); rule = g == null ? null : new Ini(Path.Combine(Engine.Root, "rules", g + ".ini")); ForGame = g != null; Cfg.Get = k => own.Get(k) ?? (rule == null ? null : rule.Get(k)) ?? all.Get(k); }
         public void Load()
         {
-            Read(); string g = sel(); title.Text = manual.Visible ? Lang.T("Help") : g == null ? Lang.T("Settings for all games") : Lang.F("Profile: {0}", own.Get("GameTitle") ?? g); All.Enabled = g != null && !manual.Visible; Reset.Enabled = !manual.Visible; sheet.Arrange();
+            Read(); if (!manual.Visible) Bind.Settle(Put); string g = sel(); title.Text = manual.Visible ? Lang.T("Help") : g == null ? Lang.T("Settings for all games") : Lang.F("Profile: {0}", own.Get("GameTitle") ?? g); All.Enabled = g != null && !manual.Visible; Reset.Enabled = !manual.Visible; sheet.Arrange();
         }
         public void Picked() { sheet.Top(); }
         IEnumerable<string> Keys() { return sheet.Items.SelectMany(i => i.Keys); }

@@ -90,9 +90,10 @@ namespace GUVR
         void SetIndex(Item i, int n)
         {
             if (i.kind == Kind.Tick) { if (!Cfg.Issues.Remove(i.key)) Cfg.Issues.Add(i.key); Cfg.WriteDiagnosis(); return; }
-            n = (n + i.names.Length) % i.names.Length; if (i.kind != Kind.Effect) { Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(); return; }
+            n = (n + i.names.Length) % i.names.Length; if (Bind.Mine(i.key)) { string other = Bind.Assign(i.key, i.vals[n], Put); if (other != null) Toast(Swapped(other)); return; } if (i.kind != Kind.Effect) { Put(i.key, i.vals[n]); if (i.key.StartsWith("Combo") && n > 0) Double(); return; }
             List<string> k = new List<string>(Cfg.List("KeepEffects")); k.Remove(i.key); if (n == 1) k.Add(i.key); Put("KeepEffects", string.Join(",", k.ToArray()));
         }
+        static string Swapped(string s) { string[] p = s.Split('|'); return Lang.F("Swapped, so that nothing is assigned twice: {0}", Lang.T(p[0]) + " → " + Lang.T(p[1])); }
         // one combination, one option: the newest one wins
         void Double()
         {

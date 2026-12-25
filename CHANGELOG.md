@@ -32,6 +32,7 @@
 - A gamepad no longer switches the VR controllers off while you hold them. Virtual gamepads (e.g. Virtual Desktop's gamepad emulation) are recognized and left out.
 - "Press any key" also accepts the controller, for games that ignored gamepad buttons there (e.g. Doorways: Prelude).
 - Aiming no longer trembles in games that react late to the stick (e.g. Scanner Sombre).
+- Button and keyboard mapping: nothing can be assigned twice any more, the two entries swap. Existing profiles with double entries are sorted out.
 - Menu buttons can be pressed even if a Windows dialog lies over the game (e.g. the firewall question).
 - If a game crashes while a key is held, the key is released.
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).

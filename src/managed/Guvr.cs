@@ -300,7 +300,7 @@ namespace GUVR
         }
         public void ReadCfg()
         {
-            Apply(); pinned.Clear();
+            if (Bind.Settle(Cfg.Set)) Log("button mapping: something was assigned twice, sorted out"); Apply(); pinned.Clear();
             foreach (string e in Cfg.List("SetFields"))   // Namespace.Class.field=number
             {
                 int q = e.IndexOf('='), d = q < 0 ? -1 : e.LastIndexOf('.', q); if (d < 1) continue; Type t = FindType(e.Substring(0, d));
