@@ -16,9 +16,10 @@ namespace GUVR
         const MethodImplOptions Apart = MethodImplOptions.NoInlining;
         static readonly System.Collections.Generic.List<string> told = new System.Collections.Generic.List<string>();
         // true: this piece is missing in the game's C#
-        static bool Gone(string what) { if (!told.Contains(what)) { told.Add(what); Native.guvr_log("the game has no " + what + " in its C#, GUVR calls Unity directly"); } return true; }
+        static bool Gone(string what) { Need(); if (!told.Contains(what)) { told.Add(what); Native.guvr_log("the game has no " + what + " in its C#, GUVR calls Unity directly"); } return true; }
 
 #if UNITY4 || IL2CPP
+        static void Need() { }
         public static void Render(Camera c) { c.Render(); }
         public static Camera[] AllCameras { get { return Camera.allCameras; } }
         public static void ResetAspect(Camera c) { c.ResetAspect(); }
@@ -58,6 +59,11 @@ namespace GUVR
 #endif
         public static bool HasText(Component c) { return c.GetComponent<TextMesh>() != null; }
 #else
+        // The classes in GUVR.Rescue.dll carry Unity's own names. While it is loaded, a game that looks up its types by name can get ours instead of Unity's: PlayMaker did, "GameObject[] cannot be converted to
+        // GameObject[]", the waking up scene of Soul Axiom broke off and the player stood still for good. So it is loaded only at the moment something is really missing.
+        [System.Runtime.InteropServices.DllImport("guvr_loader", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)] static extern int guvr_rescue();
+        public static bool Rescued; public static void Need() { if (Rescued) return; Rescued = true; Native.guvr_log("Unity's native functions loaded: " + guvr_rescue()); }
+        static readonly bool before52 = Before52(); static bool Before52() { string[] v = Application.unityVersion.Split('.'); int a, b; return v.Length > 1 && int.TryParse(v[0], out a) && int.TryParse(v[1], out b) && (a < 5 || a == 5 && b < 2); }
         static bool noRender, noAll, noAspect, noPath, noOcc, noBlit, noBlitM, noEvent, noNative, noVertex, noSrgb, noDepth, noVSync, noLod, noAniso, noShadow, noRate, noKey, noVisible, noShared, noTag, noPng;
 
         public static void Render(Camera c) { if (!noRender) try { Render0(c); return; } catch (MissingMethodException) { noRender = Gone("Camera.Render"); } Nat.Render(c); }
@@ -82,9 +88,14 @@ namespace GUVR
         public static void Blit(Texture s, RenderTexture d, Material m) { if (!noBlitM) try { Blit0(s, d, m); return; } catch (MissingMethodException) { noBlitM = Gone("Graphics.Blit with material"); } Nat.Blit(s, d, m); }
         [MethodImpl(Apart)] static void Blit0(Texture s, RenderTexture d, Material m) { Graphics.Blit(s, d, m); }
         // only for Unity 2019 and later, where Unity's C# has it as well
-        public static void Blit(Texture s, RenderTexture d, Vector2 scale, Vector2 offset) { Nat.Blit(s, d, scale.x, scale.y, offset.x, offset.y); }
+        public static void Blit(Texture s, RenderTexture d, Vector2 scale, Vector2 offset) 
+        {
+            if (!askedScale) { askedScale = true; try { blitScale = typeof(Graphics).GetMethod("Blit", new Type[] { typeof(Texture), typeof(RenderTexture), typeof(Vector2), typeof(Vector2) }); } catch (Exception) { } }
+            if (blitScale != null) { blitScale.Invoke(null, new object[] { s, d, scale, offset }); return; } Need(); Nat.Blit(s, d, scale.x, scale.y, offset.x, offset.y);
+        }
+        static bool askedScale; static System.Reflection.MethodInfo blitScale;
 
-        public static void PluginEvent(IntPtr f, int id) { if (!noEvent) try { Event0(f, id); return; } catch (MissingMethodException) { noEvent = Gone("GL.IssuePluginEvent"); } if (!noNative) try { Nat.Event(f, id); return; } catch (MissingMethodException) { noNative = true; Native.guvr_log("Unity before 5.2 has no such call at all: the picture goes out with the game's own"); } Native.guvr_queue_event(id); }
+        public static void PluginEvent(IntPtr f, int id) { if (!noEvent) try { Event0(f, id); return; } catch (MissingMethodException) { noEvent = true; if (before52) noNative = true; else Gone("GL.IssuePluginEvent"); } if (!noNative) try { Nat.Event(f, id); return; } catch (MissingMethodException) { noNative = true; Native.guvr_log("Unity before 5.2 has no such call at all: the picture goes out with the game's own"); } Native.guvr_queue_event(id); }
         [MethodImpl(Apart)] static void Event0(IntPtr f, int id) { GL.IssuePluginEvent(f, id); }
 
         public static void Vertex(Vector3 v) { if (!noVertex) try { Vertex0(v); return; } catch (MissingMethodException) { noVertex = Gone("GL.Vertex"); } Nat.Vertex(v.x, v.y, v.z); }
@@ -134,7 +145,7 @@ namespace GUVR
         [MethodImpl(Apart)] static int Shadow0() { return (int)QualitySettings.shadowProjection; }
         [MethodImpl(Apart)] static void Shadow0(int v) { QualitySettings.shadowProjection = (ShadowProjection)v; }
         // Camera.allowHDR and allowMSAA where the game kept only the reading half: with HDR on, the menu picture has no transparency
-        public static void Allow(Camera c, bool msaa, bool on) { try { if (msaa) Nat.Msaa(c, on); else Nat.Hdr(c, on); } catch (Exception) { Gone(msaa ? "Camera.allowMSAA" : "Camera.allowHDR"); } }
+        public static void Allow(Camera c, bool msaa, bool on) { try { Need(); if (msaa) Nat.Msaa(c, on); else Nat.Hdr(c, on); } catch (Exception) { Gone(msaa ? "Camera.allowMSAA" : "Camera.allowHDR"); } }
 
         public static int FrameRate
         {

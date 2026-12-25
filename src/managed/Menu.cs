@@ -324,7 +324,7 @@ namespace GUVR
                 bool yes = Index(i) == 1; Box(x, FootY, FootW, 40, on ? 0xF0263550 : 0xC01E222C, 7); Text(x + 12, FootY, FootW - 90, 40, Lang.T(i.label), 18, Changed(i) ? Other : Fg, 0); Switch(x + FootW - 68, FootY + 5, i, yes, on);
             }
             Text(L + 12, HintY, R - L - 24, 30, Lang.T(byPad ? "D-Pad: move     A: select     B: close     LB / RB: tabs     Right stick: scroll     L3 + R3 (0.5 s): open / close" : mouseRules ? "Mouse button: select     Wheel: scroll     Del / right mouse button: close     Drag title bar: move" : "Trigger / A: select     Sticks: scroll     B: close     RGrip / LGrip: move     LStick + RStick (0.5 s) / Ins, Del: open / close"), 17, Dim, 0);
-            Native.guvr_menu_end(); Native.guvr_menu_dot(pointing ? px.x : -1, px.y);
+            Native.guvr_menu_end(); Native.guvr_menu_dot(pointing ? px.x : -1, px.y, pointing && Rig.I != null ? Rig.I.MenuDot * 900 : 8);
         }
     }
 }

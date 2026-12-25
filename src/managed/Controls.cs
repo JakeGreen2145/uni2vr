@@ -318,11 +318,13 @@ namespace GUVR
         static bool OnlyPad { get { return Cfg.S("Controls", "auto").ToLower() == "gamepad" && !Cfg.B("KeyMap", false); } }
         // ---- right stick or mouse for aiming ----
         readonly Stick sx = new Stick("AimStickX"), sy = new Stick("AimStickY"); float stickX, stickY; string aimWhy = ""; bool saidStick;
+        // Gamepad chosen, but the game has no look with the gamepad at all (Internet Cafe Simulator): the reticle would stay nailed to one spot of the world. "3": proven, the mouse does turn the camera
+        bool NoLook { get { return (sx.dead && !sx.moved || Cfg.S("StickDead", "") == "3") && Fixes.On(Fix.PadNoLook); } }
         bool stickAgain; bool StickAims()
         {
-            string s = Cfg.S("AimBy", "auto").ToLower(); if (s == "mouse") { aimWhy = ""; return false; } if (s == "stick" || OnlyPad) { aimWhy = ""; return true; }
+            string s = Cfg.S("AimBy", "auto").ToLower(); if (s == "mouse") { aimWhy = ""; return false; } if (s == "stick" || OnlyPad && !NoLook) { aimWhy = ""; return true; } if (OnlyPad) { aimWhy = "Currently with the mouse: the right stick does not turn this game's camera, or too slowly."; return false; }
             if (Cfg.B("KeyMap", false)) { aimWhy = "Currently with the mouse: the keyboard mapping stands in for the gamepad."; return false; }
-            if (Native.guvr_pad_known() != 1) { aimWhy = "Currently with the mouse: the game has not asked for a gamepad yet."; return false; } if (sx.dead || sx.slow || Cfg.S("StickDead", "") == "2") { aimWhy = "Currently with the mouse: the right stick does not turn this game's camera, or too slowly."; return false; } aimWhy = "Currently with the right stick."; return true;
+            if (Native.guvr_pad_known() != 1) { aimWhy = "Currently with the mouse: the game has not asked for a gamepad yet."; return false; } if (sx.dead || sx.slow || Cfg.S("StickDead", "") == "2" || Cfg.S("StickDead", "") == "3") { aimWhy = "Currently with the mouse: the right stick does not turn this game's camera, or too slowly."; return false; } aimWhy = "Currently with the right stick."; return true;
         }
         public string AimNote() { return aimWhy == "" ? null : aimWhy; }
 
@@ -735,7 +737,7 @@ namespace GUVR
             if (byStick)
             {
                 sx.steep = false; sy.steep = Mathf.Abs(pitch) > 60; stickX = Mathf.Abs(pitch) > 80 ? 0 : sx.Step(ey, oy, dt); stickY = sy.Step(-ep, -op, dt);
-                if (Cfg.B("Debug", false) && Time.unscaledTime > aimLog) { aimLog = Time.unscaledTime + 1; Native.guvr_log("aim by stick: lazy " + lazy + " yaw " + yaw.Txt("F1") + " pitch " + pitch.Txt("F1") + " off " + ey.Txt("F1") + "/" + ep.Txt("F1") + " stick " + stickX.Txt("F2") + "/" + stickY.Txt("F2") + " coast " + sx.Coast.Txt("F3")); } if (!saidStick) { saidStick = true; Native.guvr_log("the right stick aims"); } if ((sx.dead || sx.slow) && Cfg.S("AimBy", "auto") == "auto" && !OnlyPad) { if (sx.slow) Cfg.Save("StickDead", "2"); /* a title picture does not turn either: for good only when the mouse does turn the camera */ deadProof = 0; Native.guvr_log("the right stick " + (sx.dead ? "does not turn the camera" : "turns the camera too slowly for a hand") + ", aiming with the mouse"); ResetLoop(); } return;
+                if (Cfg.B("Debug", false) && Time.unscaledTime > aimLog) { aimLog = Time.unscaledTime + 1; Native.guvr_log("aim by stick: lazy " + lazy + " yaw " + yaw.Txt("F1") + " pitch " + pitch.Txt("F1") + " off " + ey.Txt("F1") + "/" + ep.Txt("F1") + " stick " + stickX.Txt("F2") + "/" + stickY.Txt("F2") + " coast " + sx.Coast.Txt("F3")); } if (!saidStick) { saidStick = true; Native.guvr_log("the right stick aims"); } if ((sx.dead || sx.slow) && Cfg.S("AimBy", "auto") == "auto" && (!OnlyPad || NoLook)) { if (sx.slow) Cfg.Save("StickDead", "2"); /* a title picture does not turn either: for good only when the mouse does turn the camera */ deadProof = 0; Native.guvr_log("the right stick " + (sx.dead ? "does not turn the camera" : "turns the camera too slowly for a hand") + ", aiming with the mouse"); ResetLoop(); } return;
             }
             cx.busy = cy.busy = padBusy; int mx = Mathf.Abs(pitch) > 80 ? 0 : cx.Step(yaw, ey, oy, dt, goX), my = cy.Step(pitch, ep, op, dt, goY);
             if (Cfg.B("Debug", false) && Time.unscaledTime > aimLog) { aimLog = Time.unscaledTime + 1; Native.guvr_log("aim loop: lazy " + lazy + " frozen " + frozen + " yaw " + yaw.Txt("F1") + " pitch " + pitch.Txt("F1") + " off " + ey.Txt("F1") + "/" + ep.Txt("F1") + " mouse " + mx + "/" + my + " busy " + padBusy); }
@@ -744,7 +746,7 @@ namespace GUVR
             {
                 // A film or a lesson holds the camera against stick and mouse alike, and whoever has the turn when it ends seems to be the one that works. Now the camera is free for certain: the stick gets one more try, and only then it counts for good.
                 // "1" was written before that second try existed (In Sound Mind walked with single keys, in zigzags, because of it) and no longer counts.
-                deadProof = 0; if (!stickAgain && Fixes.May(Fix.StickAgain, "a second try for the right stick")) { stickAgain = true; sx.Again(); sy.Again(); ResetLoop(); Native.guvr_log("the camera is free now, trying the right stick once more"); return; } if (Cfg.S("StickDead", "") != "2") Cfg.Save("StickDead", "2");
+                deadProof = 0; if (!stickAgain && Fixes.May(Fix.StickAgain, "a second try for the right stick")) { stickAgain = true; sx.Again(); sy.Again(); ResetLoop(); Native.guvr_log("the camera is free now, trying the right stick once more"); return; } string sd = OnlyPad ? "3" : "2"; if (Cfg.S("StickDead", "") != sd && Cfg.S("StickDead", "") != "3") Cfg.Save("StickDead", sd);
             }
             if (!lazy && cx.gain != 0 && Mathf.Abs(ey) > 6 && Mathf.Abs(oy) + Mathf.Abs(op) < .02f && mx != 0) { stuck += dt; if (stuck > .3f) { stuck = 0; frozen = true; frozenYaw = yaw; frozenPitch = pitch; handYaw = wy; handPitch = wp; restX = restY = 0; probe = 0; probeAt = Time.unscaledTime + 1; cx.Soft(); cy.Soft(); if (Time.unscaledTime > frozenTold) { frozenTold = Time.unscaledTime + 20; Native.guvr_log("the game holds the camera, the hand moves the mouse directly"); } return; } } else stuck = 0;
             cx.sent = mx; cy.sent = my;

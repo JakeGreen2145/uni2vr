@@ -17,7 +17,7 @@ namespace GUVR
             if (!Able()) return; Type[] types = Types(); if (types == null) return;
             foreach (Type t in types)
             {
-                if (t == null || t.ContainsGenericParameters) continue; List<MethodBase> ms = new List<MethodBase>();
+                if (t == null || t.ContainsGenericParameters || t.Name == "Nat") continue; /* compiling that class would load GUVR.Rescue.dll, see Bare.Need */ List<MethodBase> ms = new List<MethodBase>();
                 try { ms.AddRange(t.GetMethods(all)); ms.AddRange(t.GetConstructors(all)); } catch (Exception e) { Note(e, t.Name); continue; }
                 foreach (MethodBase m in ms)
                 {

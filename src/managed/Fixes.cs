@@ -57,11 +57,13 @@ namespace GUVR
         NoUpscaler,          // URP: FSR sizes its picture by the window, not by the eye, and smears the rest of the view (Death in the Water 2)
         OwnGravity,          // small planets: "up" is where the figure has its head (Outer Wilds)
         PadCopies,           // a virtual gamepad that only repeats the VR controllers is no real one: the controllers keep playing (Virtual Desktop's gamepad emulation)
+        PadNoLook,           // input device "Gamepad" in a game that has no look with the gamepad: the mouse aims, the rest stays on the gamepad (Internet Cafe Simulator)
         PadPlays,            // a visible mouse cursor is no menu while the player walks with the gamepad: all buttons go to the game, no keys, no mouse (Too Many Weapons, Tormented Souls)
         PadShares,           // third person with a mouse cursor that never goes away: trigger and grip of the pointing hand reach the gamepad too, not only the mouse (Shadow Puppeteer)
         PadStays,            // input device "Gamepad": after the stick was used, the pointer sends no mouse until it is really used again (Tormented Souls)
         PadPrompts,          // the game shows the prompts of the device in use
         HandMenu,            // a menu camera the game's script draws, with no world behind it, is drawn to the panel too (title of Gone Home)
+        PanelNoGrab,         // Unity 4: image effects on a HUD camera that builds on what is there are left out, they fetched the old picture of the window (Magnetic: Cage Closed)
         PanelFeatures,       // URP: fog and the like, made for the world, stay off the panel when they paint it shut (Schedule I)
         PauseByRect,         // the flat cameras rest by an empty picture area instead of being switched off
         PictureWorld,        // a world that arrives as a finished picture is drawn by its own camera again
@@ -89,6 +91,7 @@ namespace GUVR
         UiLast,              // HDRP: the panel is drawn after the eyes, else its camera takes the light of the sky from them (Sunkenland: one eye flashed)
         UiOnce,              // the game's interface is drawn once per frame
         VehicleParts,        // parts of a vehicle are never taken for something in the hand (Outer Wilds, cockpit)
+        VisibleSurface,      // the dot at the end of the beam and the reticle lie on what can be seen, not on invisible walls and boxes that are larger than the thing itself
         WalkExact,           // walking with keys goes exactly where the stick points
         WalkPerStep,         // keys between two directions change with the physics steps
         WallPush,            // the view does not slip through a wall when the player leans into it

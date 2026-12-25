@@ -20,7 +20,7 @@ namespace GUVR
             new[] { "vignette", "vignett", "vigneting" },
             new[] { "distortion", "lensdistortion", "twirleffect", "vortexeffect", "rainimageeffect", "screenrain", "rainscreen", "waterdrop", "raindrops", "wetlens", "wetscreen", "cameradrops", "screendrops", "fisheye", "paniniprojection", "barreldistortion" },
             new[] { "temporal", "temporalreprojection", "temporalantialiasing", "frustumjitter", "temporalaa", "ctaa", "txaa", "tssaa", "temporalsampling", "temporalfilter", "temporalsupersampling" },
-            new[] { "ssr", "screenspacereflection" },
+            new[] { "ssr", "screenspacereflection", "ssreffect", "stochasticssr", "stochasticscreenspace" },
             new[] { "lensdirt", "lensdirt", "cameradirt", "usedirt", "lensflares", "anamorphicflares" },
         };
         static readonly List<string> off = new List<string>(), offGroup = new List<string>(); static bool temporal = true;

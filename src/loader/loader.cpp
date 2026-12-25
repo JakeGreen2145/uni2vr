@@ -40,6 +40,8 @@ static bool StartClr() {   // false: the game is not that far yet
     if (FAILED(r)) { Log(".NET runtime: 0x%08lx", r); Status("Error: the .NET runtime does not start in the game"); } else if (ret == 2) return false; else if (ret) Status("Error at startup in the game, see log"); else Log("managed part started (IL2CPP)");
     return true;
 }
+// Unity's native functions, for games that stripped Unity's C#. Asked for by the managed part (Bare.Need), on Unity's main thread.
+extern "C" __declspec(dllexport) int guvr_rescue() { P d = m_domain_get ? m_domain_get() : nullptr; return d && m_assembly_open && m_assembly_open(d, U8(g_dir + L"\\GUVR.Rescue.dll").c_str()) ? 1 : 0; }
 static volatile LONG g_busy;
 static void StartManaged(P domain) {
     if (g_il2cpp) { if (!StartClr()) { g_after = GetTickCount64() + 500; g_busy = 0; } else g_started = 1; return; }
@@ -47,7 +49,7 @@ static void StartManaged(P domain) {
     LoadLibraryW((g_dir + L"\\openxr_loader.dll").c_str());
     if (!LoadLibraryW((g_dir + L"\\guvr_core.dll").c_str())) { Log("guvr_core.dll error %lu", GetLastError()); Status("Error: guvr_core.dll does not load"); return; }
     int minor = 0, major = UnityMajor(minor); const wchar_t* dll = major == 4 ? (minor < 6 ? L"\\GUVR.Managed43.dll" : L"\\GUVR.Managed4.dll") : L"\\GUVR.Managed.dll"; Log("exe version %d.%d", major, minor);
-    if (major != 4 && !m_assembly_open(domain, U8(g_dir + L"\\GUVR.Rescue.dll").c_str())) Log("GUVR.Rescue.dll does not load");   // Unity's native functions, for games that stripped Unity's C#
+    /* GUVR.Rescue.dll only when something is missing: guvr_rescue */
     P as = m_assembly_open(domain, U8(g_dir + dll).c_str()); if (!as) { Status("Error: GUVR.Managed does not load"); return; }
     P k = m_class_from_name(m_get_image(as), "GUVR", "Entry"), m = k ? m_get_method(k, "Init", 0) : nullptr; if (!m) { Status("Error: GUVR.Entry.Init is missing"); return; }
     P exc = nullptr; m_invoke(m, nullptr, nullptr, &exc);

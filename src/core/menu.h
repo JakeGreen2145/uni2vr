@@ -26,7 +26,7 @@ static DWORD WINAPI MenuPainter(void*) {
         bmp.UnlockBits(&d); EnterCriticalSection(&m_cs); m_pix.swap(o); LeaveCriticalSection(&m_cs); m_fresh = true; m_count++; m_have = true;
     }
 }
-static std::atomic<int> m_dot{-1}; API void guvr_menu_dot(float x, float y) { m_dot = x < 0 ? -1 : (int)y << 16 | (int)x; }   // pointer, drawn by the graphics card: it must not wait for the painter
+static std::atomic<int> m_dot{-1}; static std::atomic<float> m_dotR{8}; API void guvr_menu_dot(float x, float y, float r) { m_dotR = r; m_dot = x < 0 ? -1 : (int)y << 16 | (int)x; }   // pointer, drawn by the graphics card: it must not wait for the painter
 API void guvr_menu_open() { m_have = false; m_last.clear(); }
 API void guvr_menu_begin() { m_new.clear(); }
 API void guvr_menu_box(float x, float y, float w, float h, float round, unsigned argb) { m_new.push_back({0, x, y, w, h, round, argb, 0, L""}); }
@@ -81,5 +81,5 @@ static ID3D11Texture2D* MenuPicture() {
 }
 static void MenuDot(ID3D11RenderTargetView* v, int w, int h) {
     int d = m_dot; if (d < 0) return; float x = g_off + (d & 0xFFFF) * (w / 1200.f), y = g_off + (d >> 16) * (h / 900.f);
-    for (int ring = 0; ring < 2; ring++) { float r = (ring ? 8 : 11) * MenuK; const float c[2][4] = {{0, 0, 0, 1}, {.25f, .7f, 1, 1}}; D3D11_RECT l[32]; int n = 0; for (float t = -r; t < r && n < 32; t += 1.5f) { float s = sqrtf(max(0.f, r * r - t * t)); l[n++] = {(LONG)(x - s), (LONG)(y + t), (LONG)(x + s), (LONG)(y + t + 1.5f)}; } g_ctx1->ClearView(v, c[ring], l, n); }
+    for (int ring = 0; ring < 2; ring++) { float r = max(3.f, min(90.f, (ring ? .9f : 1.3f) * m_dotR * (h / 900.f))); const float c[2][4] = {{0, 0, 0, 1}, {.25f, .7f, 1, 1}}; D3D11_RECT l[128]; int n = 0; for (float t = -r; t < r && n < 128; t += 1.5f) { float s = sqrtf(max(0.f, r * r - t * t)); l[n++] = {(LONG)(x - s), (LONG)(y + t), (LONG)(x + s), (LONG)(y + t + 1.5f)}; } g_ctx1->ClearView(v, c[ring], l, n); }
 }

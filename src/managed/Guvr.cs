@@ -69,7 +69,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_hotkey(int vk);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_begin();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_end();
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_dot(float x, float y);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_dot(float x, float y, float r);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_menu_clip(float x, float y, float w, float h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_curve(float radius);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_hud_live(int on);
@@ -421,7 +421,7 @@ namespace GUVR
             Job_("old gui use", 4, delegate { if (canvases.Count + ui.Count == 0) oldGui = UsesOldGui(); }); Job_("person", 1, Person); Job_("figure", 2, delegate { int m = MainShot(); if (m >= 0 && !ctl.firstPerson) Body.Search(world[m].real, world[m].rot); }); Job_("eye height", .2f, AutoScale);
         }
         // a setting was changed: every search runs again at once, one per frame, first what the player waits for
-        public void Hurry() { Slow.Forget(); foreach (Job j in jobs) j.next = j.name == "held" || j.name == "effects" || j.name == "volumes" || j.name == "veil" || j.name == "crosshair" || j.name == "quality" ? -1 : 0; Body.Hurry(); }
+        public void Hurry() { Slow.Forget(); Surfaces.Forget(); foreach (Job j in jobs) j.next = j.name == "held" || j.name == "effects" || j.name == "volumes" || j.name == "veil" || j.name == "crosshair" || j.name == "quality" ? -1 : 0; Body.Hurry(); }
         // another weapon came into the hand: its arms are looked for at once, not only when it is their turn
         int heldSig; void NewHeld() { int sig = 0; foreach (Shot s in world) { if (s.cam == null) continue; Transform t = s.cam.transform; for (int c = 0; c < t.childCount; c++) { Transform k = t.GetChild(c); if (k.gameObject.activeInHierarchy) sig = sig * 31 + k.GetInstanceID(); } } if (sig == heldSig) return; heldSig = sig; foreach (Job j in jobs) if (j.name == "held") j.next = -1; }
         void RunJobs()
@@ -750,7 +750,16 @@ namespace GUVR
             if (nothing && best >= reach && Sparse()) { float side = .5f; foreach (Collider c in live) if (c != null) { Vector3 to = c.bounds.center - o; float on = Vector3.Dot(to, d), off = (to - d * on).magnitude; if (on > .2f * worldScale && off < side * on) { side = off / on; best = on; } } }
             return best;
         }
-        float Cast(Vector3 o, Vector3 d, float best) { Transform self = main == null ? null : main.transform.root, man = ctl.firstPerson ? null : Body.Root; foreach (RaycastHit x in Physics.RaycastAll(o, d, best, -5)) if (!x.collider.isTrigger && x.distance < best && x.distance > .3f && x.collider.transform.root != self && (man == null || !x.collider.transform.IsChildOf(man)) && (x.distance > 1.5f * worldScale || Visible(x.collider))) best = x.distance; return best; }
+        float Cast(Vector3 o, Vector3 d, float best, bool see = true)
+        {
+            Transform self = main == null ? null : main.transform.root, man = ctl.firstPerson ? null : Body.Root; float start = best, solid = best; see = see && Fixes.On(Fix.VisibleSurface);
+            foreach (RaycastHit x in Physics.RaycastAll(o, d, best, -5))
+            {
+                Collider c = x.collider; if (c.isTrigger || x.distance >= best || x.distance <= .3f || c.transform.root == self || (man != null && c.transform.IsChildOf(man))) continue; bool near = x.distance <= 1.5f * worldScale; if (near && !Visible(c)) continue;
+                if (x.distance < solid) solid = x.distance; if (!see) { best = solid; continue; } float s = Surfaces.At(c, near, o, d, x.distance, worldScale); if (s < best) best = s;
+            }
+            return best < start ? best : solid;   // nothing to be seen behind an invisible wall: the wall counts, as before
+        }
         // Invisible walls, carrying and reaching zones right in front of the player: the reticle would hang in the air there and be seen double.
         readonly Dictionary<int, bool> visible = new Dictionary<int, bool>();
         bool Visible(Collider c)
@@ -979,7 +988,7 @@ namespace GUVR
             }
             else lift = 0;
             Shake(Cabin.In(from), Yaw(world[m].rot) - Cabin.Yaw); shakePos = Cabin.Out(shakePos); if (!(ctl.firstPerson && eyeKnown) && !bodyOn) to += shakePos;
-            if (ctl.firstPerson) { to = Anchored(from, world[m].rot); to += Cabin.Out(Paced(Vector3.zero, Cabin.In(eyeKnown && bodyRoot != null ? bodyRoot.position : from))); if (!Tilted) to += Cabin.Out(Steady(Cabin.In(to))); else calmOn = false; if (!eyeKnown) to += shakePos; }
+            if (ctl.firstPerson) { to = Anchored(from, world[m].rot); Vector3 even = Cabin.Out(Paced(Vector3.zero, Cabin.In(eyeKnown && bodyRoot != null ? bodyRoot.position : from))); if (eyeKnown) to += even; else to += even * (1 - shAmt) + shakePos; /* both take out the same jerk of the physics steps: together they would put it back in the other way round */ if (!Tilted) to += Cabin.Out(Steady(Cabin.In(to))); else calmOn = false; }
             Vector3 off = new Vector3(Cfg.F("CamX", 0), Cfg.F("CamY", 0), Cfg.F("CamZ", 0)); if (off != Vector3.zero) to += Tilt * Quaternion.Euler(0, bodyOn ? LookYaw : Yaw(world[m].rot), 0) * off * worldScale;   // the player's own camera offset: sideways, up, forward along the view
             to += Pushed(to) + Tele(world[m]); if (bodyOn) { Quaternion h = HeadRot(0); Vector3 n = new Vector3(0, .1f, .1f) /* from the neck to the eyes */, e = Head() - h * n + Quaternion.Euler(0, RoomYaw(h), 0) * n - center; e = Room() * e * worldScale + push; e.y = 0; Body.Under = e; } Wobble(from, to); Cabin.Eyes(to); if (to == from) return; Vector3 d = to - from; for (int n = 0; n < world.Count; n++) if ((world[n].pos - from).sqrMagnitude < 1) { Shot s = world[n]; s.pos += d; world[n] = s; }
         }
@@ -1166,7 +1175,7 @@ namespace GUVR
         float tall; Vector3 walkAt; CharacterController who; readonly List<float> heights = new List<float>(); readonly List<bool> steps = new List<bool>(); void AutoScale()
         {
             if (!ctl.firstPerson || !Cfg.B("WorldScaleAuto", true)) { if (!bodyOn) autoScale = 1; return; } if (ctl.mode != Controls.Mode.Aim || main == null) return; Vector3 p = main.transform.position; float eye;
-            if (who != null && !who.enabled && who == saidSeat) return; /* sitting or lying: no measure for the size of the world */ if (who != null && who.enabled && Near(who.bounds, p)) { if (!who.isGrounded) return; eye = p.y - who.bounds.min.y; } else { eye = Cast(p, -Up, 12); if (eye >= 12) return; } if (eye < .2f) return;
+            if (who != null && !who.enabled && who == saidSeat) return; /* sitting or lying: no measure for the size of the world */ if (who != null && who.enabled && Near(who.bounds, p)) { if (!who.isGrounded) return; eye = p.y - who.bounds.min.y; } else { eye = Cast(p, -Up, 12, false); if (eye >= 12) return; } if (eye < .2f) return;
             Vector3 w = Untilt * (p - walkAt); w.y = 0; walkAt = p; heights.Add(eye); steps.Add(w.magnitude > .1f && w.magnitude < 5); if (heights.Count > 15) { heights.RemoveAt(0); steps.RemoveAt(0); } if (heights.Count < 15) return;
             List<float> l = new List<float>(heights); l.Sort(); float m = l[7]; if (l[12] - l[2] > .08f * m) return; int walked = 0; foreach (bool b in steps) if (b) walked++;
             if (m < 1.32f && walked < 8) return; /* lying or sitting: a small world only counts when the player walks around at this height */ if (tall > 0 && (Mathf.Abs(m - tall) < tall * .04f || (m < tall && m > tall * .45f))) return; /* crouching */
@@ -1193,7 +1202,7 @@ namespace GUVR
                 Camera c = v.isRootCanvas && v.enabled && v.renderMode == RenderMode.ScreenSpaceCamera ? v.worldCamera : null; if (c == null || c == uiCam || canvasCams.Contains(c) || (c.cullingMask & 1) != 0 || (c.cullingMask & UiLayerMask) == 0 || (c.clearFlags != CameraClearFlags.Depth && c.clearFlags != CameraClearFlags.Nothing)) continue;
                 bool model = false; foreach (Renderer r in c.GetComponentsInChildren<Renderer>()) if (r is SkinnedMeshRenderer || r is MeshRenderer) model = true; if (model) continue; canvasCams.Add(c);
                 // bloom and colours on a menu camera turn the clear parts of the panel into a grey sheet
-                if (!IsUi(c)) foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled && Ty.Of(b).GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null) { b.enabled = false; Log("effect off on the menu camera: " + Ty.Of(b).Name); }
+                /* Unity 4: the same on a HUD camera that builds on what is there. An image effect takes that from the window, where the last loading screen still stands, upside down (Magnetic: Cage Closed) */ if (!IsUi(c) || OnlyEnabled && !Solid(c) && Fixes.On(Fix.PanelNoGrab)) foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled && Ty.Of(b).GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null) { b.enabled = false; Log("effect off on the menu camera: " + Ty.Of(b).Name); }
                 if (!saidCams.Contains(c) && !IsUi(c)) { saidCams.Add(c); Log("menu camera goes to the panel: " + c.name); }
             }
         }
@@ -1203,7 +1212,7 @@ namespace GUVR
         class Along { public Vector3 main, self; public float dm, ds, k = 1; public bool told, known; } readonly Dictionary<int, Along> along = new Dictionary<int, Along>();
         float Follows(Shot s, Shot m)
         {
-            if (s.cam == m.cam || !Fixes.On(Fix.SkyParallax)) return 1; int id = s.cam.GetInstanceID(); Along a; if (!along.TryGetValue(id, out a)) { a = new Along(); a.main = m.real; a.self = s.real; along[id] = a; return a.k; }
+            if (s.cam == m.cam || !Fixes.On(Fix.SkyParallax)) return 1; int id = s.cam.GetInstanceID(); Along a; if (!along.TryGetValue(id, out a)) { a = new Along(); a.main = m.real; a.self = s.real; if ((s.real - m.real).magnitude > 2 * worldScale) a.k = 0; /* it stands somewhere else altogether: a sky box in miniature, infinitely far away until the player's steps tell more (Through the Woods: mountains in front of the trees while nobody walked) */ along[id] = a; return a.k; }
             float dm = (m.real - a.main).magnitude, ds = (s.real - a.self).magnitude; if (dm < 1e-4f) return a.k; a.main = m.real; a.self = s.real; if (dm > 3 * worldScale || ds > 3 * worldScale) return a.k;
             a.dm += dm; a.ds += ds; if (!a.known && a.dm > .3f * worldScale) { a.known = true; a.k = Mathf.Clamp01(a.ds / a.dm); if (a.k > .9f) a.k = 1; /* the first steps already tell: starting at 1 and nearing the truth slowly made the sky go along with the head for the first metres */ } if (a.dm > 2 * worldScale) { a.k = Mathf.Lerp(a.k, Mathf.Clamp01(a.ds / a.dm), .5f); a.dm *= .5f; a.ds *= .5f; if (Cfg.B("Debug", false)) Log("camera " + s.cam.name + " along " + a.k.Txt("F3")); if (!a.told && Mathf.Abs(a.k - 1) > .2f) { a.told = true; Log("camera " + s.cam.name + " moves along with the player's camera by " + a.k.Txt("F2") + ": the head moves it by as much"); } }
             return a.k;
@@ -1424,11 +1433,14 @@ namespace GUVR
             lineMat = new Material(sh); lineMat.hideFlags = HideFlags.HideAndDontSave; lineMat.SetInt("_SrcBlend", 5); lineMat.SetInt("_DstBlend", 10); lineMat.SetInt("_Cull", 0); lineMat.SetInt("_ZWrite", 0); lineMat.SetInt("_ZTest", 8); return true;
         }
         // Pointer ray from the controller to the UI panel, drawn in tracking space
+        const float DotSize = .007f;   // of its distance from the eyes: the dot looks the same size everywhere, in the world, on the panel and on our menu
+        float DotOn(Vector3 p, Quaternion q, float a, float b, float round) { Vector2 uv; float far; PointAt(p, q, a, b, round, ctl.aimPos, ctl.aimRot, out uv, out far); return Mathf.Clamp((ctl.aimPos + ctl.aimRot * Vector3.forward * far - Head()).magnitude / Mathf.Max(b, .01f), .1f, 12) * DotSize; }
+        public float MenuDot { get { return DotOn(ctl.menu.pos, ctl.menu.rot, ctl.menu.width, ctl.menu.height, 0); } } float PanelDot { get { Vector3 p; Quaternion q; float a, b; UiPlane(out p, out q, out a, out b); return DotOn(p, q, a, b, PanelRadius()); } }   // as a share of the height of the picture
         void DrawLaser(int i)
         {
             if (!Lines()) return; Vector3 p; Quaternion q; float a, b; UiPlane(out p, out q, out a, out b); bool mn = ctl.menu.pointing, inWorld = cursorInWorld && !mn; Vector2 uv; float far; if (mn) PointAt(ctl.menu.pos, ctl.menu.rot, ctl.menu.width, ctl.menu.height, 0, ctl.aimPos, ctl.aimRot, out uv, out far); else PointAt(p, q, a, b, PanelRadius(), ctl.aimPos, ctl.aimRot, out uv, out far); if (inWorld) far = Mathf.Min(cursorDist / worldScale, 90) /* farther away it would not be drawn, and nobody sees the difference */; Vector3 d = ctl.aimRot * Vector3.forward, e = ctl.aimPos + d * far, side = Vector3.Cross(d, HeadPos(i) - ctl.aimPos).normalized * .002f, a1 = ctl.aimPos + d * Mathf.Min(.15f, far), a2 = ctl.aimPos + d * Mathf.Min(.3f, far); Color full = new Color(.35f, .8f, 1, .6f), none = new Color(.35f, .8f, 1, 0); // 15 cm, then it fades out over the same length: the dot shows where it points
             RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.02f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS);
-            GL.Color(full); Bare.Vertex(ctl.aimPos - side); Bare.Vertex(ctl.aimPos + side); Bare.Vertex(a1 + side); Bare.Vertex(a1 - side); Bare.Vertex(a1 - side); Bare.Vertex(a1 + side); GL.Color(none); Bare.Vertex(a2 + side); Bare.Vertex(a2 - side); if (inWorld) { Vector3 keep = aimPoint, to = e - HeadPos(i), x = Vector3.Cross(Vector3.up, to).normalized, y = Vector3.Cross(to, x).normalized; float z = to.magnitude * .009f; aimPoint = e; Ring(x * z, y * z, 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(x * z, y * z, 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep; } GL.End(); GL.PopMatrix(); RenderTexture.active = old;
+            GL.Color(full); Bare.Vertex(ctl.aimPos - side); Bare.Vertex(ctl.aimPos + side); Bare.Vertex(a1 + side); Bare.Vertex(a1 - side); Bare.Vertex(a1 - side); Bare.Vertex(a1 + side); GL.Color(none); Bare.Vertex(a2 + side); Bare.Vertex(a2 - side); if (inWorld) { Vector3 keep = aimPoint, to = e - HeadPos(i), x = Vector3.Cross(Vector3.up, to).normalized, y = Vector3.Cross(to, x).normalized; float z = to.magnitude * DotSize; aimPoint = e; Ring(x * z, y * z, 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(x * z, y * z, 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep; } GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }
         // Frames per second, small and without a background, up on the left and fixed to the head
         static readonly byte[] segs = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
@@ -1831,7 +1843,7 @@ namespace GUVR
         void DrawCursor(RenderTexture to)
         {
             if (!Lines()) return; if (ctl.desk) { DrawArrow(to); return; } if (!Cfg.B("AimShow", true)) return; RenderTexture old = RenderTexture.active; RenderTexture.active = to; GL.PushMatrix(); GL.LoadPixelMatrix(0, Screen.width, 0, Screen.height); lineMat.SetPass(0); GL.Begin(GL.QUADS);
-            Vector3 keep = aimPoint; aimPoint = new Vector3(ctl.cursor.x * Screen.width, (1 - ctl.cursor.y) * Screen.height, 0); float s = Screen.height * .011f; Ring(new Vector3(s, 0, 0), new Vector3(0, s, 0), 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(new Vector3(s, 0, 0), new Vector3(0, s, 0), 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep;
+            Vector3 keep = aimPoint; aimPoint = new Vector3(ctl.cursor.x * Screen.width, (1 - ctl.cursor.y) * Screen.height, 0); float s = Screen.height * PanelDot; Ring(new Vector3(s, 0, 0), new Vector3(0, s, 0), 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(new Vector3(s, 0, 0), new Vector3(0, s, 0), 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep;
             GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }
         // the real mouse: an arrow like the one on the desktop
