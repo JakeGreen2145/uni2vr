@@ -33,6 +33,16 @@ namespace GUVR.App
             using (Pen p = new Pen(Color.FromArgb(255, 160, 40), d * .09f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) for (int n = 0; n < 8; n++) { double a = n * Math.PI / 4; g.DrawLine(p, cx + (float)Math.Cos(a) * d * .3f, cy + (float)Math.Sin(a) * d * .3f, cx + (float)Math.Cos(a) * d * .46f, cy + (float)Math.Sin(a) * d * .46f); }
             using (Brush b = new SolidBrush(Color.FromArgb(255, 200, 50))) g.FillEllipse(b, cx - d * .2f, cy - d * .2f, d * .4f, d * .4f); g.SmoothingMode = m;
         }
+        // a cup with steam, h pixels high
+        public static Image Cup(int h)
+        {
+            Bitmap b = new Bitmap(h, h); using (Graphics g = Graphics.FromImage(b)) using (Pen p = new Pen(Color.FromArgb(28, 18, 51), 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) using (GraphicsPath c = new GraphicsPath())
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.ScaleTransform(h / 24f, h / 24f); c.AddLine(4, 9, 17, 9); c.AddLine(17, 9, 17, 15); c.AddArc(7, 10, 10, 10, 0, 90); c.AddArc(4, 10, 10, 10, 90, 90); c.CloseFigure(); g.DrawPath(p, c);
+                g.DrawArc(p, 14.5f, 10.5f, 6, 5, -90, 180); g.DrawLine(p, 8, 3, 8, 5.5f); g.DrawLine(p, 12.5f, 3, 12.5f, 5.5f);
+            }
+            return b;
+        }
         public static void Moon(Graphics g, RectangleF r)
         {
             SmoothingMode m = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias; float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, d = Math.Min(r.Width, r.Height) * .8f;
@@ -160,13 +170,17 @@ namespace GUVR.App
         public Color Fill = Theme.Surface; public float Radius = Theme.Radius;
         public Card() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
         protected override void OnPaintBackground(PaintEventArgs e) { using (Brush b = new SolidBrush(Theme.BackOf(this))) e.Graphics.FillRectangle(b, ClientRectangle); Theme.Fill(e.Graphics, ClientRectangle, Fill, Radius * Theme.Scale(this)); }
-        public void Tint(Color c) { Fill = c; Invalidate(true); }
+        public void Tint(Color c) { if (Fill == c) return; Fill = c; Invalidate(true); }   // called every second: only a new color is drawn
     }
+
+    // rows and columns on a card: drawn in one go, without a flash of the bare background
+    class Rows : TableLayoutPanel { public Rows() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true); } }
 
     // a flat button with small rounded corners. Primary: filled with the accent.
     class Btn : Button
     {
-        public bool Primary, Danger, Active; public Image Icon; public Action<Graphics, RectangleF> Glyph; bool hover, down;
+        public bool Primary, Danger, Active; public Color Own = Color.Empty; public Image Icon;   // Own: a color of its own, with dark writing
+        public Action<Graphics, RectangleF> Glyph; bool hover, down;
         public Btn() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); Cursor = Cursors.Hand; Margin = new Padding(0); Dock = DockStyle.Fill; }
         protected override void OnMouseEnter(EventArgs e) { hover = true; base.OnMouseEnter(e); Invalidate(); using (Graphics g = CreateGraphics()) Theme.Tip.SetToolTip(this, Glyph == null && Theme.Cut(g, Text, Font, Width - 10 - (Icon == null ? 0 : Icon.Width + 6)) ? Text : null); }
         protected override void OnMouseLeave(EventArgs e) { hover = down = false; base.OnMouseLeave(e); Invalidate(); }
@@ -176,11 +190,11 @@ namespace GUVR.App
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; g.Clear(Theme.BackOf(this)); float k = Theme.Scale(this); RectangleF r = new RectangleF(1, 1, Width - 2, Height - 2);
-            bool strong = Primary || Danger || Active; Color fill = !Enabled ? Theme.Mix(Theme.BackOf(this), Theme.Raised, .6f) : Danger ? (hover ? Theme.Mix(Theme.Bad, Color.White, .1f) : Theme.Bad) : Primary || Active ? (hover ? Theme.AccentHover : Theme.Accent) : hover ? Theme.Hover : Theme.Raised;
+            bool strong = Primary || Danger || Active || Own != Color.Empty; Color fill = Own != Color.Empty ? (hover ? Theme.Mix(Own, Color.White, .3f) : Own) : !Enabled ? Theme.Mix(Theme.BackOf(this), Theme.Raised, .6f) : Danger ? (hover ? Theme.Mix(Theme.Bad, Color.White, .1f) : Theme.Bad) : Primary || Active ? (hover ? Theme.AccentHover : Theme.Accent) : hover ? Theme.Hover : Theme.Raised;
             if (down && Enabled) fill = Theme.Mix(fill, Color.Black, .1f); Theme.Fill(g, r, fill, Theme.Radius * k); if (!strong && Enabled) Theme.Stroke(g, r, Theme.Line, Theme.Radius * k);
             if (Focused && ShowFocusCues) Theme.Stroke(g, new RectangleF(2, 2, Width - 4, Height - 4), Theme.Light ? Theme.Accent : Color.White, Theme.Radius * k);
             if (Glyph != null) { float d = Math.Min(Width, Height) * .62f; Glyph(g, new RectangleF((Width - d) / 2, (Height - d) / 2, d, d)); return; }
-            Color tc = !Enabled ? Theme.Dim : strong ? Color.White : Theme.Fg; if (Icon == null) { Theme.Text(g, Text, Font, new RectangleF(4, 0, Width - 8, Height), tc, Theme.Center); return; }
+            Color tc = Own != Color.Empty ? Color.FromArgb(28, 18, 51) : !Enabled ? Theme.Dim : strong ? Color.White : Theme.Fg; if (Icon == null) { Theme.Text(g, Text, Font, new RectangleF(4, 0, Width - 8, Height), tc, Theme.Center); return; }
             int tw = Math.Min(Width - Icon.Width - 16, TextRenderer.MeasureText(g, Text, Font).Width), x = (Width - Icon.Width - 6 - tw) / 2; g.DrawImage(Icon, x, (Height - Icon.Height) / 2, Icon.Width, Icon.Height); Theme.Text(g, Text, Font, new RectangleF(x + Icon.Width + 6, 0, tw + 2, Height), tc, Theme.Left);
         }
     }

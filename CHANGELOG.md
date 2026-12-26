@@ -2,6 +2,7 @@
 
 **New**
 - The filter box understands Ctrl + Backspace.
+- A Buy me a coffee button at the top of the window.
 - Profiles of earlier versions are brought up to date by themselves, also on import. A backup goes to the backup folder first.
 - Import checks the file: it asks before taking a profile made with a newer version and refuses files that are no profile. Afterwards it reminds you that the game has to be installed.
 - New setting Aim Beam and Dot: hides beam and dot while pointing at the game's menus.
