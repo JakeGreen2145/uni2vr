@@ -8,6 +8,8 @@
 - Add a game by its EXE, or start it flat without VR.
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
 - New settings: Hide Player Body, Pointer Speed, Contrast, Fix Clipping Objects (against objects popping in and out), Wide Field of View and View Distance (all off by default), Right Stick (turn, or leave it to the game).
+- New group Performance (all off by default): Skip Unseen Edge (up to a third fewer pixels), Occlusion Culling, Shadows (game, reduced, off) and Foveated Rendering (NVIDIA GTX 16 and RTX).
+- Show FPS also shows how busy CPU and GPU are. The one that limits the frame rate turns orange.
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.

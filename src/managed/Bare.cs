@@ -44,6 +44,12 @@ namespace GUVR
         public static int VSync { get { return QualitySettings.vSyncCount; } set { QualitySettings.vSyncCount = value; } }
         public static float LodBias { get { return QualitySettings.lodBias; } set { QualitySettings.lodBias = value; } }
         public static int Aniso { get { return (int)QualitySettings.anisotropicFiltering; } set { QualitySettings.anisotropicFiltering = (AnisotropicFiltering)value; } }
+        public static float ShadowFar { get { return QualitySettings.shadowDistance; } set { QualitySettings.shadowDistance = value; } }
+#if IL2CPP
+        public static bool CanMark { get { return true; } }
+#else
+        public static bool CanMark { get { return false; } }
+#endif
         public static int ShadowFit { get { return (int)QualitySettings.shadowProjection; } set { QualitySettings.shadowProjection = (ShadowProjection)value; } }
         public static void Allow(Camera c, bool msaa, bool on) { }
         public static int FrameRate { get { return Application.targetFrameRate; } set { Application.targetFrameRate = value; } }
@@ -99,6 +105,8 @@ namespace GUVR
         static bool askedScale; static System.Reflection.MethodInfo blitScale;
 
         public static void PluginEvent(IntPtr f, int id) { if (!noEvent) try { Event0(f, id); return; } catch (MissingMethodException) { noEvent = true; if (before52) noNative = true; else Gone("GL.IssuePluginEvent"); } if (!noNative) try { Nat.Event(f, id); return; } catch (MissingMethodException) { noNative = true; Native.guvr_log("Unity before 5.2 has no such call at all: the picture goes out with the game's own"); } Native.guvr_queue_event(id); }
+        // can the render thread be told something in the middle of a frame? Known once the first picture went out.
+        public static bool CanMark { get { return !(noEvent && noNative); } }
         [MethodImpl(Apart)] static void Event0(IntPtr f, int id) { GL.IssuePluginEvent(f, id); }
 
         public static void Vertex(Vector3 v) { if (!noVertex) try { Vertex0(v); return; } catch (MissingMethodException) { noVertex = Gone("GL.Vertex"); } Nat.Vertex(v.x, v.y, v.z); }
@@ -139,6 +147,15 @@ namespace GUVR
         }
         [MethodImpl(Apart)] static int Aniso0() { return (int)QualitySettings.anisotropicFiltering; }
         [MethodImpl(Apart)] static void Aniso0(int v) { QualitySettings.anisotropicFiltering = (AnisotropicFiltering)v; }
+
+        // a game that threw the property away keeps its shadows: -1
+        public static float ShadowFar
+        {
+            get { if (!noFar) try { return Far0(); } catch (Exception) { noFar = true; } return -1; }
+            set { if (!noFar) try { Far0(value); } catch (Exception) { noFar = true; } }
+        }
+        static bool noFar; [MethodImpl(Apart)] static float Far0() { return QualitySettings.shadowDistance; }
+        [MethodImpl(Apart)] static void Far0(float v) { QualitySettings.shadowDistance = v; }
 
         public static int ShadowFit
         {

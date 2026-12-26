@@ -21,7 +21,7 @@ namespace GUVR
 #endif
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_log(string s); [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_mark(string s);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_init(int simulate);
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll();
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_load([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveate(int w, int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_create_session(IntPtr tex, float scale, out int w, out int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_begin_frame([In, Out] float[] f);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_set_frame(int slot, IntPtr l, IntPtr r, IntPtr ui, IntPtr menu, IntPtr white, float[] quads, float[] more);
@@ -265,7 +265,7 @@ namespace GUVR
         public void Apply()
         {
             userScale = Cfg.F("WorldSize", 1f); lockHorizon = Cfg.B("LockHorizon", true); uiHeight = Cfg.F("UiHeight", 0); uiScale = Cfg.F("UiScale", 1f); string k = Cfg.S("KeepEffects", ""); if (k != keepFx) { keepFx = k; Effects.ReadCfg(); }
-            string a = Cfg.S("AntiAliasing", "smaa").ToLower(); if (a == "taa" || a.StartsWith("msaa")) a = "calm"; taa = a == "calm" || a == "calmsharp"; taaSharp = a == "calmsharp"; smooth = a != "none"; baseRes = Cfg.F("ResolutionScale", 1f) * (a == "ssaa" ? 1.5f : 1); if (!Cfg.B("ResolutionAuto", false)) autoRes = 1; resScale = Mathf.Clamp(baseRes * autoRes * memRes, .3f, 2.5f); if (Cfg.S("Reticle", "auto") == "0") { Cfg.Set("Reticle", "auto"); Cfg.Set("ReticleShow", "never"); } Native.guvr_symmetric(Fixes.On(Fix.SameEyes) ? 1 : 0); Native.guvr_front(Cfg.B("KeepFront", false) ? 1 : 0); calmShake = Array.IndexOf(Cfg.List("KeepEffects"), "camerashake") < 0; Native.guvr_lefty(Cfg.S("MainHand", "right") == "left" ? 1 : 0); Lang.Use(Cfg.S("Language", "en")); Native.guvr_menu_font(Lang.Font); Quality.Changed(); Native.guvr_post(a == "fxaa" ? 1 : a == "none" ? 0 : a == "calm" ? 4 : a == "calmsharp" ? 5 : 2, Cfg.F("Sharpness", .5f)); Native.guvr_tone((1 - Mathf.Clamp(Cfg.F("Contrast", 1), .5f, 1.5f)) * .25f);
+            string a = Cfg.S("AntiAliasing", "smaa").ToLower(); if (a == "taa" || a.StartsWith("msaa")) a = "calm"; taa = a == "calm" || a == "calmsharp"; taaSharp = a == "calmsharp"; smooth = a != "none"; baseRes = Cfg.F("ResolutionScale", 1f) * (a == "ssaa" ? 1.5f : 1); if (!Cfg.B("ResolutionAuto", false)) autoRes = 1; resScale = Mathf.Clamp(baseRes * autoRes * memRes, .3f, 2.5f); if (Cfg.S("Reticle", "auto") == "0") { Cfg.Set("Reticle", "auto"); Cfg.Set("ReticleShow", "never"); } Native.guvr_symmetric(Fixes.On(Fix.SameEyes) && !Cfg.B("SkipEdge", false) ? 1 : 0); Native.guvr_front(Cfg.B("KeepFront", false) ? 1 : 0); calmShake = Array.IndexOf(Cfg.List("KeepEffects"), "camerashake") < 0; Native.guvr_lefty(Cfg.S("MainHand", "right") == "left" ? 1 : 0); Lang.Use(Cfg.S("Language", "en")); Native.guvr_menu_font(Lang.Font); Quality.Changed(); Native.guvr_post(a == "fxaa" ? 1 : a == "none" ? 0 : a == "calm" ? 4 : a == "calmsharp" ? 5 : 2, Cfg.F("Sharpness", .5f)); Native.guvr_tone((1 - Mathf.Clamp(Cfg.F("Contrast", 1), .5f, 1.5f)) * .25f);
         }
         bool smooth, calmShake = true; // games drawn the simple way may smooth their edges in hardware: the eyes get what the game has chosen
         void GameMsaa() { int n = !smooth || main == null ? 1 : Mathf.Clamp(Quality.Samples(main), 1, 4); msaa = n > 2 ? 4 : n > 1 ? 2 : 1; }
@@ -299,7 +299,7 @@ namespace GUVR
         string stateWas = ""; float stateAt; readonly float[] mouseAt = new float[2]; void State()
         {
             string s = "mode " + ctl.mode + (ctl.firstPerson ? ", first person" : ", third person") + (ctl.desk ? ", played with real gamepad or keyboard" : "") + ", buttons " + UiProbe.flat + "+" + UiProbe.world.Count + (UiProbe.menu ? " (menu)" : "") + ", mouse " + (Mouse.Locked ? "locked" : "free") + (Mouse.Visible ? " visible" : " hidden") + (Time.timeScale == 0 ? ", time stands still" : "") + ", world cameras " + world.Count + ", UI cameras " + ui.Count + ", canvases " + canvases.Count + (OnScreen ? ", UI from the window" : "") + (guiRT != null ? ", old GUI" : "") + (main != null ? ", main camera " + main.name : ", no main camera") + ", window " + Screen.width + "x" + Screen.height;
-            float now = Time.unscaledTime; if (s == stateWas && now < stateAt) return; stateWas = s; stateAt = now + 60; Log("state: " + s + "; " + Mathf.RoundToInt(Fps) + " fps, memory " + (int)Native.guvr_memory() + " MB" + (Native.guvr_vram(vram) != 0 ? ", video memory " + (int)vram[0] + " of " + (int)vram[1] + " MB" : ""));
+            float now = Time.unscaledTime; if (s == stateWas && now < stateAt) return; stateWas = s; stateAt = now + 60; Log("state: " + s + "; " + Mathf.RoundToInt(Fps) + " fps" + (Cfg.B("ShowFps", false) && load[0] >= 0 ? " (CPU " + (int)load[0] + " %, GPU " + (int)load[1] + " %)" : "") + ", memory " + (int)Native.guvr_memory() + " MB" + (Native.guvr_vram(vram) != 0 ? ", video memory " + (int)vram[0] + " of " + (int)vram[1] + " MB" : ""));
         }
         public void ReadCfg()
         {
@@ -921,7 +921,8 @@ namespace GUVR
         void StackedOff() { foreach (Shot s in world) if (s.over) { s.cam.targetTexture = null; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.rect = s.rect; s.cam.transform.localPosition = s.lp; s.cam.transform.localRotation = s.lr; } }
         Quaternion Anchor(Shot s) { float y = Yaw(s.rot); bool free = (ctl.mode == Controls.Mode.Aim || (ctl.mode == Controls.Mode.Menu && ctl.firstPerson && ctl.hasView)) && Mathf.Abs(Mathf.DeltaAngle(y, mainYaw)) < 1f; float slip = Mathf.Abs(Mathf.DeltaAngle(y, mainYaw)) < 1f ? ctl.slip : 0; float calm = Mathf.Abs(Mathf.DeltaAngle(y, mainYaw)) < 1f ? shakeYaw : 0; return free ? Tilt * Quaternion.Euler(lean, ctl.viewYaw, 0) : lockHorizon ? Tilt * Quaternion.Euler(lean, y - slip + calm, 0) : Quaternion.Euler(0, calm - slip, 0) * s.rot; }
         // Field of view and aspect, not only the matrix: many image effects compute their fog and reflections from these two.
-        void Lens(Camera c, int i) { int o = 14 + i * 4; float r = f[o + 1], t = f[o + 2]; if (Mathf.Abs(f[o] + r) > .001f || Mathf.Abs(f[o + 3] + t) > .001f) return; c.aspect = r / t; c.fieldOfView = 2 * Mathf.Atan(t) * Mathf.Rad2Deg; }
+        // lopsided pictures ("Skip Unseen Edge"): the smallest even view around them, for everything that asks the camera for its angle
+        void Lens(Camera c, int i) { int o = 14 + i * 4; float r = Mathf.Max(f[o + 1], -f[o]), t = Mathf.Max(f[o + 2], -f[o + 3]); if (r < .1f || t < .1f) return; c.aspect = r / t; c.fieldOfView = 2 * Mathf.Atan(t) * Mathf.Rad2Deg; }
         // Option: the game's own camera gets a wider lens while the game's code runs, for games that hide things by their own field of view. Everything in here keeps counting with the lens the game chose.
         Camera wideCam; float wideGame, wideOurs, wideWant;
         void FovBack() { if (wideCam != null && Mathf.Abs(wideCam.fieldOfView - wideOurs) < .01f) wideCam.fieldOfView = wideGame; wideCam = null; }
@@ -1384,7 +1385,7 @@ namespace GUVR
         {
             if (film != null) { RenderTexture was = RenderTexture.active; RenderTexture.active = eye[i]; GL.Clear(true, true, Color.black); RenderTexture.active = was; return; }
             RenderTexture to = Between(), old = RenderTexture.active; if (to == null) to = eye[i]; RenderTexture.active = to; GL.Clear(true, true, Color.black); RenderTexture.active = old;
-            Quaternion unyaw = Quaternion.Euler(0, -centerYaw, 0); Vector3 hp = unyaw * (HeadPos(i) - center) * worldScale; Quaternion hr = unyaw * HeadRot(i); HideParked(true); HideArms(true); HoldChildren(); int dome = MainShot(); if (dome >= 0) Domes.On(world[dome].pos + Anchor(world[dome]) * hp - world[dome].real); DrawTwins(i, hp, hr); DrawHelpers(i, to, hp, hr);
+            Quaternion unyaw = Quaternion.Euler(0, -centerYaw, 0); Vector3 hp = unyaw * (HeadPos(i) - center) * worldScale; Quaternion hr = unyaw * HeadRot(i); HideParked(true); HideArms(true); HoldChildren(); int dome = MainShot(); if (dome >= 0) Domes.On(world[dome].pos + Anchor(world[dome]) * hp - world[dome].real); DrawTwins(i, hp, hr); bool fovea = Cfg.B("Foveated", false) && Bare.CanMark; if (fovea) { Native.guvr_foveate(to.width, to.height); Native.Submit(renderEvent, 128 + i); } DrawHelpers(i, to, hp, hr);
             int msx = MainShot(); for (int n = 0; n < world.Count; n++)
             {
                 Shot s = world[n]; if (s.over) continue; Transform t = s.cam.transform;
@@ -1401,7 +1402,7 @@ namespace GUVR
                 finally { rendering = false; FitsBack(); OldGui.Resume(); s.cam.targetTexture = s.rt; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.nearClipPlane = near; Bare.Occlusion(s.cam, occ); s.cam.rect = s.rect; if (flatParent) { t.SetParent(up, false); t.SetSiblingIndex(place); } t.localScale = ls; ReleaseChildren(); StackedOff(); t.localPosition = s.lp; t.localRotation = s.lr; }
                 if (n == aimShot) { aimEyePos = s.pos + anchor * hp; aimEyeRot = anchor * hr; }
             }
-            Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (Cfg.B("ShowFps", false)) DrawFps(i); if (i == 1) trace = false;
+            if (fovea) Native.Submit(renderEvent, 130); Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (Cfg.B("ShowFps", false)) DrawFps(i); if (i == 1) trace = false;
         }
 
         // ---- first person aim: the untouched game camera is the aim ray, the reticle sits where it hits ----
@@ -1445,17 +1446,24 @@ namespace GUVR
             RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.02f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS);
             GL.Color(full); Bare.Vertex(ctl.aimPos - side); Bare.Vertex(ctl.aimPos + side); Bare.Vertex(a1 + side); Bare.Vertex(a1 - side); Bare.Vertex(a1 - side); Bare.Vertex(a1 + side); GL.Color(none); Bare.Vertex(a2 + side); Bare.Vertex(a2 - side); if (inWorld) { Vector3 keep = aimPoint, to = e - HeadPos(i), x = Vector3.Cross(Vector3.up, to).normalized, y = Vector3.Cross(to, x).normalized; float z = to.magnitude * DotSize; aimPoint = e; Ring(x * z, y * z, 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(x * z, y * z, 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep; } GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }
-        // Frames per second, small and without a background, up on the left and fixed to the head
-        static readonly byte[] segs = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+        // Frames per second and below it how busy processor and graphics card are, small and without a background, up on the left and fixed to the head. The brake is orange.
+        static readonly byte[] segs = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F }, says = { 0x71, 0x73, 0x6D, 0x39, 0x73, 0x3E, 0x3D, 0x73, 0x3E };   // FPS CPU GPU
+        readonly float[] load = { -1, -1 }; static readonly Color calm = new Color(.22f, 1, .08f, .9f), full = new Color(1, .55f, .05f, .95f);
         void DrawFps(int i)
         {
-            if (!Lines()) return; Quaternion q = HeadRot(0); Vector3 o = Head() + q * new Vector3(-.5f, .42f, 1.5f), x = q * Vector3.right, y = q * Vector3.up; string t = Mathf.RoundToInt(Mathf.Min(Fps, 999)).ToString(); const float W = .024f, H = .022f, T = .0026f;
-            RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.05f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS); GL.Color(new Color(.22f, 1, .08f, .9f));
-            for (int n = 0; n < t.Length; n++)
+            if (!Lines()) return; if (i == 0) Native.guvr_load(load); Quaternion q = HeadRot(0); Vector3 o = Head() + q * new Vector3(-.5f, .45f, 1.5f), x = q * Vector3.right, y = q * Vector3.up; const float W = .015f, H = .0135f, T = .0018f;
+            RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.05f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS); int top = load[0] < 90 && load[1] < 90 ? -1 : load[1] >= load[0] ? 1 : 0;
+            for (int row = 0; row < 3; row++)
             {
-                int s = segs[t[n] - '0']; Vector3 a = o + x * (n * W * 1.5f), r = x * W; if ((s & 1) != 0) Stroke(a + y * H, a + r + y * H, T); if ((s & 2) != 0) Stroke(a + r + y * H, a + r, T); if ((s & 4) != 0) Stroke(a + r, a + r - y * H, T); if ((s & 8) != 0) Stroke(a - y * H, a + r - y * H, T); if ((s & 16) != 0) Stroke(a, a - y * H, T); if ((s & 32) != 0) Stroke(a + y * H, a, T); if ((s & 64) != 0) Stroke(a, a + r, T);
+                float v = row == 0 ? Mathf.Min(Fps, 999) : load[row - 1]; if (v < 0) continue; GL.Color(row - 1 == top && row > 0 ? full : calm); Vector3 p = o - y * (row * H * 3.4f); for (int n = 0; n < 3; n++) Seven(p + x * (n * W * 1.5f), x * W, y * H, T, says[row * 3 + n]);
+                string t = Mathf.RoundToInt(v).ToString(); p += x * (W * 5.3f); for (int n = 0; n < t.Length; n++) Seven(p + x * (n * W * 1.5f), x * W, y * H, T, segs[t[n] - '0']); if (row == 0) continue;
+                p += x * (t.Length * W * 1.5f); Stroke(p - y * H, p + x * W + y * H, T); Stroke(p + y * H * .75f, p + x * W * .15f + y * H * .75f, T); Stroke(p + x * W * .85f - y * H * .75f, p + x * W - y * H * .75f, T);   // %
             }
             GL.End(); GL.PopMatrix(); RenderTexture.active = old;
+        }
+        void Seven(Vector3 a, Vector3 w, Vector3 h, float t, int s)
+        {
+            if ((s & 1) != 0) Stroke(a + h, a + w + h, t); if ((s & 2) != 0) Stroke(a + w + h, a + w, t); if ((s & 4) != 0) Stroke(a + w, a + w - h, t); if ((s & 8) != 0) Stroke(a - h, a + w - h, t); if ((s & 16) != 0) Stroke(a, a - h, t); if ((s & 32) != 0) Stroke(a + h, a, t); if ((s & 64) != 0) Stroke(a, a + w, t);
         }
         void Stroke(Vector3 a, Vector3 b, float t) { Vector3 d = (b - a).normalized * t, s = Vector3.Cross(d, HeadRot(0) * Vector3.forward); Bare.Vertex(a - d - s); Bare.Vertex(a - d + s); Bare.Vertex(b + d + s); Bare.Vertex(b + d - s); }
         void DrawReticle(int i)

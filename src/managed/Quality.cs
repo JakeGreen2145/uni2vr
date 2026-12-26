@@ -31,11 +31,29 @@ namespace GUVR
         {
             try { Builtin(); } catch (Exception e) { Once("shadows: " + e.Message); }
             try { Pipeline(); } catch (Exception e) { Once("render pipeline: " + e.Message); }
+            try { Shadows(); } catch (Exception e) { Once("fewer shadows: " + e.Message); }
             if (Bare.Aniso != 2) { Bare.Aniso = 2 /* AnisotropicFiltering.ForceEnable */; Once("textures at flat angles: sharp"); }
         }
         public static void ScanTrees() { try { if (Fixes.On(Fix.FullTrees)) Trees.Scan(); } catch (Exception) { } }   // games without terrain do not ship the class
         static readonly List<string> said = new List<string>(); static void Once(string s) { if (said.Contains(s)) return; said.Add(s); Native.guvr_log(s); }
 
+        // "Shadows": reduced = half as far and one step coarser, off = none. Both eyes draw them anew, so they cost twice. What the game itself sets later on counts as its new value.
+        // Unity's own drawing and the Universal pipeline; the HD pipeline keeps its settings elsewhere.
+        class Held { public float game, ours; } static readonly Dictionary<string, Held> held = new Dictionary<string, Held>(); static bool cut;
+        static bool Hold(string key, float now, float by, bool whole, out float want)
+        {
+            Held h; if (!held.TryGetValue(key, out h)) { held[key] = h = new Held(); h.game = now; } else if (Mathf.Abs(now - h.ours) > .001f) h.game = now; want = whole ? Mathf.Round(h.game * by) : h.game * by; h.ours = want; return Mathf.Abs(want - now) > .001f;
+        }
+        static void Shadows()
+        {
+            string s = Cfg.S("Shadows", "game"); float by = s == "less" ? .5f : s == "off" ? 0 : 1, want; if (by == 1 && !cut) return; if (!cut) held.Clear(); cut = by != 1; Once("shadows: " + s);
+            float far = Bare.ShadowFar; if (far >= 0 && Hold("far", far, by, false, out want)) Bare.ShadowFar = want;
+            if (res != null && res.CanWrite) { float now = Convert.ToInt32(res.GetValue(null, null)); Held h; if (!held.TryGetValue("fine", out h)) { held["fine"] = h = new Held(); h.game = now; } else if (now != h.ours) h.game = now; h.ours = by == .5f ? Mathf.Max(0, h.game - 1) : h.game; if (h.ours != now) res.SetValue(null, Ty.Enum(res.PropertyType, (int)h.ours), null); }
+            object a = Asset(); if (a == null || Ty.Of(a).Name != "UniversalRenderPipelineAsset") return; foreach (string n in new[] { "m_ShadowDistance", "m_MainLightShadowmapResolution", "m_AdditionalLightsShadowmapResolution" })
+            {
+                FieldInfo f = Field(a, n); if (f == null) continue; bool map = n != "m_ShadowDistance"; if (Hold(Ty.Id(a) + n, Plain.Number(f.GetValue(a)), map && by == 0 ? 1 : by, map, out want)) f.SetValue(a, f.FieldType.IsEnum ? Ty.Enum(f.FieldType, (int)want) : Convert.ChangeType(want, f.FieldType));
+            }
+        }
         static readonly PropertyInfo res = typeof(QualitySettings).GetProperty("shadowResolution", BindingFlags.Static | BindingFlags.Public), custom = typeof(Light).GetProperty("shadowCustomResolution");
         static void Builtin()
         {

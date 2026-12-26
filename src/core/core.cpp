@@ -406,6 +406,8 @@ API void guvr_quit() {
 }
 API void guvr_terminate() { guvr_quit(); TerminateProcess(GetCurrentProcess(), 0); }
 static void SetPeriod(float s);
+#include "load.h"
+#include "fovea.h"
 // Blocks until the runtime wants the next frame. Returns -1: nothing to do, else frame slot. out: 2x(pos xyz, quat xyzw), 2x(fov l r u d tangents), render flag
 API int guvr_begin_frame(float* out) {
     if (g_state != Ready) return -1; g_mainId = GetCurrentThreadId();
@@ -440,13 +442,14 @@ API int guvr_begin_frame(float* out) {
         else { fresh = false; if (!g_view[0].fov.angleRight) f.render = false; }
     }
     f.headOk = false; if (g_headSpace && !g_sim) { XrSpaceLocation l{XR_TYPE_SPACE_LOCATION}; const XrSpaceLocationFlags need = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT; if (XR_SUCCEEDED(xrLocateSpace(g_headSpace, g_space, f.time, &l)) && (l.locationFlags & need) == need) { f.head = l.pose; f.headOk = true; } }
+    if (fresh) for (int i = 0; i < 2; i++) { auto& a = g_view[i].fov; float t[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; memcpy(g_fovReal[i], t, sizeof t); }   // what the headset really shows
     // Both eyes get the same, symmetric field of view. Image effects, fog, shadows and culling of most games assume that; a headset's real eye pictures are lopsided, and everything computed from them differs per eye.
     static float fx = 1, fy = 1; g_symOn = g_sym != 0; if (!g_symOn) fx = fy = 1; else if (fresh) { auto& a = g_view[0].fov; float w0 = tanf(a.angleRight) - tanf(a.angleLeft), h0 = tanf(a.angleUp) - tanf(a.angleDown); if (w0 > .1f && h0 > .1f) { float h = 0, v = 0; for (auto& e : g_view) { h = max(h, max(e.fov.angleRight, -e.fov.angleLeft)); v = max(v, max(e.fov.angleUp, -e.fov.angleDown)); } for (auto& e : g_view) e.fov = {-h, h, v, -v}; fx = 2 * tanf(h) / w0; fy = 2 * tanf(v) / h0; } }
     { int nw = (int)(g_w * fx) & ~3, nh = (int)(g_h * fy) & ~3; if (abs(nw - g_ew) > g_w / 100 || abs(nh - g_eh) > g_h / 100) { g_ew = nw; g_eh = nh; Log("eye pictures %dx%d%s", nw, nh, g_symOn ? ", same field of view for both eyes" : ""); } } { float k = min(g_out.load(), min((float)max(g_maxW, g_ew) / g_ew, (float)max(g_maxH, g_eh) / g_eh)); f.ew = (int)(g_ew * k) & ~3; f.eh = (int)(g_eh * k) & ~3; } g_beat = GetTickCount64();
     if (g_sim) SimInput(); else ReadInput(f.time);
     ResetEvent(g_done); g_open = g_slot; g_alive = GetTickCount64(); guvr_mark("Uni2VR"); float* o = out;
     for (int i = 0; i < 2; i++) { f.view[i] = g_view[i]; auto& p = g_view[i].pose; float q[7] = {p.position.x, p.position.y, p.position.z, p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w}; memcpy(o, q, sizeof q); o += 7; }
-    for (int i = 0; i < 2; i++) { auto& a = g_view[i].fov; *o++ = tanf(a.angleLeft); *o++ = tanf(a.angleRight); *o++ = tanf(a.angleUp); *o++ = tanf(a.angleDown); }
+    for (int i = 0; i < 2; i++) { auto& a = g_view[i].fov; *o++ = tanf(a.angleLeft); *o++ = tanf(a.angleRight); *o++ = tanf(a.angleUp); *o++ = tanf(a.angleDown); memcpy(g_fovDrawn[i], o - 4, 16); }
     *o = f.render ? 1.f : 0.f; return g_slot;
 }
 API void guvr_eye_size(int* w, int* h) { *w = g_ew; *h = g_eh; }
@@ -484,8 +487,9 @@ static void HandPanel(Target& t, ID3D11RenderTargetView* to, ID3D11Texture2D* im
 }
 static void FillGrounds() { for (int i = 0; i < 2; i++) if (g_ground[i]) { D3D11_TEXTURE2D_DESC d; g_ground[i]->GetDesc(&d); CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS ? DXGI_FORMAT_B8G8R8A8_UNORM : d.Format); ComPtr<ID3D11RenderTargetView> v; if (FAILED(g_dev->CreateRenderTargetView(g_ground[i].Get(), &rd, &v))) continue; float c[4] = {(float)i, (float)i, (float)i, 0}; g_ctx->ClearRenderTargetView(v.Get(), c); } }
 static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
+    if (slot >= 128) { FovMark(slot - 128); return; }
     if (slot >= 64) { if (slot & 2) { FillGrounds(); return; } g_scrPhase = slot & 1; g_scrAsked = true; return; }   // the window was given its ground for this frame
-    { int want = slot; if (!g_open.compare_exchange_strong(want, -1)) return; } g_rendId = GetCurrentThreadId(); RMark("starting the picture");   // called twice: only once
+    { int want = slot; if (!g_open.compare_exchange_strong(want, -1)) return; } g_rendId = GetCurrentThreadId(); FovMark(2); RMark("starting the picture");   // called twice: only once
     Frame& f = g_fr[slot & 3]; if (g_dev9 && f.render) Cross9((IDirect3DTexture9* const*)f.tex9, f.tex); ComPtr<ID3DDeviceContextState> old; g_ctx1->SwapDeviceContextState(g_cs.Get(), &old);
     if (!g_sim) { XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO}; XrResult r = xrBeginFrame(g_ses, &bi); if (XR_FAILED(r)) Log("xrBeginFrame %d", r); }
     if (f.ew && f.render && (g_tgt[0].w != f.ew || g_tgt[0].h != f.eh)) for (int i = 0; i < 2; i++) { Target n; if (!MakeTarget(n, f.ew, f.eh)) { Log("eye pictures: new size not possible"); g_out = 1; if (n.sc) xrDestroySwapchain(n.sc); break; } g_tgt[i].rtv.clear(); if (g_tgt[i].sc) xrDestroySwapchain(g_tgt[i].sc); g_tgt[i] = n; }
