@@ -17,7 +17,7 @@ namespace GUVR
         {
             int n = Number(v); return n <= 116 ? "Mingo (1.16)" : n <= Number(Version) ? Codename + " (" + v + ")" : v;
         }
-        public static bool SameRelease(string v) { int n = Number(v); return n > 116 && n <= Number(Version); }
+        public static bool Newer(string v) { return Number(v) > Number(Version); }
         static int Number(string v) { int a, b; string[] p = (v ?? "").Split('.'); return p.Length == 2 && p[0].Length < 3 && p[1].Length < 3 && int.TryParse(p[0], out a) && int.TryParse(p[1], out b) && a >= 0 && b >= 0 ? a * 100 + b : 0; }
         protected abstract void Add(string tab); protected abstract void Note(string s); protected abstract void Full(); protected abstract void Button(string label, string help);
         protected abstract void Choice(string label, string key, string def, string help, params string[] o);   // value|name

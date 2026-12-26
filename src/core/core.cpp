@@ -323,7 +323,8 @@ API int guvr_poll() {
     if (g_state == Waiting && !g_connecting && GetTickCount64() > g_nextTry) { g_connecting = true; g_nextTry = GetTickCount64() + 3000; std::thread(TryConnect).detach(); }
     return g_state;
 }
-static void DropSession() { g_set = XR_NULL_HANDLE; memset(g_in, 0, sizeof g_in); for (auto& t : g_tgt) { t.rtv.clear(); if (t.sc) xrDestroySwapchain(t.sc); t = Target(); } if (g_headSpace) xrDestroySpace(g_headSpace); g_headSpace = XR_NULL_HANDLE; if (g_space) xrDestroySpace(g_space); if (g_ses) xrDestroySession(g_ses); g_space = XR_NULL_HANDLE; g_ses = XR_NULL_HANDLE; g_running = false; if (g_inst) xrDestroyInstance(g_inst); g_inst = XR_NULL_HANDLE; g_nextTry = GetTickCount64() + 3000; g_state = Waiting; }
+static void FpsDrop();
+static void DropSession() { g_set = XR_NULL_HANDLE; memset(g_in, 0, sizeof g_in); for (auto& t : g_tgt) { t.rtv.clear(); if (t.sc) xrDestroySwapchain(t.sc); t = Target(); } FpsDrop(); if (g_headSpace) xrDestroySpace(g_headSpace); g_headSpace = XR_NULL_HANDLE; if (g_space) xrDestroySpace(g_space); if (g_ses) xrDestroySession(g_ses); g_space = XR_NULL_HANDLE; g_ses = XR_NULL_HANDLE; g_running = false; if (g_inst) xrDestroyInstance(g_inst); g_inst = XR_NULL_HANDLE; g_nextTry = GetTickCount64() + 3000; g_state = Waiting; }
 // tex: any D3D11 texture that belongs to the game's device
 API int guvr_create_session(void* tex, float scale, int* w, int* h) {
     ID3D11Resource* res = nullptr; if (!tex) { Log("no texture"); g_state = Failed; return 0; }
@@ -407,6 +408,7 @@ API void guvr_quit() {
 API void guvr_terminate() { guvr_quit(); TerminateProcess(GetCurrentProcess(), 0); }
 static void SetPeriod(float s);
 #include "load.h"
+#include "fps.h"
 #include "fovea.h"
 // Blocks until the runtime wants the next frame. Returns -1: nothing to do, else frame slot. out: 2x(pos xyz, quat xyzw), 2x(fov l r u d tangents), render flag
 API int guvr_begin_frame(float* out) {
@@ -504,10 +506,11 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
         if (!g_sim) { if (XR_FAILED(XRC(xrAcquireSwapchainImage(t.sc, nullptr, &ix)))) { eyes = false; continue; } XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 1000000000; XRC(xrWaitSwapchainImage(t.sc, &wi)); }
         if (i < 2) { auto& a = f.view[i].fov; float tn[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn); DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12); } else { g_off = t.edge; if (i == 2 && g_uiOk) DrawPanel(t.picV.Get(), t.w, t.h); else { Blit(f.tex[i].Get(), t.picV.Get(), t.w, t.h, i == 3 ? 3 : -1); if (i == 3) MenuDot(t.picV.Get(), t.w, t.h); } g_off = 0; HandPanel(t, t.rtv[ix].Get(), t.img[ix].Get(), i - 2); } if (!g_sim) XRC(xrReleaseSwapchainImage(t.sc, nullptr));
     }
+    bool fps = f.render && FpsReady();
     if (eyes && f.mirror) DrawMirror(f.mirror.Get(), f.tex[0].Get(), ui); f.mirror = nullptr;
     if (ui && (PanelBlack(g_uiOk ? g_ui.t.Get() : f.tex[2].Get()) || g_hudOff)) ui = false;
     if (g_sim && g_simSeq > 0 && eyes) { wchar_t n[40]; swprintf_s(n, L"sim_seq_%02d.bmp", 24 - g_simSeq); if (g_simSeq == 24) if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"w", _SH_DENYNO)) fclose(t); if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"a", _SH_DENYNO)) { fprintf(t, "%f %f\n", g_simPose[slot & 3][0], g_simPose[slot & 3][1]); fclose(t); } DumpBmp(g_tgt[0], n); g_simSeq--; }
-    if (g_sim) { if (g_count % 300 == 0 && ui) Log("sim panel at %.2f %.2f %.2f, turn %.2f %.2f %.2f %.2f, %.2f x %.2f, curve %.2f, eye %dx%d", f.quad[0], f.quad[1], f.quad[2], f.quad[3], f.quad[4], f.quad[5], f.quad[6], f.quad[7], f.quad[8], f.curve, f.ew, f.eh); ++g_count; if (g_simMode == 2 && eyes && g_count % 300 == 285) DumpBmp(g_tgt[0], L"sim_neutral.bmp"); if (g_count % 300 == 0) { if (eyes) { DumpBmp(g_tgt[0], L"sim_left.bmp"); DumpBmp(g_tgt[1], L"sim_right.bmp"); } if (ui) { DumpBmp(g_tgt[2], L"sim_ui.bmp"); Target o = g_tgt[2]; o.pic = nullptr; o.edge = 0; o.w = o.sw; o.h = o.sh; DumpBmp(o, L"sim_ui_out.bmp"); /* as the headset gets it */ } if (menu) DumpBmp(g_tgt[3], L"sim_menu.bmp"); } }
+    if (g_sim) { if (g_count % 300 == 0 && ui) Log("sim panel at %.2f %.2f %.2f, turn %.2f %.2f %.2f %.2f, %.2f x %.2f, curve %.2f, eye %dx%d", f.quad[0], f.quad[1], f.quad[2], f.quad[3], f.quad[4], f.quad[5], f.quad[6], f.quad[7], f.quad[8], f.curve, f.ew, f.eh); ++g_count; if (g_simMode == 2 && eyes && g_count % 300 == 285) DumpBmp(g_tgt[0], L"sim_neutral.bmp"); if (g_count % 300 == 0) { if (eyes) { DumpBmp(g_tgt[0], L"sim_left.bmp"); DumpBmp(g_tgt[1], L"sim_right.bmp"); } if (ui) { DumpBmp(g_tgt[2], L"sim_ui.bmp"); Target o = g_tgt[2]; o.pic = nullptr; o.edge = 0; o.w = o.sw; o.h = o.sh; DumpBmp(o, L"sim_ui_out.bmp"); /* as the headset gets it */ } if (menu) DumpBmp(g_tgt[3], L"sim_menu.bmp"); if (fps) DumpBmp(g_fpsT, L"sim_fps.bmp"); } }
     else {
         XrCompositionLayerProjectionView pv[2]; for (int i = 0; i < 2; i++) { pv[i] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}; pv[i].pose = f.view[i].pose; pv[i].fov = f.view[i].fov; pv[i].subImage.swapchain = g_tgt[i].sc; pv[i].subImage.imageRect = {{0, 0}, {g_tgt[i].w, g_tgt[i].h}}; pv[i].subImage.imageArrayIndex = 0; }
         XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; pl.space = g_space; pl.viewCount = 2; pl.views = pv;
@@ -525,7 +528,7 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
             XrVector3f c = turn(0, r); c.x += q.pose.position.x; c.y += q.pose.position.y; c.z += q.pose.position.z;
             if (g_round) { cy.layerFlags = q.layerFlags; cy.space = q.space; cy.eyeVisibility = q.eyeVisibility; cy.subImage = q.subImage; cy.pose.orientation = o; cy.pose.position = c; cy.radius = r; cy.centralAngle = all; cy.aspectRatio = q.size.width / q.size.height; ly[n++] = (XrCompositionLayerBaseHeader*)&cy; }
             else for (int k = 0; k < 12; k++) { auto& s = st[k] = q; float half = all / 24, a = (k + .5f) * 2 * half - all / 2, d = r * cosf(half); XrVector3f p = turn(d * sinf(a), -d * cosf(a)); s.pose.position = {c.x + p.x, c.y + p.y, c.z + p.z}; float sn = sinf(-a / 2), cs = cosf(a / 2); s.pose.orientation = {o.x * cs - o.z * sn, o.y * cs + o.w * sn, o.z * cs + o.x * sn, o.w * cs - o.y * sn}; s.size.width = 2 * r * sinf(half); int w = q.subImage.imageRect.extent.width / 12; s.subImage.imageRect = {{k * w, 0}, {w, q.subImage.imageRect.extent.height}}; ly[n++] = (XrCompositionLayerBaseHeader*)&s; }
-        } else if (ui) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[0]; if (menu) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[1];
+        } else if (ui) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[0]; if (menu) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[1]; XrCompositionLayerQuad fq; if (fps) { FpsLayer(fq); ly[n++] = (XrCompositionLayerBaseHeader*)&fq; }
         XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO}; ei.displayTime = f.time; ei.environmentBlendMode = g_blend; ei.layerCount = n; ei.layers = ly; RMark("handing over to the headset"); XrResult r = xrEndFrame(g_ses, &ei);
         static XrResult last = XR_SUCCESS; if (r != last) Log("xrEndFrame %d (layers %u)", r, n); last = r; if (++g_count == 1) Log("first frame submitted");
     }

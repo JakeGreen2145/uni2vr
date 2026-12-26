@@ -164,10 +164,14 @@ namespace GUVR.App
     class Ini
     {
         readonly string file; readonly List<string> lines = new List<string>(); public Ini(string f) { file = f; if (File.Exists(f)) lines.AddRange(File.ReadAllLines(f)); }
-        public string Get(string k) { string l = lines.LastOrDefault(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); if (l == null) return null; string v = l.Substring(l.IndexOf('=') + 1).Trim(); return v == "ssaa" && k == "AntiAliasing" ? "smaa" : v; }   // supersampling is no longer offered
+        // settings of the player: brought to the format of this version, on disk with the next Save
+        public bool Old { get; private set; }
+        public static Ini Settings(string f) { Ini i = new Ini(f); if (i.lines.Count == 0) i.lines.Add(Formats.Key + "=" + Formats.Now); else i.Old = Formats.Upgrade(i.lines); return i; }
+        public string[] Lines { get { return lines.ToArray(); } }
+        public string Get(string k) { string l = lines.LastOrDefault(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); if (l == null) return null; return l.Substring(l.IndexOf('=') + 1).Trim(); }
         public void Set(string k, string v) { lines.RemoveAll(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); if (v != null) lines.Add(k + "=" + v); }
-        public void Save() { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllLines(file, lines); }
-        public static Ini Global { get { return new Ini(Path.Combine(Engine.Root, "settings.ini")); } }
+        public void Save() { if (Old) { Profiles.Keep(file); Old = false; } Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllLines(file, lines); }
+        public static Ini Global { get { return Settings(Path.Combine(Engine.Root, "settings.ini")); } }
         public static Ini For(string key) { return Profiles.For(key); }
     }
 }

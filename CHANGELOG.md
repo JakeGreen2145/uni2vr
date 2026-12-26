@@ -2,7 +2,8 @@
 
 **New**
 - The filter box understands Ctrl + Backspace.
-- Import checks the file: it asks before taking a profile made with another release (e.g. Mingo) and refuses files that are no profile. Afterwards it reminds you that the game has to be installed.
+- Profiles of earlier versions are brought up to date by themselves, also on import. A backup goes to the backup folder first.
+- Import checks the file: it asks before taking a profile made with a newer version and refuses files that are no profile. Afterwards it reminds you that the game has to be installed.
 - New setting Aim Beam and Dot: hides beam and dot while pointing at the game's menus.
 - Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Replaces the "Playable" rating.
 - Add a game by its EXE, or start it flat without VR.
@@ -11,7 +12,7 @@
 - New settings for a higher frame rate, in the Display group (all off by default): Skip Unseen Edge (up to a third fewer pixels), Occlusion Culling, Shadows (game, reduced, off) and Foveated Rendering (NVIDIA GTX 16 and RTX).
 - The help text of the display options says whether they help when CPU or GPU is orange.
 - Supersampling is gone from Anti-Aliasing. Resolution Scale above 100 % does the same. Profiles that used it now use SMAA.
-- Show FPS also shows how busy CPU and GPU are. The one that limits the frame rate turns orange.
+- Show FPS also shows how busy CPU and GPU are. The one that limits the frame rate turns orange. The display stays above HUD, menus and loading screens.
 - The help in the window is up to date: first start, menu with a gamepad, profiles, performance (with a link to OFXR-Bridge, a separate program for extra frames), limits.
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.

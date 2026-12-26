@@ -17,7 +17,7 @@ namespace GUVR.App
         public static bool Fav(string k) { return Ini.Get(k + ".Favorite") == "1"; }
         public static List<string> Issues(string k) { return (Ini.Get(k + ".Issues") ?? "").Split(',').Select(x => x.Trim()).Where(x => x != "" && x != Diagnosis.Old).ToList(); }
         public static int Runs(string k) { Ini f = Ini; return Diagnosis.Step(f.Get(k + ".Runs"), f.Get(k + ".Issues")); }
-        public static void Save(Entry x) { Ini f = Ini; f.Set(x.Key + ".Runs", x.Runs == 0 ? null : x.Runs.ToString()); f.Set(x.Key + ".Issues", x.Issues.Count == 0 ? null : string.Join(",", x.Issues)); f.Save(); }
+        public static void Save(Entry x) { Ini f = Ini; f.Set(x.Key + ".Runs", x.Runs == 0 ? null : x.Runs.ToString()); f.Set(x.Key + ".Issues", x.Issues.Count == 0 ? null : string.Join(",", x.Issues)); f.Set(x.Key + ".RatedVersion", x.Runs == 0 ? null : Options.Version); f.Save(); }   // a rating belongs to the version it was given with
         public static Color Tint(int runs) { return Color.FromArgb(unchecked((int)Diagnosis.Colors[runs - 1])); }
         public static string Name(string id) { string s = Diagnosis.Known.FirstOrDefault(x => x.StartsWith(id + "|")); return s == null ? id : Lang.T(s.Split('|')[1]); }
         public static void Set(string k, string what, string v) { Ini f = Ini; f.Set(k + "." + what, v); f.Save(); }

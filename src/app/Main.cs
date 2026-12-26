@@ -27,7 +27,7 @@ namespace GUVR.App
                 if (a.Length > 0 && a[0] == "--admin") { if (!first) try { first = m.WaitOne(10000); } catch (AbandonedMutexException) { first = true; } if (a.Length > 1) MainForm.Carry = a[1]; }
                 if (!first && !(a.Length > 1 && a[0] == "--start") && !(a.Length > 0 && (a[0] == "--list" || a[0] == "--profiles"))) { if (a.Length == 0) MessageBox.Show(Lang.T("Uni2VR is already running."), "Uni2VR"); return 1; }
                 Engine.Init(); if (a.Length > 1 && a[0] == "--start") return Test(a);
-                if (a.Length > 0 && a[0] == "--profiles") { Lang.Use(Ini.Global.Get("Language") ?? "en"); ProfileText.All(null); return 0; }   // writes the comments of all profiles anew
+                if (a.Length > 0 && a[0] == "--profiles") { Lang.Use(Ini.Global.Get("Language") ?? "en"); Profiles.Upgrade(null); ProfileText.All(null); return 0; }   // writes the comments of all profiles anew
                 if (a.Length > 0 && a[0] == "--list") { File.WriteAllLines(Path.Combine(Engine.Root, "logs", "games.txt"), Game.Scan(new string[0]).Select(g => (g.Vr ? "VR  " : "FLAT") + "\t" + g.AppId + "\t" + g.Unity + "\t" + (g.X64 ? "x64" : "x86") + "\t" + g.State + "\t" + g.Name)); return 0; }
                 if (a.Length > 0 && a[0] == "--sim") Engine.Simulate = 1; Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); Application.ThreadException += (s, e) => Fault(e.Exception); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); do { MainForm.Again = false; Lang.Use(Ini.Global.Get("Language") ?? "en"); Theme.Use(Ini.Global.Get("Theme") == "light"); Application.Run(new MainForm()); } while (MainForm.Again); return 0;
             }
@@ -278,7 +278,7 @@ namespace GUVR.App
         void Select(string key) { Fill(); list.Pick(key); LoadOptions(); }
         void Fill()
         {
-            Profiles.Tidy(); ProfileText.Spread(now == null ? null : now.Key); List<FileInfo> f = Profiles.All(); string run = now == null ? "" : now.Key, state = run + "|" + File.GetLastWriteTime(Path.Combine(Engine.Root, "library.ini")).Ticks + "|" + string.Join("|", f.Select(x => x.Name + x.LastWriteTime.Ticks)); if (state == listed) return; listed = state; ProfileText.All(run == "" ? null : run);
+            Profiles.Tidy(); Profiles.Upgrade(now == null ? null : now.Key); ProfileText.Spread(now == null ? null : now.Key); List<FileInfo> f = Profiles.All(); string run = now == null ? "" : now.Key, state = run + "|" + File.GetLastWriteTime(Path.Combine(Engine.Root, "library.ini")).Ticks + "|" + string.Join("|", f.Select(x => x.Name + x.LastWriteTime.Ticks)); if (state == listed) return; listed = state; ProfileText.All(run == "" ? null : run);
             string keep = Sel; list.Rows.Clear(); list.Rows.Add(new Entry { Key = null, Title = list.AllGames });
             foreach (FileInfo x in f) { string k = Path.GetFileNameWithoutExtension(x.Name); list.Rows.Add(new Entry { Key = k, Title = new Ini(x.FullName).Get("GameTitle") ?? k, File = x.Name, Fav = Library.Fav(k), Issues = Library.Issues(k), Runs = Library.Runs(k), Changed = x.LastWriteTime, Running = now != null && k == run }); }
             list.Pick(keep); LoadOptions();
@@ -291,7 +291,8 @@ namespace GUVR.App
                 string to = Profiles.Import(s); if (string.Equals(Path.GetFullPath(s), to, StringComparison.OrdinalIgnoreCase)) continue;
                 string made = Profiles.VersionOf(s), file = Path.GetFileName(s);
                 if (made == null) { MessageBox.Show(this, Lang.F("{0} is not a Uni2VR profile.", file), "Uni2VR", MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
-                if (!Options.SameRelease(made) && MessageBox.Show(this, Lang.F("{0} was made with Uni2VR {1}, this is {2}. Some settings may be missing or act differently. Import it anyway?", file, Options.NameOf(made), Options.Named), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) continue;
+                if (Profiles.Newer(s, made) &&   /* earlier ones are brought to the format of this version */
+                     MessageBox.Show(this, Lang.F("{0} was made with Uni2VR {1}, this is {2}. Some settings may be missing or act differently. Import it anyway?", file, Options.NameOf(made), Options.Named), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) continue;
                 if (File.Exists(to) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", Path.GetFileNameWithoutExtension(s)), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(s, to, true); File.SetLastWriteTime(to, DateTime.Now); done = true;
             }
             Fill(); if (done && now == null) { waitUntil = DateTime.Now.AddSeconds(30); Show(Fg, Lang.T("Profile imported"), Lang.T("The game itself has to be installed. Then choose it in the list and press Start in VR."), null, null); }

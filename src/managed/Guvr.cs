@@ -21,7 +21,7 @@ namespace GUVR
 #endif
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_log(string s); [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_mark(string s);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_init(int simulate);
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_load([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveate(int w, int h);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_load([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_fps(float fps, float cpu, float gpu); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveate(int w, int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_create_session(IntPtr tex, float scale, out int w, out int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_begin_frame([In, Out] float[] f);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_set_frame(int slot, IntPtr l, IntPtr r, IntPtr ui, IntPtr menu, IntPtr white, float[] quads, float[] more);
@@ -123,7 +123,7 @@ namespace GUVR
         {
             try
             {
-                Follow(); string[] was = Disk.Lines(own); List<string> l = was != null ? new List<string>(was) : new List<string>();
+                Follow(); string[] was = Disk.Lines(own); List<string> l = was != null ? new List<string>(was) : new List<string>(); if (l.Count == 0) l.Add(Formats.Key + "=" + Formats.Now);
                 foreach (string key in keys) { string k = key; l.RemoveAll(delegate(string x) { return x.Trim().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase); }); if (keep) l.Add(k + "=" + V[k]); }
                 Disk.MakeDir(Path.GetDirectoryName(own)); bool seen = Stamp() == stamp; if (!Disk.WriteLines(own, l.ToArray())) { Native.guvr_log("save: " + own + " cannot be written"); return false; } if (seen) stamp = Stamp(); return true;
             }
@@ -141,7 +141,7 @@ namespace GUVR
         static void Note(string what, string v) { string key = Name + "." + what + "="; string[] d = Disk.Lines(Library); List<string> l = d == null ? new List<string>() : new List<string>(d); l.RemoveAll(delegate(string x) { return x.StartsWith(key, StringComparison.OrdinalIgnoreCase); }); if (v != "") l.Add(key + v); if (!Disk.WriteLines(Library, l.ToArray())) Native.guvr_log("save: " + Library + " cannot be written"); }
         public static int Runs; public static readonly List<string> Issues = new List<string>();
         public static void ReadDiagnosis() { string i = Noted("Issues"); Runs = Diagnosis.Step(Noted("Runs"), i); Issues.Clear(); foreach (string x in i.Split(',')) if (x.Trim() != "" && x.Trim() != Diagnosis.Old) Issues.Add(x.Trim()); }
-        public static void WriteDiagnosis() { Note("Runs", Runs == 0 ? "" : Runs.ToString()); Note("Issues", string.Join(",", Issues.ToArray())); }
+        public static void WriteDiagnosis() { Note("Runs", Runs == 0 ? "" : Runs.ToString()); Note("Issues", string.Join(",", Issues.ToArray())); Note("RatedVersion", Runs == 0 ? "" : Options.Version); }
         // true when one of the files changed
         public static bool Reload()
         {
@@ -380,7 +380,7 @@ namespace GUVR
             finally
             {
                 UiHome(); Body.Show(); RenderTexture.active = null;   // a texture left active crashes the game when it is released later
-                if (l != IntPtr.Zero) AskMirror(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
+                if (l != IntPtr.Zero) AskMirror(); ShowLoad(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
                 Native.Submit(renderEvent, slot); Gm.Mark("the game");   // always, otherwise the XR frame stays open
             }
         }
@@ -1402,7 +1402,7 @@ namespace GUVR
                 finally { rendering = false; FitsBack(); OldGui.Resume(); s.cam.targetTexture = s.rt; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.nearClipPlane = near; Bare.Occlusion(s.cam, occ); s.cam.rect = s.rect; if (flatParent) { t.SetParent(up, false); t.SetSiblingIndex(place); } t.localScale = ls; ReleaseChildren(); StackedOff(); t.localPosition = s.lp; t.localRotation = s.lr; }
                 if (n == aimShot) { aimEyePos = s.pos + anchor * hp; aimEyeRot = anchor * hr; }
             }
-            if (fovea) Native.Submit(renderEvent, 130); Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (Cfg.B("ShowFps", false)) DrawFps(i); if (i == 1) trace = false;
+            if (fovea) Native.Submit(renderEvent, 130); Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (i == 1) trace = false;
         }
 
         // ---- first person aim: the untouched game camera is the aim ray, the reticle sits where it hits ----
@@ -1446,26 +1446,9 @@ namespace GUVR
             RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.02f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS);
             GL.Color(full); Bare.Vertex(ctl.aimPos - side); Bare.Vertex(ctl.aimPos + side); Bare.Vertex(a1 + side); Bare.Vertex(a1 - side); Bare.Vertex(a1 - side); Bare.Vertex(a1 + side); GL.Color(none); Bare.Vertex(a2 + side); Bare.Vertex(a2 - side); if (inWorld) { Vector3 keep = aimPoint, to = e - HeadPos(i), x = Vector3.Cross(Vector3.up, to).normalized, y = Vector3.Cross(to, x).normalized; float z = to.magnitude * DotSize; aimPoint = e; Ring(x * z, y * z, 0, 1.3f, new Color(0, 0, 0, .7f)); Ring(x * z, y * z, 0, .9f, new Color(.35f, .8f, 1, 1)); aimPoint = keep; } GL.End(); GL.PopMatrix(); RenderTexture.active = old;
         }
-        // Frames per second and below it how busy processor and graphics card are, small and without a background, up on the left and fixed to the head. The brake is orange.
-        static readonly byte[] segs = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F }, says = { 0x71, 0x73, 0x6D, 0x39, 0x73, 0x3E, 0x3D, 0x73, 0x3E };   // FPS CPU GPU
-        readonly float[] load = { -1, -1 }; static readonly Color calm = new Color(.22f, 1, .08f, .9f), full = new Color(1, .55f, .05f, .95f);
-        void DrawFps(int i)
-        {
-            if (!Lines()) return; if (i == 0) Native.guvr_load(load); Quaternion q = HeadRot(0); Vector3 o = Head() + q * new Vector3(-.5f, .45f, 1.5f), x = q * Vector3.right, y = q * Vector3.up; const float W = .015f, H = .0135f, T = .0018f;
-            RenderTexture old = RenderTexture.active; RenderTexture.active = eye[i]; GL.PushMatrix(); GL.LoadProjectionMatrix(Projection(i, 0.05f, 100f)); GL.modelview = Matrix4x4.TRS(HeadPos(i), HeadRot(i), new Vector3(1, 1, -1)).inverse; lineMat.SetPass(0); GL.Begin(GL.QUADS); int top = load[0] < 90 && load[1] < 90 ? -1 : load[1] >= load[0] ? 1 : 0;
-            for (int row = 0; row < 3; row++)
-            {
-                float v = row == 0 ? Mathf.Min(Fps, 999) : load[row - 1]; if (v < 0) continue; GL.Color(row - 1 == top && row > 0 ? full : calm); Vector3 p = o - y * (row * H * 3.4f); for (int n = 0; n < 3; n++) Seven(p + x * (n * W * 1.5f), x * W, y * H, T, says[row * 3 + n]);
-                string t = Mathf.RoundToInt(v).ToString(); p += x * (W * 5.3f); for (int n = 0; n < t.Length; n++) Seven(p + x * (n * W * 1.5f), x * W, y * H, T, segs[t[n] - '0']); if (row == 0) continue;
-                p += x * (t.Length * W * 1.5f); Stroke(p - y * H, p + x * W + y * H, T); Stroke(p + y * H * .75f, p + x * W * .15f + y * H * .75f, T); Stroke(p + x * W * .85f - y * H * .75f, p + x * W - y * H * .75f, T);   // %
-            }
-            GL.End(); GL.PopMatrix(); RenderTexture.active = old;
-        }
-        void Seven(Vector3 a, Vector3 w, Vector3 h, float t, int s)
-        {
-            if ((s & 1) != 0) Stroke(a + h, a + w + h, t); if ((s & 2) != 0) Stroke(a + w + h, a + w, t); if ((s & 4) != 0) Stroke(a + w, a + w - h, t); if ((s & 8) != 0) Stroke(a - h, a + w - h, t); if ((s & 16) != 0) Stroke(a, a - h, t); if ((s & 32) != 0) Stroke(a + h, a, t); if ((s & 64) != 0) Stroke(a, a + w, t);
-        }
-        void Stroke(Vector3 a, Vector3 b, float t) { Vector3 d = (b - a).normalized * t, s = Vector3.Cross(d, HeadRot(0) * Vector3.forward); Bare.Vertex(a - d - s); Bare.Vertex(a - d + s); Bare.Vertex(b + d + s); Bare.Vertex(b + d - s); }
+        // Frames per second and how busy processor and graphics card are: drawn by the core as a layer above HUD, menus and loading screens (fps.h)
+        readonly float[] load = { -1, -1 };
+        void ShowLoad() { bool on = Cfg.B("ShowFps", false); if (on) Native.guvr_load(load); Native.guvr_fps(on ? Mathf.Min(Fps, 999) : -1, load[0], load[1]); }
         void DrawReticle(int i)
         {
             if (!Lines()) return;
