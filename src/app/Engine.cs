@@ -164,7 +164,7 @@ namespace GUVR.App
     class Ini
     {
         readonly string file; readonly List<string> lines = new List<string>(); public Ini(string f) { file = f; if (File.Exists(f)) lines.AddRange(File.ReadAllLines(f)); }
-        public string Get(string k) { string l = lines.LastOrDefault(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); return l == null ? null : l.Substring(l.IndexOf('=') + 1).Trim(); }
+        public string Get(string k) { string l = lines.LastOrDefault(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); if (l == null) return null; string v = l.Substring(l.IndexOf('=') + 1).Trim(); return v == "ssaa" && k == "AntiAliasing" ? "smaa" : v; }   // supersampling is no longer offered
         public void Set(string k, string v) { lines.RemoveAll(x => x.TrimStart().StartsWith(k + "=", StringComparison.OrdinalIgnoreCase)); if (v != null) lines.Add(k + "=" + v); }
         public void Save() { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllLines(file, lines); }
         public static Ini Global { get { return new Ini(Path.Combine(Engine.Root, "settings.ini")); } }

@@ -7,7 +7,7 @@
 ## Features
 
 - **Flat Unity games**: Mono games from Unity 4.3 on and 64-bit IL2CPP games, Direct3D 11 and Direct3D 9. Not every game works; the profile list lets you rate how playable each one is.
-- **Stereo rendering through OpenXR**, with dynamic resolution, SMAA / SMAA Temporal / Supersampling and sharpening.
+- **Stereo rendering through OpenXR**, with dynamic resolution, SMAA / SMAA Temporal and sharpening.
 - **First person view** for third-person games, world scale (measured automatically), lock horizon, head bobbing off.
 - **Motion controls**: aim with the hand or the head, the weapon follows the main hand, a crosshair where the shot lands, walk in head direction, snap or smooth turning.
 - **Touch controllers act as a gamepad**, freely mappable; keyboard and mouse mapping for games without gamepad support; hotkeys: button combinations that switch options or press any gamepad button while held (like the UEVR Custom Combo Mapper).
