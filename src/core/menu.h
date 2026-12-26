@@ -8,6 +8,21 @@ struct MenuCmd { int kind; float x, y, w, h, r; DWORD c; int align; std::wstring
 static std::vector<MenuCmd> m_new, m_last, m_todo; static std::vector<DWORD> m_pix; static CRITICAL_SECTION m_cs; static bool m_csOk = (InitializeCriticalSection(&m_cs), true); static HANDLE m_ev; static std::atomic<bool> m_fresh{false}, m_have{false}; static ComPtr<ID3D11Texture2D> m_tex; static std::atomic<DWORD> m_count{1};
 static std::wstring m_font;
 static void SetThreadDpiAwarenessContextSafe() { typedef void*(WINAPI* F)(void*); if (auto f = (F)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext")) f((void*)-4); }
+// a help text that names CPU or GPU: the words bold, orange where it is about the one that slows the game down ("GPU: helps"), otherwise green, as in the FPS display. Middle of the box, lines broken here.
+static void MenuRich(Gdiplus::Graphics& g, const Gdiplus::FontFamily* fam, const MenuCmd& c) {
+    using namespace Gdiplus; Font fonts[2] = {Font(fam, c.r, FontStyleRegular, UnitPixel), Font(fam, c.r, FontStyleBold, UnitPixel)}; StringFormat sf(StringFormat::GenericTypographic()); sf.SetFormatFlags(sf.GetFormatFlags() | StringFormatFlagsMeasureTrailingSpaces | StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
+    const std::wstring& t = c.s; size_t n = t.size(); std::vector<char> kind(n, 0); auto unit = [&](size_t i) { return i + 3 <= n && (t[i] == L'C' || t[i] == L'G') && t[i + 1] == L'P' && t[i + 2] == L'U'; }; auto colon = [&](size_t i) { if (i < n && (t[i] == L' ' || t[i] == 0xA0)) i++; return i < n && (t[i] == L':' || t[i] == 0xFF1A); };
+    for (size_t i = 0; i < n; i++) if (unit(i)) { bool hot = colon(i + 3); if (!hot && i + 3 < n && t[i + 3] == L' ') { size_t e = t.find(L' ', i + 4); hot = e != std::wstring::npos && e - i <= 10 && unit(e + 1) && colon(e + 4); } kind[i] = kind[i + 1] = kind[i + 2] = hot ? 1 : 2; i += 2; }
+    auto wide = [&](size_t a, size_t b) { float w = 0; while (a < b) { size_t e = a; while (e < b && kind[e] == kind[a]) e++; RectF r; g.MeasureString(t.c_str() + a, (int)(e - a), &fonts[kind[a] != 0], PointF(0, 0), &sf, &r); w += r.Width; a = e; } return w; };
+    auto cjk = [](wchar_t w) { return (w >= 0x3000 && w <= 0x9FFF) || (w >= 0xFF00 && w <= 0xFFEF); }; auto shut = [](wchar_t w) { return w && wcschr(L"\x3001\x3002\x300D\xFF09\x201D\xFF1A\xFF0C\xFF1B\xFF01\xFF1F\x30FC", w); }; auto open = [](wchar_t w) { return w && wcschr(L"\x300C\xFF08\x201C", w); };
+    std::vector<std::pair<size_t, size_t>> lines; size_t from = 0, last = 0;   // last: where the line may end
+    for (size_t i = 0; i <= n; i++) {
+        bool end = i == n || t[i] == L'\n'; if (!end && !(i > from && (t[i] == L' ' || ((cjk(t[i]) || cjk(t[i - 1])) && !shut(t[i]) && !open(t[i - 1]) && t[i - 1] != L' ')))) continue;
+        if (last > from && wide(from, i) > c.w) { lines.push_back({from, last}); from = last; while (from < i && t[from] == L' ') from++; } last = i; if (end) { lines.push_back({from, i}); from = last = i + 1; }
+    }
+    float h = fonts[0].GetHeight(&g), y = c.y + (c.h - h * lines.size()) / 2;
+    for (auto& l : lines) { float x = c.x + c.r / 6; for (size_t a = l.first; a < l.second;) { size_t e = a; while (e < l.second && kind[e] == kind[a]) e++; SolidBrush b(Color((ARGB)(kind[a] == 1 ? 0xFFFF9628 : kind[a] == 2 ? 0xFF50DC64 : c.c))); g.DrawString(t.c_str() + a, (int)(e - a), &fonts[kind[a] != 0], PointF(x, y), &sf, &b); x += wide(a, e); a = e; } y += h; }
+}
 static DWORD WINAPI MenuPainter(void*) {
     using namespace Gdiplus; GdiplusStartupInput in; ULONG_PTR tok; if (GdiplusStartup(&tok, &in, nullptr) != Ok) { Log("menu: GDI+ not available"); return 0; }
     Bitmap bmp(MenuW, MenuH, PixelFormat32bppPARGB); FontFamily seg(L"Segoe UI"), ari(L"Arial"); FontFamily* fam = seg.IsAvailable() ? &seg : &ari; std::unique_ptr<FontFamily> own; std::wstring ownName;
@@ -18,6 +33,7 @@ static DWORD WINAPI MenuPainter(void*) {
             for (auto& c : l) {
                 if (c.kind == 3) { if (c.w > 0) g.SetClip(RectF(c.x, c.y, c.w, c.h)); else g.ResetClip(); continue; } SolidBrush b(Color((ARGB)c.c));
                 if (c.kind == 0) { if (c.r < 1) { g.FillRectangle(&b, c.x, c.y, c.w, c.h); continue; } float d = min(c.r * 2, min(c.w, c.h)); GraphicsPath p; p.AddArc(c.x, c.y, d, d, 180, 90); p.AddArc(c.x + c.w - d, c.y, d, d, 270, 90); p.AddArc(c.x + c.w - d, c.y + c.h - d, d, d, 0, 90); p.AddArc(c.x, c.y + c.h - d, d, d, 90, 90); p.CloseFigure(); g.FillPath(&b, &p); continue; }
+                if (c.align == 0 && c.s.size() > 40 && (c.s.find(L"CPU") != std::wstring::npos || c.s.find(L"GPU") != std::wstring::npos)) { MenuRich(g, fam, c); continue; }
                 Font f(fam, c.r, c.kind == 2 ? FontStyleBold : FontStyleRegular, UnitPixel); StringFormat sf(StringFormatFlagsNoClip); sf.SetLineAlignment(StringAlignmentCenter); sf.SetAlignment(c.align == 0 ? StringAlignmentNear : c.align == 1 ? StringAlignmentCenter : StringAlignmentFar); sf.SetTrimming(StringTrimmingNone);
                 g.DrawString(c.s.c_str(), -1, &f, RectF(c.x, c.y, c.w, c.h), &sf, &b);
             } }

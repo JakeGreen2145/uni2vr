@@ -86,16 +86,16 @@ namespace GUVR
         {
             Tab("Display / View");
             Group("Display");
-            Left(); Slider("Resolution Scale", "ResolutionScale", 1, .5f, 2, .05f, 100, "%", "Above 100 %: renders larger and downsamples. High GPU load.\nGPU orange: lower it. CPU orange: no help.");
-            Choice("Anti-Aliasing", "AntiAliasing", "smaa", "SMAA: sharp and fast. SMAA Temporal: Uni2VR blends the last frames on top of SMAA, removes shimmering on stairs, fences and foliage, slightly softer. Not the game's own TAA (see Effects). SMAA Temporal Sharp: blends fewer frames and sharpens more.\nGPU orange: Off or FXAA helps a little. CPU orange: no help.", "none|Off", "fxaa|FXAA", "smaa|SMAA", "calmsharp|SMAA Temporal Sharp", "calm|SMAA Temporal");
+            Left(); Slider("Resolution Scale", "ResolutionScale", 1, .5f, 2, .05f, 100, "%", "Above 100 %: renders larger and downsamples. High GPU load.\nGPU: lower it. CPU: no help.");
+            Choice("Anti-Aliasing", "AntiAliasing", "smaa", "SMAA: sharp and fast. SMAA Temporal: Uni2VR blends the last frames on top of SMAA, removes shimmering on stairs, fences and foliage, slightly softer. Not the game's own TAA (see Effects). SMAA Temporal Sharp: blends fewer frames and sharpens more.\nGPU: Off or FXAA helps a little. CPU: no help.", "none|Off", "fxaa|FXAA", "smaa|SMAA", "calmsharp|SMAA Temporal Sharp", "calm|SMAA Temporal");
             Slider("Sharpness", "Sharpness", .5f, 0, 1, .05f, 100, "%", "Sharpening filter for edges, textures, HUD and menus.\nHardly changes the frame rate.");
             Slider("Contrast", "Contrast", 1, .5f, 1.5f, .05f, 100, "%", "Higher: dark areas become darker, black really black. Lower: dark areas become brighter. White stays white.\nHardly changes the frame rate.");
-            Toggle("Dynamic Resolution", "ResolutionAuto", "0", "Lowers the resolution while the GPU cannot hold the headset refresh rate, raises it again afterwards.\nGPU orange: helps. CPU orange: no help.");
+            Toggle("Dynamic Resolution", "ResolutionAuto", "0", "Lowers the resolution while the GPU cannot hold the headset refresh rate, raises it again afterwards.\nGPU: helps. CPU: no help.");
             Right(); Toggle("Show FPS", "ShowFps", "0", "Small display at the top left of the view: frames per second, and how busy CPU and GPU are. Orange: this one is the limit.\nThe help text of the other options says which of the two they relieve.");
-            Toggle("Skip Unseen Edge", "SkipEdge", "0", "Leaves out the part of the picture the headset never shows. Up to a third fewer pixels, no loss of sharpness. Turn it off if light, fog or shadows differ between the eyes.\nGPU orange: helps. CPU orange: no help.");
-            Toggle("Foveated Rendering", "Foveated", "0", "Draws the outer parts of the view coarser, the middle stays sharp. NVIDIA GTX 16 and RTX only.\nGPU orange: helps. CPU orange: no help.");
-            Toggle("Occlusion Culling", "OcclusionCulling", "0", "Does not draw what is hidden behind walls, if the game is made for it. Helps most indoors. Turn it off if objects pop in.\nCPU orange: helps. GPU orange: helps a little.");
-            Choice("Shadows", "Shadows", "game", "Reduced: half the distance and coarser. Relieves CPU and GPU. No effect in some newer games (HDRP).\nCPU orange: helps. GPU orange: helps.", "game|Game", "less|Reduced", "off|Off");
+            Toggle("Skip Unseen Edge", "SkipEdge", "0", "Leaves out the part of the picture the headset never shows. Up to a third fewer pixels, no loss of sharpness. Turn it off if light, fog or shadows differ between the eyes.\nGPU: helps. CPU: no help.");
+            Toggle("Foveated Rendering", "Foveated", "0", "Draws the outer parts of the view coarser, the middle stays sharp. NVIDIA GTX 16 and RTX only.\nGPU: helps. CPU: no help.");
+            Toggle("Occlusion Culling", "OcclusionCulling", "0", "Does not draw what is hidden behind walls, if the game is made for it. Helps most indoors. Turn it off if objects pop in.\nCPU: helps. GPU: helps a little.");
+            Choice("Shadows", "Shadows", "game", "Reduced: half the distance and coarser. Relieves CPU and GPU. No effect in some newer games (HDRP).\nCPU: helps. GPU: helps.", "game|Game", "less|Reduced", "off|Off");
             Stats();
             Group("View");
             Left(); Toggle("First Person View", "BodyView", "0", "Third-person games in first person: the camera sits in the character's head, the head is hidden.");
@@ -112,8 +112,8 @@ namespace GUVR
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
             Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");
-            Toggle("Fix Clipping Objects", "KeepObjects", "0", "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.\nCPU or GPU orange: turn it off.");
-            Slider("View Distance", "ViewDistance", 1, 1, 4, .25f, 100, "%", "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.\nCPU or GPU orange: back to 100 %.");
+            Toggle("Fix Clipping Objects", "KeepObjects", "0", "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.\nCPU or GPU: turn it off.");
+            Slider("View Distance", "ViewDistance", 1, 1, 4, .25f, 100, "%", "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.\nCPU or GPU: back to 100 %.");
             Choice("Head Bobbing", "NoHeadBob", "1", "First person: the camera bobbing while walking. Off is recommended for VR.", "1|Off", "0|On");
             Group("HUD");
             Left(); Toggle("Show HUD", "HudVisible", "1", "Menus always stay visible.");

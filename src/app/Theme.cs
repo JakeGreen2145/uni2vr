@@ -1,5 +1,6 @@
 // The look of the window: calm surfaces, small rounded corners, one accent color, dark or light. The controls look like the menu in the game.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -22,6 +23,9 @@ namespace GUVR.App
         public static Color Mix(Color a, Color b, float t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
         // the whole text when a label had to be shortened
         public static readonly ToolTip Tip = new ToolTip { InitialDelay = 350, ReshowDelay = 100, AutoPopDelay = 15000 };
+        // CPU and GPU in a text: orange where it is about the one that slows the game down ("GPU: helps"), as in the FPS display, otherwise green
+        public static Color Hot { get { return Light ? Color.FromArgb(196, 92, 0) : Color.FromArgb(255, 150, 40); } } public static Color Cool { get { return Light ? Color.FromArgb(20, 130, 50) : Color.FromArgb(80, 220, 100); } }
+        public static readonly System.Text.RegularExpressions.Regex Units = new System.Text.RegularExpressions.Regex(@"[CG]PU(?<hot>(?=( \S{1,6} [CG]PU)?\s?[:\uFF1A]))?");
         public static bool Cut(Graphics g, string s, Font f, float w) { return TextRenderer.MeasureText(g, s, f, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > w; }
         public static void Sun(Graphics g, RectangleF r)
         {
@@ -201,5 +205,32 @@ namespace GUVR.App
             Draw(g, 2 * k, (Height - 20 * k) / 2, k, knob, Checked, hover); if (Focused && ShowFocusCues) Theme.Stroke(g, new RectangleF(0, (Height - 24 * k) / 2, 40 * k, 24 * k), Theme.Accent, 12 * k);
             Theme.Text(g, Text, Font, new RectangleF(46 * k, 0, Width - 46 * k, Height), Theme.Fg, Theme.Left);
         }
+    }
+    // a text with line breaks of its own in which CPU and GPU stand out
+    class Rich : Control
+    {
+        struct Bit { public string S; public int X, Y; public byte Kind; }
+        const TextFormatFlags F = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.PreserveGraphicsClipping; Font bold;
+        public Rich() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); SetStyle(ControlStyles.Selectable, false); TabStop = false; AccessibleRole = AccessibleRole.StaticText; }
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); if (bold != null) bold.Dispose(); bold = null; Invalidate(); }
+        protected override void Dispose(bool d) { if (d && bold != null) bold.Dispose(); bold = null; base.Dispose(d); }
+        int Wide(Graphics g, string s, byte kind) { return s.Length == 0 ? 0 : TextRenderer.MeasureText(g, s, kind > 0 ? bold : Font, new Size(int.MaxValue, int.MaxValue), F).Width; }
+        // Chinese and Japanese break between any two signs, but no line starts with a closing one or ends with an opening one
+        static readonly System.Text.RegularExpressions.Regex Words = new System.Text.RegularExpressions.Regex(@"\n| +|[\u300C\uFF08\u201C]*(?:[\u3000-\u9FFF\uFF00-\uFFEF]|[^\s\u3000-\u9FFF\uFF00-\uFFEF]+)[\u3001\u3002\u300D\uFF09\u201D\uFF1A\uFF0C\uFF1B\uFF01\uFF1F\u30FC]*");
+        int Lay(Graphics g, int width, List<Bit> to)
+        {
+            if (bold == null) bold = new Font(Font, FontStyle.Bold); string t = Text.Replace("\r", ""); int line = Math.Max(Font.Height, bold.Height), x = 0, y = 0; byte[] kind = new byte[t.Length]; foreach (System.Text.RegularExpressions.Match m in Theme.Units.Matches(t)) for (int n = 0; n < 3; n++) kind[m.Index + n] = (byte)(m.Groups["hot"].Success ? 1 : 2);
+            int from = 0, end = 0; Action flush = () => { x = 0; for (int a = from; a < end; ) { int b = a; while (b < end && kind[b] == kind[a]) b++; string s = t.Substring(a, b - a); if (to != null) to.Add(new Bit { S = s, X = x, Y = y, Kind = kind[a] }); x += Wide(g, s, kind[a]); a = b; } y += line; x = 0; };
+            foreach (System.Text.RegularExpressions.Match m in Words.Matches(t))
+            {
+                if (m.Value == "\n") { flush(); from = end = m.Index + 1; continue; }
+                int w = 0; for (int a = from; a < m.Index + m.Length; ) { int b = a; while (b < m.Index + m.Length && kind[b] == kind[a]) b++; w += Wide(g, t.Substring(a, b - a), kind[a]); a = b; }
+                if (w > width && end > from && m.Value[0] != ' ') { flush(); from = m.Index; } end = m.Index + m.Length;
+            }
+            flush(); return y;
+        }
+        public override Size GetPreferredSize(Size s) { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) { int w = MaximumSize.Width > 0 ? MaximumSize.Width : s.Width > 0 ? s.Width : Width; return new Size(w, Lay(g, w, null)); } }
+        protected override void OnPaint(PaintEventArgs e) { List<Bit> l = new List<Bit>(); Lay(e.Graphics, Width, l); foreach (Bit b in l) TextRenderer.DrawText(e.Graphics, b.S, b.Kind > 0 ? bold : Font, new Point(b.X, b.Y), b.Kind == 1 ? Theme.Hot : b.Kind == 2 ? Theme.Cool : ForeColor, F); }
     }
 }
