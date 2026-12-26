@@ -380,7 +380,7 @@ namespace GUVR
             finally
             {
                 UiHome(); Body.Show(); RenderTexture.active = null;   // a texture left active crashes the game when it is released later
-                if (l != IntPtr.Zero) AskMirror(); ShowLoad(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
+                if (l != IntPtr.Zero) AskMirror(); ctl.menu.OnMonitor(mirOk); ShowLoad(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
                 Native.Submit(renderEvent, slot); Gm.Mark("the game");   // always, otherwise the XR frame stays open
             }
         }
@@ -429,7 +429,7 @@ namespace GUVR
         int heldSig; void NewHeld() { int sig = 0; foreach (Shot s in world) { if (s.cam == null) continue; Transform t = s.cam.transform; for (int c = 0; c < t.childCount; c++) { Transform k = t.GetChild(c); if (k.gameObject.activeInHierarchy) sig = sig * 31 + k.GetInstanceID(); } } if (sig == heldSig) return; heldSig = sig; foreach (Job j in jobs) if (j.name == "held") j.next = -1; }
         void RunJobs()
         {
-            NewHeld();
+            NewHeld(); WatchLoose();
             if (jobs.Count == 0) MakeJobs(); float now = Time.unscaledTime; Job pick = null;
             Job half = null; foreach (Job j in jobs) if (j.at != null) { half = j; break; }
             if (half != null) Step(half, now, burst ? 6 : 1.5f);
@@ -1586,16 +1586,39 @@ namespace GUVR
         }
         void FindHeld()
         {
-            extra.Clear(); places.RemoveAll(delegate(Transform x) { return x == null; }); int m = MainShot(); heldParts = 0; if (m < 0 || !ctl.firstPerson) { trails.Clear(); return; } Camera mc = world[m].cam; Vector3 eye = world[m].real; Quaternion back = Quaternion.Inverse(world[m].rot); Vector3 fw = world[m].rot * Vector3.forward; float pitch = Mathf.Asin(Mathf.Clamp(fw.y, -1, 1)) * Mathf.Rad2Deg, now = Time.unscaledTime;
-            foreach (Renderer r in FindObjectsOfType<Renderer>())
+            extra.Clear(); places.RemoveAll(delegate(Transform x) { return x == null; }); int m = MainShot(); heldParts = 0; if (m < 0 || !ctl.firstPerson) { trails.Clear(); loose.Clear(); watched.Clear(); mixed = 0; return; } Camera mc = world[m].cam; Vector3 eye = world[m].real; Quaternion back = Quaternion.Inverse(world[m].rot); Vector3 fw = world[m].rot * Vector3.forward; float pitch = Mathf.Asin(Mathf.Clamp(fw.y, -1, 1)) * Mathf.Rad2Deg, now = Time.unscaledTime;
+            Renderer[] all = FindObjectsOfType<Renderer>(); FindLoose(all, m);
+            foreach (Renderer r in all)
             {
                 if (!(r is MeshRenderer || r is SkinnedMeshRenderer) || !r.enabled) continue; Bounds b = r.bounds; Vector3 l = back * (b.center - eye); if (l.magnitude > 1.6f * worldScale || b.extents.magnitude > 1.6f * worldScale) continue; Transform t = r.transform; int bit = 1 << r.gameObject.layer; bool mine = false, top = false;
-                foreach (Shot s in world) { if (t.IsChildOf(s.cam.transform)) mine = true; if (s.cam != mc && !s.over && !Solid(s.cam) && (s.cam.cullingMask & bit) != 0) top = true; } top &= (mc.cullingMask & bit) == 0; if (top && Shown(t, bit)) continue; if ((top || mine) && Parked(r, eye, back, true)) continue; if (mine) { heldParts++; continue; }
+                foreach (Shot s in world) { if (t.IsChildOf(s.cam.transform)) mine = true; if (s.cam != mc && !s.over && !Solid(s.cam) && (s.cam.cullingMask & bit) != 0) top = true; } top &= (mc.cullingMask & bit) == 0; if (top && Shown(t, bit)) continue; if (top && !mine && InRoom(r)) continue; if ((top || mine) && Parked(r, eye, back, true)) continue; if (mine) { heldParts++; continue; }
                 /* what is drawn with the weapon but sits behind the eyes (wings, a cape) is no weapon */ if (top ? l.z < -.05f * worldScale : !(Trails(t, l, back, pitch, now) || Known(t, l))) { if (top && !saidHeld.Contains(t.GetInstanceID())) { saidHeld.Add(t.GetInstanceID()); Log("behind the eyes, not held: " + t.name + " at " + l.Txt("F2")); } continue; }
                 /* a skinned mesh moves with its bones, not with its own place in the tree */ SkinnedMeshRenderer sk = r as SkinnedMeshRenderer; if (sk != null && top) { Transform[] bo = sk.bones; Transform rb = bo.Length > 0 ? bo[0] : null; if (rb != null && !mc.transform.IsChildOf(rb)) t = rb; }
                 /* arms and weapon move as one: up to the top of the figure they belong to. Limbs often carry colliders, the walking player does too */ for (int up = 0; up < (top ? 40 : 8) && t.parent != null && !mc.transform.IsChildOf(t.parent) && (top ? t.parent.GetComponent<CharacterController>() == null && AllTop(t.parent, mc) : t.parent.GetComponent<Collider>() == null) && AllNear(t.parent, eye); up++) t = t.parent;
                 if (!top && Fixes.On(Fix.VehicleParts) && Aboard(t) && Fixes.May(Fix.VehicleParts, t.name + " is part of a vehicle, no weapon")) continue; heldParts++; if (top && !saidHeld.Contains(-t.GetInstanceID())) { saidHeld.Add(-t.GetInstanceID()); Log("held root " + t.name + " of " + r.name + ", above: " + (t.parent == null ? "-" : t.parent.name + ", " + blocker + ", " + mc.transform.IsChildOf(t.parent))); } if (extra.Contains(t) || extra.Exists(delegate(Transform x) { return t.IsChildOf(x); })) continue; extra.RemoveAll(delegate(Transform x) { return x.IsChildOf(t); }); extra.Add(t); if (!top && !places.Contains(t)) places.Add(t); int id = t.GetInstanceID(); if (!saidHeld.Contains(id)) { saidHeld.Add(id); Log("held thing beside the camera: " + t.name + " at " + l.Txt("F2") + " size " + b.size.Txt("F2") + (top ? " (drawn by a camera of its own)" : " (follows the camera)")); }
             }
+        }
+        // Things a game draws with a camera of their own are not always held: see Loose. The ones near the player are watched closely, so that a thing picked up or put down is noticed at once.
+        readonly Loose loose = new Loose(); readonly List<Renderer> watched = new List<Renderer>(); int mixed; float watchAt;
+        int LookLoose(Renderer r, int m) { Vector3 at = r.bounds.center, e = world[m].real; if (Tilted) { at = Untilt * at; e = Untilt * e; } return loose.Look(r.GetInstanceID(), at, e, Yaw(world[m].rot), Controls.Pitch(world[m].rot), worldScale, (mixed & (1 << r.gameObject.layer)) != 0); }
+        void FindLoose(Renderer[] all, int m)
+        {
+            watched.Clear(); if (!Fixes.On(Fix.LooseThings)) return; Camera mc = world[m].cam; int own = 0; foreach (Shot s in world) if (s.cam != mc && !s.over && !Solid(s.cam)) own |= s.cam.cullingMask; own &= ~mc.cullingMask; if (own == 0) return;
+            foreach (Renderer r in all)
+            {
+                int bit = 1 << r.gameObject.layer; if ((own & bit) == 0 || !r.enabled || !(r is MeshRenderer || r is SkinnedMeshRenderer)) continue; bool mine = false; foreach (Shot s in world) if (r.transform.IsChildOf(s.cam.transform)) mine = true; if (mine) continue;
+                float d = (r.bounds.center - world[m].real).magnitude; /* the same camera draws things far away in the room: what comes near is not held just because of its camera */ if (d > 5 * worldScale) mixed |= bit; LookLoose(r, m); if (d < 3 * worldScale) watched.Add(r);
+            }
+        }
+        void WatchLoose()
+        {
+            if (watched.Count == 0 || Time.unscaledTime < watchAt) return; watchAt = Time.unscaledTime + .1f; int m = MainShot(); if (m < 0) return; bool news = false;
+            foreach (Renderer r in watched) { if (r == null) continue; int id = r.GetInstanceID(), was = loose.State(id); if (LookLoose(r, m) != was) news = true; } if (news) foreach (Job j in jobs) if (j.name == "held") j.next = -1;
+        }
+        bool InRoom(Renderer r)
+        {
+            if (!Fixes.On(Fix.LooseThings)) return false; int id = r.GetInstanceID(), k = loose.State(id); if (k == Loose.Carried || k == Loose.Unknown && ((mixed & (1 << r.gameObject.layer)) == 0 || who != null && r.transform.IsChildOf(who.transform))) return false;
+            if (!Fixes.May(Fix.LooseThings, r.name + " stands in the room, not held")) return false; parked.Remove(id); return true;
         }
         // Where a weapon was found once, the next one is a weapon as well: no need to aim up and down after every change.
         readonly List<Transform> places = new List<Transform>(); bool Known(Transform t, Vector3 l)

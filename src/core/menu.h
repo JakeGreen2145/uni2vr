@@ -55,7 +55,7 @@ API void guvr_menu_end() {
     EnterCriticalSection(&m_cs); m_todo = m_new; LeaveCriticalSection(&m_cs); SetEvent(m_ev);
 }
 // ---- the same picture as a window of its own on the monitor, for the mouse. It never takes the focus: many games stand still without it. ----
-static HWND GameWindow(); static HWND d_wnd; static std::atomic<bool> d_on{false}, d_quit{false}, d_in{false}, d_down{false}, d_click{false}; static std::atomic<int> d_x{0}, d_y{0}, d_wheel{0}, d_w{0}, d_h{0}; static POINT d_grab; static bool d_drag;
+static HWND GameWindow(); static HWND d_wnd; static std::atomic<int> d_on{0} /* 1: for the mouse, 2: only to be seen, while the game is in front */; static std::atomic<bool> d_quit{false}, d_in{false}, d_down{false}, d_click{false}; static std::atomic<int> d_x{0}, d_y{0}, d_wheel{0}, d_w{0}, d_h{0}; static POINT d_grab; static bool d_drag;
 static LRESULT CALLBACK DeskProc(HWND w, UINT m, WPARAM a, LPARAM l) {
     auto at = [&](LPARAM p) { int cw = max(1, d_w.load()), ch = max(1, d_h.load()); d_x = (short)LOWORD(p) * 1200 / cw; d_y = (short)HIWORD(p) * 900 / ch; };
     switch (m) {
@@ -69,25 +69,25 @@ static LRESULT CALLBACK DeskProc(HWND w, UINT m, WPARAM a, LPARAM l) {
 static DWORD WINAPI DeskThread(void*) {
     using namespace Gdiplus; GdiplusStartupInput in; ULONG_PTR tok; if (GdiplusStartup(&tok, &in, nullptr) != Ok) return 0; SetThreadDpiAwarenessContextSafe(); WNDCLASSEXW c{sizeof c}; c.lpfnWndProc = DeskProc; c.hInstance = GetModuleHandleW(0); c.lpszClassName = L"GUVR_Desk"; RegisterClassExW(&c); bool shown = false; HDC dc = CreateCompatibleDC(0); HBITMAP dib = 0; void* bits = nullptr; DWORD seen = 0;
     for (;;) {
-        MSG m; while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } bool on = d_on;
+        MSG m; while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } int on = d_on; static int made; if (on == 2 && GetForegroundWindow() != GameWindow()) on = 0; if (on && d_wnd && on != made) { DestroyWindow(d_wnd); d_wnd = 0; if (dib) { DeleteDC(dc); dc = CreateCompatibleDC(0); DeleteObject(dib); dib = 0; } d_drag = d_down = d_in = false; }
         if (on && !d_wnd) {
             HWND g = GameWindow(); RECT r{0, 0, 1280, 720}; if (g) GetWindowRect(g, &r); MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(g, MONITOR_DEFAULTTOPRIMARY), &mi); int sh = mi.rcWork.bottom - mi.rcWork.top, sw = mi.rcWork.right - mi.rcWork.left, h = min(max((int)(sh * .78f), 600), sh), w = min(h * 4 / 3, sw); h = w * 3 / 4; d_w = w; d_h = h;
-            int x = mi.rcWork.left + (sw - w) / 2, y = mi.rcWork.top + (sh - h) / 2; d_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"GUVR_Desk", L"GUVR", WS_POPUP, x, y, w, h, 0, 0, c.hInstance, 0); if (!d_wnd) { Log("menu window: error %lu", GetLastError()); d_on = false; continue; }
+            int x = mi.rcWork.left + (sw - w) / 2, y = mi.rcWork.top + (sh - h) / 2; d_wnd = CreateWindowExW((on == 2 ? WS_EX_TRANSPARENT : 0) | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"GUVR_Desk", L"GUVR", WS_POPUP, x, y, w, h, 0, 0, c.hInstance, 0); if (!d_wnd) { Log("menu window: error %lu", GetLastError()); d_on = 0; continue; } made = on;
             BITMAPINFO bi{}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, 0, 0); SelectObject(dc, dib); seen = 0; shown = false;
         }
         if (!on && d_wnd) { DestroyWindow(d_wnd); d_wnd = 0; if (dib) { DeleteDC(dc); dc = CreateCompatibleDC(0); DeleteObject(dib); dib = 0; } d_drag = d_down = d_in = false; }
-        if (!on) { Sleep(50); continue; } ClipCursor(nullptr);
+        if (!on) { Sleep(50); continue; } if (on == 1) ClipCursor(nullptr);
         if (m_have && m_count != seen) {
             seen = m_count; std::vector<DWORD> p; EnterCriticalSection(&m_cs); p = m_pix; LeaveCriticalSection(&m_cs); if (p.size() == (size_t)MenuW * MenuH && bits) {
                 for (int y = 0; y < MenuH / 2; y++) for (int x = 0; x < MenuW; x++) std::swap(p[(size_t)y * MenuW + x], p[(size_t)(MenuH - 1 - y) * MenuW + x]); for (auto& q : p) { q = (q & 0xFF00FF00u) | ((q >> 16) & 0xFF) | ((q & 0xFF) << 16); if (DWORD e = q >> 24) if (e > 200) q = (q & 0xFFFFFF) | 0xF6000000u; }
                 Bitmap from(MenuW, MenuH, MenuW * 4, PixelFormat32bppARGB, (BYTE*)p.data()), to(d_w, d_h, d_w * 4, PixelFormat32bppPARGB, (BYTE*)bits); { Graphics g(&to); g.SetCompositingMode(CompositingModeSourceCopy); g.SetInterpolationMode(InterpolationModeHighQualityBicubic); g.SetPixelOffsetMode(PixelOffsetModeHalf); g.DrawImage(&from, Rect(0, 0, d_w, d_h), 0, 0, MenuW, MenuH, UnitPixel); }
-                SIZE s{d_w, d_h}; POINT o{0, 0}; BLENDFUNCTION b{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA}; UpdateLayeredWindow(d_wnd, 0, nullptr, &s, dc, &o, 0, &b, ULW_ALPHA); if (!shown) { shown = true; ShowWindow(d_wnd, SW_SHOWNOACTIVATE); RECT r; GetWindowRect(d_wnd, &r); SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2); }
+                SIZE s{d_w, d_h}; POINT o{0, 0}; BLENDFUNCTION b{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA}; UpdateLayeredWindow(d_wnd, 0, nullptr, &s, dc, &o, 0, &b, ULW_ALPHA); if (!shown) { shown = true; ShowWindow(d_wnd, SW_SHOWNOACTIVATE); RECT r; GetWindowRect(d_wnd, &r); if (on == 1) SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2); }
             }
         }
         MsgWaitForMultipleObjects(0, nullptr, FALSE, 8, QS_ALLINPUT);
     }
 }
-API void guvr_desk(int on) { static bool t; if (on && !t) { t = true; if (HANDLE h = CreateThread(0, 0, DeskThread, 0, 0, 0)) CloseHandle(h); } d_quit = d_click = false; d_wheel = 0; d_on = on != 0; }
+API void guvr_desk(int on) { static bool t; if (on && !t) { t = true; if (HANDLE h = CreateThread(0, 0, DeskThread, 0, 0, 0)) CloseHandle(h); } d_quit = d_click = false; d_wheel = 0; d_on = on; }
 // x, y (1200 x 900), button, wheel. Returns 1 while the mouse is on the window, -1 when it was closed there.
 API int guvr_desk_mouse(float* o) { if (d_quit.exchange(false)) return -1; o[0] = (float)d_x; o[1] = (float)d_y; bool c = d_click.exchange(false); o[2] = d_down || c ? 1.f : 0.f; o[3] = d_wheel.exchange(0) / 120.f; return d_in ? 1 : 0; }
 // render thread
@@ -95,7 +95,7 @@ static ID3D11Texture2D* MenuPicture() {
     if (!m_have) return nullptr; ComPtr<ID3D11Device> d; if (m_tex) m_tex->GetDevice(&d); if (!m_tex || d != g_dev) { m_tex.Reset(); CD3D11_TEXTURE2D_DESC td(DXGI_FORMAT_R8G8B8A8_UNORM, MenuW, MenuH, 1, 1, D3D11_BIND_SHADER_RESOURCE); if (FAILED(g_dev->CreateTexture2D(&td, 0, &m_tex))) return nullptr; m_fresh = true; }
     if (m_fresh.exchange(false)) { EnterCriticalSection(&m_cs); if (!m_pix.empty()) g_ctx->UpdateSubresource(m_tex.Get(), 0, nullptr, m_pix.data(), MenuW * 4, 0); LeaveCriticalSection(&m_cs); } return m_tex.Get();
 }
-static void MenuDot(ID3D11RenderTargetView* v, int w, int h) {
-    int d = m_dot; if (d < 0) return; float x = g_off + (d & 0xFFFF) * (w / 1200.f), y = g_off + (d >> 16) * (h / 900.f);
+static void MenuDot(ID3D11RenderTargetView* v, int w, int h, int ox, int oy, bool up) {   // up: the picture lies there bottom up
+    int d = m_dot; if (d < 0) return; float x = ox + (d & 0xFFFF) * (w / 1200.f), y = (d >> 16) * (h / 900.f); y = oy + (up ? h - y : y);
     for (int ring = 0; ring < 2; ring++) { float r = max(3.f, min(90.f, (ring ? .9f : 1.3f) * m_dotR * (h / 900.f))); const float c[2][4] = {{0, 0, 0, 1}, {.25f, .7f, 1, 1}}; D3D11_RECT l[128]; int n = 0; for (float t = -r; t < r && n < 128; t += 1.5f) { float s = sqrtf(max(0.f, r * r - t * t)); l[n++] = {(LONG)(x - s), (LONG)(y + t), (LONG)(x + s), (LONG)(y + t + 1.5f)}; } g_ctx1->ClearView(v, c[ring], l, n); }
 }

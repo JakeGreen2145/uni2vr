@@ -114,6 +114,12 @@ namespace GUVR
         {
             if (open && desk) return; desk = true; Mouse.Desk = true; mouseRules = true; deskMoved = Time.unscaledTime; if (!open) Open(); Native.guvr_desk(1); Mouse.Free(); Native.guvr_log("menu on the monitor");
         }
+        // Opened in the headset: the picture for the game's window carries the menu too. Where the core cannot make that picture (Direct3D 9, Unity 4) a window shows it, for the eyes only: the mouse goes through it.
+        bool shown; float shownAt; public void OnMonitor(bool inPicture)
+        {
+            if (!open || desk || inPicture) { if (shown && !desk) Native.guvr_desk(0); shown = false; shownAt = Time.unscaledTime + .3f; return; }
+            if (!shown && Time.unscaledTime > shownAt) { shown = true; Native.guvr_desk(2); }
+        }
         void Open()
         {
             open = true; byPad = false; padWas = -1; list = null; drag = null; seen = null; resetAsked = quitAsked = byTrigger = grabbed = dragBar = false; Native.guvr_menu_open(); Layout(); toast = null; held = true; for (int i = 0; i < was.Length; i++) was[i] = true;

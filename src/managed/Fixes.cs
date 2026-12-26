@@ -37,6 +37,7 @@ namespace GUVR
         GiantWeapons,        // weapons built many times too large far in front of the camera become as large as a hand holds them (Slime Rancher)
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
         HeadlessBones,       // a figure without a bone called head: the bone that carries its eyes, or the last one of the neck (Phoning Home, robot)
+        LooseThings,         // things the game draws with a camera of their own, but that stand in the room, are no weapon (Doorways: torches, gates, runes)
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)
         HelperCameras,       // cameras that prepare pictures for the main camera look where the head looks
         HideBySkin,          // hiding the body takes off its materials instead of switching it off, the game does not notice

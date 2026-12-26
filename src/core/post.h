@@ -50,7 +50,7 @@ static const char* kPost =
 "float3 lin(float3 c){return c<=0.04045?c/12.92:pow(abs(c+0.055)/1.055,2.4);}\n"
 "float4 merge(V i):SV_Target{float4 b=t0.SampleLevel(LS,i.u,0);float a=b.a;if(K.y>.5){float3 w=t1.SampleLevel(LS,i.u,0).rgb;a=1-dot(saturate(w-b.rgb),.33334);a=a<.012?0:a;}if(K.z>.5){float4 g=t2.SampleLevel(LS,i.u,0);float q=saturate(max(g.a,max(g.r,max(g.g,g.b))));b.rgb=b.rgb*(a>0)*(1-q)+g.rgb;a=1-(1-a)*(1-q);}float3 c=K.x>.5?lin(saturate(b.rgb)):b.rgb;return float4(c*(a>0),a);}\n"
 // the window on the desktop: the left eye, cut to the shape of the window, with the panel laid over it
-"float4 mirror(V i):SV_Target{float3 e=t0.SampleLevel(LS,float2(i.u.x,.5+(i.u.y-.5)*M.x),0).rgb;if(K.x>.5)e=lin(saturate(e));float4 p=K.z>.5?t1.SampleLevel(LS,i.u,0):0;float3 c=saturate(e)*(1-p.a)+p.rgb;if(K.y>.5)c=c<=.0031308?c*12.92:1.055*pow(abs(c),1/2.4)-.055;return float4(c,1);}\n"
+"float4 mirror(V i):SV_Target{float3 e=t0.SampleLevel(LS,float2(i.u.x,.5+(i.u.y-.5)*M.x),0).rgb;if(K.x>.5)e=lin(saturate(e));float4 p=K.z>.5?t1.SampleLevel(LS,i.u,0):0;float3 c=saturate(e)*(1-p.a)+p.rgb;if(K.w>.5){float2 q=(i.u-.5)/M.yz+.5;if(all(q>0)&&all(q<1)){float4 m=t2.SampleLevel(LS,q,0);c=lerp(c,lin(m.rgb),m.a);}}if(K.y>.5)c=c<=.0031308?c*12.92:1.055*pow(abs(c),1/2.4)-.055;return float4(c,1);}\n"
 "float4 panel(V i):SV_Target{float2 c=abs(i.u-.5-M.xy)*float2(K.w,1);if(max(c.x,c.y)<K.z)return 0;return t0.SampleLevel(LS,float2(i.u.x,1-i.u.y),0);}\n"
 "float4 probe(V i):SV_Target{float m=0;float2 q=floor(i.p.xy);[loop]for(int y=0;y<8;y++)[loop]for(int x=0;x<8;x++){float2 o=((q+(float2(x,y)+.5)/8)/32-.5)*.5;m=max(m,t0.SampleLevel(LS,.5+o/float2(K.w,1),0).a);}return m;}\n"
 "V vicon(uint i:SV_VertexID){V o;float2 q=float2((i==1||i==2||i==4)?1:-1,(i==2||i==4||i==5)?1:-1);o.p=C+X*q.x*A.x+Y*q.y*A.x;o.p.z=o.p.w*.5;o.u=.5+A.zw+q*A.x/float2(A.y,1);return o;}\n"
@@ -115,10 +115,14 @@ static bool MergeUi(ID3D11Texture2D* b, ID3D11Texture2D* w, ID3D11Texture2D* g) 
     bool gm, g2; auto vb = ViewOf(b, gm); ComPtr<ID3D11ShaderResourceView> vw; if (w) vw = ViewOf(w, g2); ComPtr<ID3D11ShaderResourceView> vg; if (g) vg = ViewOf(g, g2); if (!vb) return false; float cb[8] = {1.f / g_uiW, 1.f / g_uiH, (float)g_uiW, (float)g_uiH, gm ? 1.f : 0.f, vw ? 1.f : 0.f, vg ? 1.f : 0.f, (float)g_uiW / g_uiH}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0);
     Pass(p_merge.Get(), {vb.Get(), vw.Get(), vg.Get()}, g_ui.rtvS.Get(), g_uiW, g_uiH); g_uiMip = true; return g_uiOk = true;
 }
-static void DrawMirror(ID3D11Texture2D* to, ID3D11Texture2D* eye, bool ui) {
+static void MenuDot(ID3D11RenderTargetView* v, int w, int h, int ox, int oy, bool up);
+// menu: our own menu, as large as the window allows, in its middle
+static void DrawMirror(ID3D11Texture2D* to, ID3D11Texture2D* eye, bool ui, ID3D11Texture2D* menu) {
     if (!to || !eye || g_postState != 2) return; D3D11_TEXTURE2D_DESC d, e; to->GetDesc(&d); eye->GetDesc(&e); DXGI_FORMAT f = d.Format; bool enc = f == DXGI_FORMAT_R8G8B8A8_UNORM || f == DXGI_FORMAT_B8G8R8A8_UNORM, gm; if (f == DXGI_FORMAT_R8G8B8A8_TYPELESS) f = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; else if (f == DXGI_FORMAT_B8G8R8A8_TYPELESS) f = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
     CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, f); ComPtr<ID3D11RenderTargetView> v; auto s = ViewOf(eye, gm); if (!s || FAILED(g_dev->CreateRenderTargetView(to, &rd, &v))) return; ui = ui && g_uiOk;
-    float cut = (float)d.Height / d.Width * e.Width / e.Height, cb[8] = {cut < 1 ? cut : 1, 0, 0, 0, gm ? 1.f : 0.f, enc ? 1.f : 0.f, ui ? 1.f : 0.f, 0}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Pass(p_mirror.Get(), {s.Get(), ui ? g_ui.srvS.Get() : nullptr}, v.Get(), d.Width, d.Height);
+    float cut = (float)d.Height / d.Width * e.Width / e.Height, mh = min(d.Height * .86f, d.Width * .86f * .75f), mw = mh / .75f; bool mg; ComPtr<ID3D11ShaderResourceView> ms; if (menu) ms = ViewOf(menu, mg);
+    float cb[8] = {cut < 1 ? cut : 1, mw / d.Width, mh / d.Height, 0, gm ? 1.f : 0.f, enc ? 1.f : 0.f, ui ? 1.f : 0.f, ms ? 1.f : 0.f}; g_ctx->UpdateSubresource(g_cb.Get(), 0, nullptr, cb, 0, 0); Pass(p_mirror.Get(), {s.Get(), ui ? g_ui.srvS.Get() : nullptr, ms.Get()}, v.Get(), d.Width, d.Height);
+    if (ms) MenuDot(v.Get(), (int)mw, (int)mh, (int)((d.Width - mw) / 2), (int)((d.Height - mh) / 2), true);
 }
 // Crosshairs, hands, frames around a held thing: whatever stands by itself in the very middle of the panel. Looks for an empty ring around it, so a line of text that merely crosses the middle stays whole.
 static Tmp g_pr; static ComPtr<ID3D11Texture2D> g_prS[3]; static unsigned g_prN; static int g_prSeen;

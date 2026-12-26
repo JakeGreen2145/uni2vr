@@ -77,6 +77,8 @@
 - Scenery no longer moves along with the view in some games.
 - Distant objects stay visible and detailed longer in games with a narrow field of view.
 - Weapons return to the hand after being lowered. Vehicle interiors are no longer mistaken for weapons.
+- Things in the room are no longer mistaken for weapons and stay out of the hand (e.g. torches and gates in Doorways: Holy Mountains of Flesh).
+- The in-game menu is also visible on the monitor when it was opened in the headset.
 - Oversized weapons in the hand are scaled correctly (e.g. Slime Rancher).
 - The desktop window shows the picture with the menu instead of staying black in some games.
 - HUD stays transparent in games with their own fog effects. Menus drawn by a game's own script appear in the headset.
