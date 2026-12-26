@@ -286,15 +286,15 @@ namespace GUVR.App
         void Import() { using (OpenFileDialog d = new OpenFileDialog { Filter = Lang.T("Uni2VR profile") + " (*.ini)|*.ini", Multiselect = true, Title = Lang.T("Import Profiles") }) if (d.ShowDialog(this) == DialogResult.OK) ImportFiles(d.FileNames); }
         void ImportFiles(string[] files)
         {
-            foreach (string s in files)
+            bool done = false; foreach (string s in files)
             {
                 string to = Profiles.Import(s); if (string.Equals(Path.GetFullPath(s), to, StringComparison.OrdinalIgnoreCase)) continue;
                 string made = Profiles.VersionOf(s), file = Path.GetFileName(s);
                 if (made == null) { MessageBox.Show(this, Lang.F("{0} is not a Uni2VR profile.", file), "Uni2VR", MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
                 if (!Options.SameRelease(made) && MessageBox.Show(this, Lang.F("{0} was made with Uni2VR {1}, this is {2}. Some settings may be missing or act differently. Import it anyway?", file, Options.NameOf(made), Options.Named), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) continue;
-                if (File.Exists(to) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", Path.GetFileNameWithoutExtension(s)), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(s, to, true); File.SetLastWriteTime(to, DateTime.Now);
+                if (File.Exists(to) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", Path.GetFileNameWithoutExtension(s)), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(s, to, true); File.SetLastWriteTime(to, DateTime.Now); done = true;
             }
-            Fill();
+            Fill(); if (done && now == null) { waitUntil = DateTime.Now.AddSeconds(30); Show(Fg, Lang.T("Profile imported"), Lang.T("The game itself has to be installed. Then choose it in the list and press Start in VR."), null, null); }
         }
         void Export() { string k = Sel; if (k == null) return; using (SaveFileDialog d = new SaveFileDialog { Filter = Lang.T("Uni2VR profile") + " (*.ini)|*.ini", FileName = k + ".ini", Title = Lang.T("Export Profile (keep the file name)") }) if (d.ShowDialog(this) == DialogResult.OK) File.Copy(Profiles.Of(k), d.FileName, true); }
         void Remove() { string k = Sel; if (k == null || MessageBox.Show(this, Lang.F("Delete the profile {0}? The defaults then apply to the game again.", Ini.For(k).Get("GameTitle") ?? k), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return; Profiles.Delete(k); Fill(); }

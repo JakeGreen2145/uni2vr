@@ -2,7 +2,7 @@
 
 **New**
 - The filter box understands Ctrl + Backspace.
-- Import checks the file: it asks before taking a profile made with another release (e.g. Mingo) and refuses files that are no profile.
+- Import checks the file: it asks before taking a profile made with another release (e.g. Mingo) and refuses files that are no profile. Afterwards it reminds you that the game has to be installed.
 - New setting Aim Beam and Dot: hides beam and dot while pointing at the game's menus.
 - Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Replaces the "Playable" rating.
 - Add a game by its EXE, or start it flat without VR.
