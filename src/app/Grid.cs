@@ -27,8 +27,8 @@ namespace GUVR.App
     {
         public readonly List<Entry> Rows = new List<Entry>(); public string AllGames = "All Games (Default)"; public string[] Heads = { "", "Game", "Diagnosis", "Modified" };
         string tipNow, tipShown; public event Action Picked, Started; public event Action<string[]> Dropped;
-        int sort = 3, hover = -1, hoverCol = -1, sizing = -1; bool desc = true; float scroll, k = 1, playW = 96, timeW = 128, sizeFrom, sizeAt; Entry chosen; bool bar; float barAt;
-        public Grid() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true); AllowDrop = true; string s = Ini.Global.Get("ProfileSort") ?? "3d"; int n; if (int.TryParse(s.Substring(0, 1), out n)) sort = n; desc = s.EndsWith("d"); string[] w = (Ini.Global.Get("ProfileCols") ?? "").Split(','); float a, b; if (w.Length == 2 && float.TryParse(w[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out a) && float.TryParse(w[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out b)) { playW = a; timeW = b; } }
+        int sort = 3, hover = -1, hoverCol = -1, sizing = -1; bool desc = true, favs; float scroll, k = 1, playW = 96, timeW = 128, sizeFrom, sizeAt; Entry chosen; bool bar; float barAt;
+        public Grid() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true); AllowDrop = true; string s = Ini.Global.Get("ProfileSort") ?? "3d"; int n; if (int.TryParse(s.Substring(0, 1), out n)) sort = n; desc = s.Length < 2 || s[1] == 'd'; favs = sort == 0 || s.EndsWith("*"); if (sort == 0) { sort = 3; desc = true; } string[] w = (Ini.Global.Get("ProfileCols") ?? "").Split(','); float a, b; if (w.Length == 2 && float.TryParse(w[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out a) && float.TryParse(w[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out b)) { playW = a; timeW = b; } }
         float HeadH { get { return 28 * k; } } float RowH { get { return 30 * k; } } float StarW { get { return 34 * k; } } float PlayW { get { return playW * k; } } float TimeW { get { return timeW * k; } }
         float Room { get { return Math.Max(0, (Shown().Count) * RowH - (Height - HeadH)); } }
         public string Selected { get { return chosen == null ? null : chosen.Key; } }
@@ -38,8 +38,8 @@ namespace GUVR.App
         {
             IEnumerable<Entry> p = Rows.Where(r => r.Key != null);
             if (filter != "") p = p.Where(r => r.Title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 || (r.File ?? "").IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0);
-            Func<Entry, IComparable> by = sort == 0 ? (Func<Entry, IComparable>)(r => r.Fav) : sort == 1 ? r => r.Title.ToLowerInvariant() : sort == 2 ? (Func<Entry, IComparable>)(r => r.Runs == 0 && r.Issues.Count == 0 ? -1000 : r.Runs * 100 - r.Issues.Count) : r => r.Changed;
-            p = desc ? p.OrderByDescending(by).ThenBy(r => r.Title) : p.OrderBy(by).ThenBy(r => r.Title); return Rows.Where(r => r.Key == null).Concat(p).ToList();
+            Func<Entry, IComparable> by = sort == 1 ? (Func<Entry, IComparable>)(r => r.Title.ToLowerInvariant()) : sort == 2 ? (Func<Entry, IComparable>)(r => r.Runs == 0 && r.Issues.Count == 0 ? -1000 : r.Runs * 100 - r.Issues.Count) : r => r.Changed;
+            p = desc ? p.OrderByDescending(by).ThenBy(r => r.Title) : p.OrderBy(by).ThenBy(r => r.Title); if (favs) p = p.OrderByDescending(r => r.Fav); /* keeps the order within both groups */ return Rows.Where(r => r.Key == null).Concat(p).ToList();
         }
         // only the profiles whose name or ini file contains this text; the default row always stays
         string filter = "";
@@ -70,9 +70,9 @@ namespace GUVR.App
                 Theme.Stroke(g, pb, r.Runs > 0 ? tint : ph ? Theme.Accent : Theme.Line, 4 * k); Theme.Text(g, r.Runs > 0 ? Lang.T(Diagnosis.Runs[r.Runs - 1]) + (bad > 0 ? "  (" + bad + ")" : "") : bad == 0 ? "–" : bad == 1 ? Lang.T("1 problem") : Lang.F("{0} problems", bad), small, pb, r.Runs + bad > 0 ? Theme.Fg : Theme.Dim, Theme.Center);
                 Theme.Text(g, r.Changed.ToString("g"), small, Col(3, y, RowH), Theme.Dim, Theme.Left);
             }
-            if (tipNow != tipShown) { tipShown = tipNow; Theme.Tip.SetToolTip(this, tipNow); }
+            if (hover == -2 && hoverCol == 0) tipNow = Lang.T("Favorites on top"); if (tipNow != tipShown) { tipShown = tipNow; Theme.Tip.SetToolTip(this, tipNow); }
             g.ResetClip(); using (Brush b = new SolidBrush(Theme.Surface)) g.FillRectangle(b, 0, 0, Width, HeadH); using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, 8 * k, HeadH - 1, Width - 8 * k, HeadH - 1);
-            for (int c = 0; c < 4; c++) { RectangleF h = Col(c, 0, HeadH); string t = c == 0 ? "★" : Lang.T(Heads[c]); if (c == sort) t += desc ? "  ▾" : "  ▴"; bool hh = hover == -2 && hoverCol == c; Theme.Text(g, t, bold, c == 2 ? new RectangleF(h.X + 12 * k, 0, h.Width, HeadH) : h, c == sort || hh ? Theme.Fg : Theme.Dim, c == 0 ? Theme.Center : Theme.Left); }
+            for (int c = 0; c < 4; c++) { RectangleF h = Col(c, 0, HeadH); string t = c == 0 ? favs ? "★" : "☆" : Lang.T(Heads[c]); if (c == sort) t += desc ? "  ▾" : "  ▴"; bool hh = hover == -2 && hoverCol == c; Theme.Text(g, t, c == 0 ? star : bold, c == 2 ? new RectangleF(h.X + 12 * k, 0, h.Width, HeadH) : h, c == 0 && favs ? Color.FromArgb(232, 178, 40) : c == sort || hh ? Theme.Fg : Theme.Dim, c == 0 ? Theme.Center : Theme.Left); }
             if (Room > 0) { float all = Height - HeadH, h = Math.Max(24 * k, all * all / (all + Room)), y = HeadH + scroll / Room * (all - h); Theme.Fill(g, new RectangleF(Width - 9 * k, y, 5 * k, h), bar ? Theme.Accent : Theme.Track, 2.5f * k); }
             small.Dispose(); bold.Dispose(); star.Dispose();
         }
@@ -93,7 +93,7 @@ namespace GUVR.App
             base.OnMouseDown(e); Focus(); if (e.Button != MouseButtons.Left) return;
             if (e.X > Width - 12 * k && Room > 0 && e.Y > HeadH) { float all = Height - HeadH, h = Math.Max(24 * k, all * all / (all + Room)), y = HeadH + scroll / Room * (all - h); barAt = e.Y >= y && e.Y <= y + h ? e.Y - y : h / 2; bar = true; return; }
             int edge = EdgeAt(e.X, e.Y); if (edge > 0) { sizing = edge; sizeFrom = e.X; sizeAt = edge == 1 ? playW : timeW; return; }
-            int r = RowAt(e.Y), c = ColAt(e.X); if (r == -2) { if (c < 0) return; if (sort == c) desc = !desc; else { sort = c; desc = c != 1; } Ini f = Ini.Global; f.Set("ProfileSort", sort + (desc ? "d" : "a")); f.Save(); Invalidate(); return; }
+            int r = RowAt(e.Y), c = ColAt(e.X); if (r == -2) { if (c < 0) return; if (c == 0) favs = !favs; else if (sort == c) desc = !desc; else { sort = c; desc = c != 1; } Ini f = Ini.Global; f.Set("ProfileSort", sort + (desc ? "d" : "a") + (favs ? "*" : "")); f.Save(); Invalidate(); return; }
             if (r < 0) return; Entry x = Shown()[r];
             if (x.Key != null && c == 0) { x.Fav = !x.Fav; Library.Set(x.Key, "Favorite", x.Fav ? "1" : null); Invalidate(); return; }
             float y0 = HeadH + r * RowH - scroll; if (x.Key != null && c == 2 && PlayBox(y0).Contains(e.Location)) { if (chosen != x) { chosen = x; Picked?.Invoke(); } Diagnose(x, PlayBox(y0)); return; }

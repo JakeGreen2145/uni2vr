@@ -2,6 +2,7 @@
 
 **New**
 - The filter box understands Ctrl + Backspace.
+- The star at the top of the profile list keeps the favorites on top, with every sorting.
 - A Buy me a coffee button at the top of the window.
 - Profiles of earlier versions are brought up to date by themselves, also on import. A backup goes to the backup folder first.
 - Import checks the file: it asks before taking a profile made with a newer version and refuses files that are no profile. Afterwards it reminds you that the game has to be installed.
