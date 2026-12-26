@@ -183,7 +183,7 @@ namespace GUVR.App
         void Found(Game g)
         {
             now = g; error = null; said = null; if (g == null) return; foundAt = DateTime.Now; watch = Proc.Watch(g.Pid); Engine.Log("game found: " + g.Name + " (" + g.Exe + "), pid " + g.Pid + ", Unity " + g.Unity + ", " + g.State + (g.StoreApp == "" ? "" : ", store app " + g.StoreApp) + (wanted == g.Key ? ", VR was asked for" : ""));
-            if (flatAsked) { flatAsked = false; flatPid = g.Pid; } if (g.Ok) Remember(g); Select(g.Key);
+            if (flatAsked) { flatAsked = false; flatPid = g.Pid; } /* a game with VR of its own gets a profile only when the player injects it all the same */ bool has = File.Exists(Profiles.Of(g.Key)); if (g.Ok && (!g.Vr || has || wanted == g.Key)) { Remember(g); has = true; } if (has) Select(g.Key);
         }
         // the profile: created the first time a game is seen
         static void Remember(Game g) { Ini f = Ini.For(g.Key); if (f.Get("GameTitle") == g.Name && f.Get("GameExe") == g.Exe && (g.StoreApp == "" || f.Get("StoreApp") == g.StoreApp)) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); if (g.AppId != "") f.Set("SteamAppId", g.AppId); if (g.StoreApp != "") f.Set("StoreApp", g.StoreApp); f.Save(); ProfileText.One(g.Key); }

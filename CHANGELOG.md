@@ -79,6 +79,7 @@
 - Weapons return to the hand after being lowered. Vehicle interiors are no longer mistaken for weapons.
 - Things in the room are no longer mistaken for weapons and stay out of the hand (e.g. torches and gates in Doorways: Holy Mountains of Flesh).
 - The in-game menu is also visible on the monitor when it was opened in the headset.
+- Menus, subtitles and title cards appear in games that put their picture together by script (e.g. Gone Home).
 - Oversized weapons in the hand are scaled correctly (e.g. Slime Rancher).
 - The desktop window shows the picture with the menu instead of staying black in some games.
 - HUD stays transparent in games with their own fog effects. Menus drawn by a game's own script appear in the headset.
@@ -96,6 +97,7 @@
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 
 **Changed**
+- Games with VR of their own no longer get a profile just by running.
 - Versions have names now: 1.16 is Mingo, 1.32 is Rudolf.
 - A profile contains every setting, plus rating, problems, and the Unity and Uni2VR versions it was used with. All profiles lie side by side as `<game exe>.ini`.
 - A change for all games also reaches profiles that still had the general value.

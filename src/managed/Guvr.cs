@@ -880,10 +880,18 @@ namespace GUVR
         bool ScriptDrawn(Camera c) { int f; return c != null && !c.enabled && scriptDrawn.TryGetValue(c, out f) && Time.frameCount - f < 10 && c.gameObject.activeInHierarchy; }
         // Nothing in the world to draw: then nobody but the game's script draws such a camera, and its menu went to the window alone (title of Gone Home). It is drawn once more, to the panel.
         readonly Dictionary<Camera, int> handSeen = new Dictionary<Camera, int>(); bool handOurs, handTold;
+        // Often that camera is empty itself: its script draws the real menu cameras straight to the window. Those are the ones the panel needs.
+        readonly List<Camera> handInner = new List<Camera>(), handNow = new List<Camera>();
+        // a camera that sees nothing at all and is drawn by hand: its script puts the whole picture together out of cameras that are switched off, in the world too (Gone Home)
+        int composedAt = -99; bool Composed { get { return Time.frameCount - composedAt <= 3; } }   // in the world that happens in the middle of the main camera, so while the eyes are drawn
+        // the thing in the player's hand has a camera of its own there: it belongs to the eyes
+        bool InnerHand(Camera c) { return c != null && !c.enabled && !c.orthographic && c.cullingMask != 0 && !IsUi(c) && c.targetTexture == null && c != uiCam && c != waker && c.clearFlags == CameraClearFlags.Depth; }
+        bool InnerMenu(Camera c) { return c != null && !c.enabled && c.orthographic && c.cullingMask != 0 && c.targetTexture == null && c != uiCam && c != waker && (c.clearFlags == CameraClearFlags.Depth || c.clearFlags == CameraClearFlags.Nothing); }
         bool HandMenu(RenderTexture to, Color ground, bool first)
         {
-            if (world.Count > 0 || byHand.Count == 0 || !Fixes.On(Fix.HandMenu)) return first;
-            foreach (Camera c in byHand)
+            if (byHand.Count == 0 || world.Count > 0 && !Composed || !Fixes.On(Fix.HandMenu)) { if (handInner.Count > 0) handInner.Clear(); return first; }
+            handNow.Clear(); foreach (Camera c in handInner) { int n; if (InnerMenu(c) && c.gameObject.activeInHierarchy && handSeen.TryGetValue(c, out n) && Time.frameCount - n <= 3) handNow.Add(c); } if (handNow.Count == 0) { if (world.Count > 0) return first; handNow.AddRange(byHand); } else handNow.Sort(delegate(Camera a, Camera b) { return a.depth.CompareTo(b.depth); });
+            foreach (Camera c in handNow)
             {
                 int f; if (c == null || c.enabled || !handSeen.TryGetValue(c, out f) || Time.frameCount - f > 3) continue; if (!handTold) { handTold = true; Fixes.May(Fix.HandMenu, c.name); }
                 CameraClearFlags cf = c.clearFlags; Color bg = c.backgroundColor; bool hdr = hdrProp != null && (bool)hdrProp.GetValue(c, null), ms = allowMsaa != null && (bool)allowMsaa.GetValue(c, null); RenderTexture was = c.targetTexture;
@@ -892,8 +900,14 @@ namespace GUVR
             }
             return first;
         }
-        int leaks; bool rectFails; public void SeenRendering(Camera c) { if (handOurs) return; if (c != null && !rendering && byHand.Count > 0 && byHand.Contains(c)) handSeen[c] = Time.frameCount; if (c != null && !c.enabled && !rendering && c != waker && c != uiCam) ScriptDraws(c); if (rendering && !twinDraw) { Twins.Inside(c); InnerFit(c); } if (c == waker) { if (c != null) WakeCams(); return; } if (byRect && !rendering && paused.Contains(c) && ++leaks > 3 && !rectFails) { rectFails = true; Log("this Unity draws cameras without a picture area, they are switched off instead"); } if (c.enabled || c == uiCam || c.targetTexture != null || !PureUi(c) || paused.Contains(c) || world.Exists(delegate(Shot s) { return s.cam == c; }) || byHand.Contains(c)) return; byHand.Add(c); Log("UI camera drawn by hand: " + c.name); }
-        void FindIdleCams() { foreach (Camera c in FindObjectsOfType<Camera>()) if (!c.enabled && c != uiCam && c.targetTexture == null && PureUi(c)) Hook(c); byHand.RemoveAll(delegate(Camera c) { return c == null; }); }
+        void SeenInner(Camera c)
+        {
+            if (byHand.Contains(c)) { if (c.cullingMask == 0) composedAt = Time.frameCount; return; } if (world.Count > 0 && !Composed || !Fixes.On(Fix.HandMenu)) return;   // whatever we draw ourselves has a picture of ours as its target
+            if (InnerMenu(c)) { handSeen[c] = Time.frameCount; if (!handInner.Contains(c)) { handInner.Add(c); Log("menu camera drawn by the game's script: " + c.name); } }
+            else if (world.Count > 0 && InnerHand(c)) { if (!scriptDrawn.ContainsKey(c)) Log("camera for things in the hand drawn by the game's script: " + c.name); scriptDrawn[c] = Time.frameCount; }
+        }
+        int leaks; bool rectFails; public void SeenRendering(Camera c) { if (handOurs) return; if (byHand.Count > 0 && c != null && !c.enabled) SeenInner(c); if (c != null && !rendering && byHand.Count > 0 && byHand.Contains(c)) handSeen[c] = Time.frameCount; if (c != null && !c.enabled && !rendering && c != waker && c != uiCam) ScriptDraws(c); if (rendering && !twinDraw) { Twins.Inside(c); InnerFit(c); } if (c == waker) { if (c != null) WakeCams(); return; } if (byRect && !rendering && paused.Contains(c) && ++leaks > 3 && !rectFails) { rectFails = true; Log("this Unity draws cameras without a picture area, they are switched off instead"); } if (c.enabled || c == uiCam || c.targetTexture != null || !PureUi(c) || paused.Contains(c) || world.Exists(delegate(Shot s) { return s.cam == c; }) || byHand.Contains(c)) return; byHand.Add(c); Log("UI camera drawn by hand: " + c.name); }
+        void FindIdleCams() { foreach (Camera c in FindObjectsOfType<Camera>()) if (!c.enabled && c != uiCam && c.targetTexture == null && (PureUi(c) || byHand.Count > 0 && (world.Count == 0 || Composed) && (InnerMenu(c) || InnerHand(c)))) Hook(c); byHand.RemoveAll(delegate(Camera c) { return c == null; }); }
         void ByHand(RenderTexture t) { foreach (Camera c in byHand) if (c != null && !c.enabled) c.targetTexture = t; }
         // must stay the last component of the camera
 #if IL2CPP
