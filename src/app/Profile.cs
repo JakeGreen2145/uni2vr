@@ -197,7 +197,7 @@ namespace GUVR.App
 
         public Profile(Func<string> selected, string text)
         {
-            sel = selected; View.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.AutoSize)); View.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 58)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            sel = selected; View.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.AutoSize)); View.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 76)); View.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             title.AutoSize = true; title.Font = new Font(Lang.Font, 13); title.ForeColor = Theme.Fg; title.Margin = new Padding(0, 0, 0, 6); View.Controls.Add(title, 0, 0);
             Panel body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) }; body.Controls.Add(sheet); body.Controls.Add(manual); View.Controls.Add(body, 0, 1);
             sheet.Font = new Font(Lang.Font, 9.25f); sheet.Help += s => help.Text = s; sheet.Put = (k, v) => { Put(k, v); Load(); }; sheet.Own = i => sel() != null && i.Keys.Any(k => own.Get(k) != null && !ProfileText.Same(own.Get(k), ProfileText.General(k, x => rule == null ? null : rule.Get(x), all))); sheet.Undo = i => { foreach (string k in i.Keys) Bind.Assign(k, null, Put); Load(); };

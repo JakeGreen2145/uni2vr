@@ -9,6 +9,7 @@
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
 - New settings: Hide Player Body, Pointer Speed, Contrast, Fix Clipping Objects (against objects popping in and out), Wide Field of View and View Distance (all off by default), Right Stick (turn, or leave it to the game).
 - New settings for a higher frame rate, in the Display group (all off by default): Skip Unseen Edge (up to a third fewer pixels), Occlusion Culling, Shadows (game, reduced, off) and Foveated Rendering (NVIDIA GTX 16 and RTX).
+- The help text of the display options says whether they help when CPU or GPU is orange.
 - Supersampling is gone from Anti-Aliasing. Resolution Scale above 100 % does the same. Profiles that used it now use SMAA.
 - Show FPS also shows how busy CPU and GPU are. The one that limits the frame rate turns orange.
 - The help in the window is up to date: first start, menu with a gamepad, profiles, performance (with a link to OFXR-Bridge, a separate program for extra frames), limits.
