@@ -19,6 +19,7 @@
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
+- New setting Auto Re-Center (off by default): brings you back to the middle if you slowly slide or turn away while playing.
 - Uni2VR offers to restart as administrator if the game runs that way.
 
 **Controls**
@@ -88,6 +89,7 @@
 - Fixed a freeze in Direct3D 9 games that filled their memory (e.g. Shadow Puppeteer).
 - Fixed a crash with SteamVR in games whose own VR is switched on, e.g. by files another VR mod left behind (e.g. Return of the Obra Dinn, Eastshade, Verlet Swing).
 - Fixed a crash while loading in 64-bit games made with Unity 4, once they had filled their lower memory (e.g. Magnetic: Cage Closed).
+- Fixed a loading screen that stayed in the picture in games made with Unity 4 (e.g. Magnetic: Cage Closed).
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 

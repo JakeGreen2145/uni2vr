@@ -368,7 +368,7 @@ namespace GUVR
                     if (Native.guvr_take_recenter() != 0) centerAt = Time.unscaledTime + 0.7f;   // headset put on, or recentered with the Oculus button
                     Count(); if (centerAt > 0 && Time.unscaledTime > centerAt) { centerAt = 0; haveCenter = false; } if (!haveCenter) { Recenter(); if (ctl.menu.open) ctl.menu.Place(); } CheckEyes(); Settle(); Cfg.FlushLater(); RunJobs();
                     Gm.Mark("us: collect"); Collect(); int ms = MainShot(); bool w3 = ms >= 0; if (w3 && main != world[ms].cam) { main = world[ms].cam; ctl.Reset(); sameView = 0; foreach (Job j in jobs) j.next = 0; burst = true; Slow.Forget(); crossAll = null; Person(); }
-                    Level(w3); mainYaw = w3 ? Yaw(world[ms].rot) : 0; if (!ctl.firstPerson && ms >= 0) Body.Watch(ctl.Walking, world[ms].real, Time.unscaledDeltaTime); Gm.Mark("us: controls"); ctl.Update(w3, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, ctl.viewYaw + Mathf.DeltaAngle(centerYaw, RoomYaw(HeadRot(0))), Time.unscaledDeltaTime); Lean(w3, w3 ? world[ms].rot : Quaternion.identity, Time.unscaledDeltaTime); NewInput.Frame(); NewInput.Watch(); NewInput.List(); Rewired.Frame(); FollowHud(); Ears.Place(ms < 0 ? Vector3.zero : bodyOn ? world[ms].pos : world[ms].real, Room() * (Head() - center) * worldScale, ToWorld(HeadRot(0)), bodyOn);
+                    Level(w3); mainYaw = w3 ? Yaw(world[ms].rot) : 0; AutoMid(ms, Time.unscaledDeltaTime); if (!ctl.firstPerson && ms >= 0) Body.Watch(ctl.Walking, world[ms].real, Time.unscaledDeltaTime); Gm.Mark("us: controls"); ctl.Update(w3, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, ctl.viewYaw + Mathf.DeltaAngle(centerYaw, RoomYaw(HeadRot(0))), Time.unscaledDeltaTime); Lean(w3, w3 ? world[ms].rot : Quaternion.identity, Time.unscaledDeltaTime); NewInput.Frame(); NewInput.Watch(); NewInput.List(); Rewired.Frame(); FollowHud(); Ears.Place(ms < 0 ? Vector3.zero : bodyOn ? world[ms].pos : world[ms].real, Room() * (Head() - center) * worldScale, ToWorld(HeadRot(0)), bodyOn);
                     string dbg = Cfg.S("Debug", "0"); if (dbg != "0" && Bare.AnyKeyDown) foreach (KeyCode k in new KeyCode[] { KeyCode.Return, KeyCode.Space, KeyCode.Escape, KeyCode.E, KeyCode.Mouse0, KeyCode.Mouse1, KeyCode.JoystickButton0, KeyCode.JoystickButton7 }) if (Input.GetKeyDown(k)) Log("game sees " + k + (k == KeyCode.Mouse0 ? " at " + Input.mousePosition : "")); if (dbg != "0" && (dbg == "2" || Time.unscaledTime > nextDebug)) { nextDebug = Time.unscaledTime + .5f; Log(ctl.Debug() + (w3 ? " pos " + world[ms].pos.Txt("F2") + " cam " + world[ms].real.Txt("F2") : "") + " W=" + KeyHeld(KeyCode.W) + " Up=" + KeyHeld(KeyCode.UpArrow) + (Mouse.Locked ? " locked" : " free")); }
                     Gm.Mark("us: aim, ui"); Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); bool uiLast = w3 && Quality.Hd && byHand.Count == 0 && Fixes.On(Fix.UiLast); Gm.Mark("us: render ui"); if (!uiLast) RenderUi(); Gm.Mark("us: before eyes");
@@ -522,6 +522,25 @@ namespace GUVR
             if (settlePlay > 12 || !haveCenter || !Fixes.On(Fix.HeadSettles)) return; bool menu = ctl.mode == Controls.Mode.Menu; if (!menu) settlePlay += Time.unscaledDeltaTime; Vector3 h = Head(); if ((h - settleAt).sqrMagnitude > .0036f) { settleAt = h; settleFor = 0; return; }
             settleFor += Time.unscaledDeltaTime; if (settleFor < .8f) return; Vector3 d = h - center; bool aside = menu && d.x * d.x + d.z * d.z > .09f; if (Mathf.Abs(d.y) < .1f && !aside) return;
             if (!Fixes.May(Fix.HeadSettles, "the head came to rest elsewhere")) { settlePlay = 99; return; } Log("head settled, " + d.Txt("F2") + " m from the start"); if (menu) { Recenter(); if (ctl.menu.open) ctl.menu.Place(); } else center.y = uiCenter.y = h.y;
+        }
+        readonly AutoCenter mid = new AutoCenter(); float midGone, midYaw, midLog; Vector3 midAt; void AutoMid(int ms, float dt)
+        {
+            if (!haveCenter || !Cfg.B("AutoCenter", false)) { mid.Reset(); midGone = 0; return; } if (ms < 0) midGone += dt;
+            bool aim = ctl.mode == Controls.Mode.Aim, free = aim && ctl.firstPerson && ctl.hasView && lean == 0; float y = free ? ctl.viewYaw : mainYaw, d = Mathf.DeltaAngle(midYaw, y); Vector3 at = ms < 0 ? midAt : world[ms].real; float way = (at - midAt).magnitude / Mathf.Max(worldScale, .01f); midYaw = y; midAt = at;
+            Vector3 h = Head(); float hy = RoomYaw(HeadRot(0)); if (ms >= 0 && midGone > 1 && !ctl.menu.open && mid.Off(h, hy, center, centerYaw)) { Log("auto re-center: new scene, " + (h - center).Txt("F2") + " m, " + Mathf.DeltaAngle(centerYaw, hy).Txt("F0") + " degrees"); Recenter(); mid.Reset(); } if (ms >= 0) midGone = 0;
+            bool play = ms >= 0 && !ctl.menu.open && ctl.mode != Controls.Mode.Menu && Time.timeScale > 0, moving = play && (way > .3f * dt && way < 1 || Mathf.Abs(d) > 15 * dt && Mathf.Abs(d) < 25);
+            if (!mid.Step(h, hy, center, centerYaw, moving, play && free, play ? d : 0, dt) || !play) return; center += mid.move; uiCenter += mid.move; centerYaw = Mathf.Repeat(centerYaw + mid.turn, 360); if (free) midYaw = ctl.viewYaw = Mathf.Repeat(ctl.viewYaw + mid.turn, 360);
+            if (Time.unscaledTime > midLog) { midLog = Time.unscaledTime + 60; Log("auto re-center: at work"); }
+        }
+        // Unity 4: an image effect on a camera that builds on what is there takes that from the window, where the last loading screen still stands (Magnetic: Cage Closed, colour correction on its HUD camera).
+        class Grab { public MonoBehaviour[] fx; public int at; } readonly Dictionary<int, Grab> grabs = new Dictionary<int, Grab>(); void NoGrab(Camera c)
+        {
+            if (!OnlyEnabled || Solid(c) || !Fixes.On(Fix.PanelNoGrab)) return; int id = c.GetInstanceID(); Grab g; if (!grabs.TryGetValue(id, out g) || Time.frameCount - g.at > 120)
+            {
+                bool first = g == null; List<MonoBehaviour> l = new List<MonoBehaviour>(); foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && Ty.Of(b).GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null) { l.Add(b); if (first) Log("effect off on the HUD camera " + c.name + ": " + Ty.Of(b).Name); }
+                if (grabs.Count > 50) grabs.Clear(); g = new Grab(); g.fx = l.ToArray(); g.at = Time.frameCount; grabs[id] = g;
+            }
+            foreach (MonoBehaviour b in g.fx) if (b != null && b.enabled) b.enabled = false;
         }
         // Small round planets, walking on walls: "up" is where the player's body has its head, not the axis of the world. Everything the view does (level horizon, turning, aiming, walking) counts from there.
         // Only for bodies that make their own gravity and stand tilted for a while; all other games keep the world as it is.
@@ -1206,7 +1225,7 @@ namespace GUVR
                 Camera c = v.isRootCanvas && v.enabled && v.renderMode == RenderMode.ScreenSpaceCamera ? v.worldCamera : null; if (c == null || c == uiCam || canvasCams.Contains(c) || (c.cullingMask & 1) != 0 || (c.cullingMask & UiLayerMask) == 0 || (c.clearFlags != CameraClearFlags.Depth && c.clearFlags != CameraClearFlags.Nothing)) continue;
                 bool model = false; foreach (Renderer r in c.GetComponentsInChildren<Renderer>()) if (r is SkinnedMeshRenderer || r is MeshRenderer) model = true; if (model) continue; canvasCams.Add(c);
                 // bloom and colours on a menu camera turn the clear parts of the panel into a grey sheet
-                /* Unity 4: the same on a HUD camera that builds on what is there. An image effect takes that from the window, where the last loading screen still stands, upside down (Magnetic: Cage Closed) */ if (!IsUi(c) || OnlyEnabled && !Solid(c) && Fixes.On(Fix.PanelNoGrab)) foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled && Ty.Of(b).GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null) { b.enabled = false; Log("effect off on the menu camera: " + Ty.Of(b).Name); }
+                if (!IsUi(c)) foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled && Ty.Of(b).GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null) { b.enabled = false; Log("effect off on the menu camera: " + Ty.Of(b).Name); }
                 if (!saidCams.Contains(c) && !IsUi(c)) { saidCams.Add(c); Log("menu camera goes to the panel: " + c.name); }
             }
         }
@@ -1812,7 +1831,7 @@ namespace GUVR
             List<Camera> flat = flatCams; flat.Clear(); foreach (Camera c in ui) flat.Add(c); bool ours = canvases.Count > 0, stacked = false; if (flat.Count > 0) { if (ours) flat.Add(uiCam); stacked = Fixes.On(Fix.StackedMenus) && Urp.On(flat); } try {
             bool first = film == null; foreach (Camera c in ui)
             {
-                if (stacked && !first) break; CameraClearFlags cf = c.clearFlags; Color bg = c.backgroundColor; bool see = (glass.Contains(c) && Solid(c)) || (first && !Solid(c)), hdr = hdrProp != null && (bool)hdrProp.GetValue(c, null), ms = allowMsaa != null && (bool)allowMsaa.GetValue(c, null); CameraClearFlags on = first || inPicture.Count == 0 ? CameraClearFlags.SolidColor : CameraClearFlags.Depth; first = false;
+                if (stacked && !first) break; NoGrab(c); CameraClearFlags cf = c.clearFlags; Color bg = c.backgroundColor; bool see = (glass.Contains(c) && Solid(c)) || (first && !Solid(c)), hdr = hdrProp != null && (bool)hdrProp.GetValue(c, null), ms = allowMsaa != null && (bool)allowMsaa.GetValue(c, null); CameraClearFlags on = first || inPicture.Count == 0 ? CameraClearFlags.SolidColor : CameraClearFlags.Depth; first = false;
                 RenderTexture home = c.targetTexture, small = home != null && inPicture.Contains(c) ? home : null, own = null; if (small != null) { own = RenderTexture.GetTemporary(small.width, small.height, 24, RenderTextureFormat.ARGB32); if (on == CameraClearFlags.Depth) Bare.Blit(to, own); } // drawn at the size its layout is made for
 #if !IL2CPP
                 if (own != null) own.filterMode = small.filterMode;
