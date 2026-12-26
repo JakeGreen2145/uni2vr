@@ -14,7 +14,7 @@
 - **HUD and menus on a curved panel** that follows your view or stays in the room. In menus the controller is the mouse.
 - **Disturbing effects off**: motion blur, depth of field, film grain, chromatic aberration, vignette, camera shake and more.
 - **Profiles per game**, import/export, favorites and your own playability rating.
-- **In-game menu** in VR (hold both sticks for 0.5 s) and on the monitor (Ins opens, Del closes).
+- **In-game menu** in VR (hold both sticks for 0.3 s) and on the monitor (Ins opens, Del closes).
 - 14 languages: English, German, French, Italian, Spanish, Polish, Romanian, Russian, Portuguese, Turkish, Japanese, Korean, Chinese (simplified and traditional).
 
 ![In-game menu: display and view](images/menu-display.png)

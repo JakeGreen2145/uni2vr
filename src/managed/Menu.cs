@@ -1,4 +1,4 @@
-// In-game settings: a panel of its own in the room, opened by holding both stick clicks for half a second. Every value works at once and is kept per game.
+// In-game settings: a panel of its own in the room, opened by holding both stick clicks for 0.3 seconds. Every value works at once and is kept per game.
 // Only what the pointer is on can be used, with the trigger or A. The list is pushed by pressing on a row name and moving, or with the bar at the side.
 using System;
 using System.Collections.Generic;
@@ -323,7 +323,7 @@ namespace GUVR
                 Item i = foots[n]; float x = FootX(n); bool on = n == ft; Frame(3, n, i, x, FootY, i.kind == Kind.Button ? FootB : FootW, 40, 7); if (i.kind == Kind.Button) { Box(x, FootY, FootB, 40, on ? Acc : Line, 7); Text(x, FootY, FootB, 40, Lang.T(i.label), 18, on ? White : Fg, 1); continue; }
                 bool yes = Index(i) == 1; Box(x, FootY, FootW, 40, on ? 0xF0263550 : 0xC01E222C, 7); Text(x + 12, FootY, FootW - 90, 40, Lang.T(i.label), 18, Changed(i) ? Other : Fg, 0); Switch(x + FootW - 68, FootY + 5, i, yes, on);
             }
-            Text(L + 12, HintY, R - L - 24, 30, Lang.T(byPad ? "D-Pad: move     A: select     B: close     LB / RB: tabs     Right stick: scroll     L3 + R3 (0.5 s): open / close" : mouseRules ? "Mouse button: select     Wheel: scroll     Del / right mouse button: close     Drag title bar: move" : "Trigger / A: select     Sticks: scroll     B: close     RGrip / LGrip: move     LStick + RStick (0.5 s) / Ins, Del: open / close"), 17, Dim, 0);
+            Text(L + 12, HintY, R - L - 24, 30, Lang.T(byPad ? "D-Pad: move     A: select     B: close     LB / RB: tabs     Right stick: scroll     L3 + R3 (0.3 s): open / close" : mouseRules ? "Mouse button: select     Wheel: scroll     Del / right mouse button: close     Drag title bar: move" : "Trigger / A: select     Sticks: scroll     B: close     RGrip / LGrip: move     LStick + RStick (0.3 s) / Ins, Del: open / close"), 17, Dim, 0);
             Native.guvr_menu_end(); Native.guvr_menu_dot(pointing ? px.x : -1, px.y, pointing && Rig.I != null ? Rig.I.MenuDot * 900 : 8);
         }
     }

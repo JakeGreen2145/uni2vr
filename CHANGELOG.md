@@ -22,6 +22,7 @@
 - Uni2VR offers to restart as administrator if the game runs that way.
 
 **Controls**
+- Holding both sticks opens the in-game menu after 0.3 instead of 0.5 seconds.
 - Holding the Menu button of the left controller for 0.3 seconds sends Back (Xbox). A short press is still Start.
 - Keyboard: Ins opens the in-game menu, Del closes it, End recenters. Home, Page Up and Page Down are free again.
 - Clicks in menus register reliably with trigger and A.

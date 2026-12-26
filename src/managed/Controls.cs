@@ -31,13 +31,14 @@ namespace GUVR
         public void RemeasureAim() { cx.Forget(); cy.Forget(); sx.Forget(); sy.Forget(); stickAgain = false; Cfg.Set("StickDead", "0"); }
         bool walkSure; public void RelearnWalk() { walkSure = false; ReleaseKeys(); walk = 0; walkKnown = false; walkTime = walkFail = 0; Cfg.Set("Walk", ""); }
 
-        // Both stick clicks held for a second open the menu, a short vibration says so. A single click waits a moment, so that the first of the two does not reach the game.
+        const float MenuHold = .3f;   // seconds, named in the help texts and on the website too
+        // Both stick clicks held that long open the menu, a short vibration says so. A single click waits a moment, so that the first of the two does not reach the game.
         readonly float[] clickAt = { -1, -1 }, pulse = new float[2]; readonly bool[] eaten = new bool[2]; bool chord, mute; float chordAt = -1;
         public void Mute() { mute = true; ResetLoop(); }
         void Chord()
         {
             float now = Time.unscaledTime; bool both = L(19) > .5f && R(19) > .5f; if (!both) { chord = false; chordAt = -1; } else { if (chordAt < 0) chordAt = now; eaten[0] = eaten[1] = true; }
-            if (both && !chord && now - chordAt >= .5f) { chord = true; Buzz(0, .5f); Buzz(1, .5f); menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; } }
+            if (both && !chord && now - chordAt >= MenuHold) { chord = true; Buzz(0, .5f); Buzz(1, .5f); menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; } }
             for (int i = 0; i < 2; i++)
             {
                 int n = 19 + i * 24; bool d = v[n] > .5f; if (d && clickAt[i] < 0) clickAt[i] = now; bool late = d && now - clickAt[i] > .15f;
@@ -160,7 +161,7 @@ namespace GUVR
                 if (copy.Copy || copy.ThisPress) { Array.Clear(pad, 0, pad.Length); if (copy.Copy) padThere = false; }
             }
             bool both = padThere && ((int)pad[0] & (LS | RS)) == (LS | RS); if (!both) { padChord = -1; padChorded = false; } else if (padChord < 0) padChord = now;
-            if (both && !padChorded && now - padChord >= .5f) { padChorded = true; menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; menu.ByPad(); } }
+            if (both && !padChorded && now - padChord >= MenuHold) { padChorded = true; menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; menu.ByPad(); } }
             // while the menu is open, and until everything is released after it, the game hears nothing from the gamepad
             bool rest = !padThere || (pad[0] == 0 && pad[1] < .2f && pad[2] < .2f); bool want = menu.open || (blocked && !rest); if (want != blocked) { blocked = want; Native.guvr_pad_block(want ? 1 : 0); }
         }
