@@ -12,6 +12,13 @@ namespace GUVR
         protected Cond cond; protected bool foot; protected int col = -1;
         public const string Version = "1.32";
         public const string Codename = "Rudolf", Named = Codename + " (" + Version + ")";   // every public release has a name: 1.16 was Mingo, everything up to the next one is Rudolf
+        // the release a version belongs to, with its name. Mingo did not note its version yet. A newer one than this is only known by its number.
+        public static string NameOf(string v)
+        {
+            int n = Number(v); return n <= 116 ? "Mingo (1.16)" : n <= Number(Version) ? Codename + " (" + v + ")" : v;
+        }
+        public static bool SameRelease(string v) { int n = Number(v); return n > 116 && n <= Number(Version); }
+        static int Number(string v) { int a, b; string[] p = (v ?? "").Split('.'); return p.Length == 2 && p[0].Length < 3 && p[1].Length < 3 && int.TryParse(p[0], out a) && int.TryParse(p[1], out b) && a >= 0 && b >= 0 ? a * 100 + b : 0; }
         protected abstract void Add(string tab); protected abstract void Note(string s); protected abstract void Full(); protected abstract void Button(string label, string help);
         protected abstract void Choice(string label, string key, string def, string help, params string[] o);   // value|name
         protected abstract void Slider(string label, string key, float def, float min, float max, float step, float mul, string unit, string help);

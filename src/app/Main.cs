@@ -286,7 +286,14 @@ namespace GUVR.App
         void Import() { using (OpenFileDialog d = new OpenFileDialog { Filter = Lang.T("Uni2VR profile") + " (*.ini)|*.ini", Multiselect = true, Title = Lang.T("Import Profiles") }) if (d.ShowDialog(this) == DialogResult.OK) ImportFiles(d.FileNames); }
         void ImportFiles(string[] files)
         {
-            foreach (string s in files) { string to = Profiles.Import(s); if (string.Equals(Path.GetFullPath(s), to, StringComparison.OrdinalIgnoreCase)) continue; if (File.Exists(to) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", Path.GetFileNameWithoutExtension(s)), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(s, to, true); File.SetLastWriteTime(to, DateTime.Now); }
+            foreach (string s in files)
+            {
+                string to = Profiles.Import(s); if (string.Equals(Path.GetFullPath(s), to, StringComparison.OrdinalIgnoreCase)) continue;
+                string made = Profiles.VersionOf(s), file = Path.GetFileName(s);
+                if (made == null) { MessageBox.Show(this, Lang.F("{0} is not a Uni2VR profile.", file), "Uni2VR", MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
+                if (!Options.SameRelease(made) && MessageBox.Show(this, Lang.F("{0} was made with Uni2VR {1}, this is {2}. Some settings may be missing or act differently. Import it anyway?", file, Options.NameOf(made), Options.Named), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) continue;
+                if (File.Exists(to) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", Path.GetFileNameWithoutExtension(s)), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(s, to, true); File.SetLastWriteTime(to, DateTime.Now);
+            }
             Fill();
         }
         void Export() { string k = Sel; if (k == null) return; using (SaveFileDialog d = new SaveFileDialog { Filter = Lang.T("Uni2VR profile") + " (*.ini)|*.ini", FileName = k + ".ini", Title = Lang.T("Export Profile (keep the file name)") }) if (d.ShowDialog(this) == DialogResult.OK) File.Copy(Profiles.Of(k), d.FileName, true); }

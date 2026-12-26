@@ -10,7 +10,7 @@ namespace GUVR.App
     // What a profile lacks is filled in from the shipped rules, the settings for all games or the defaults, in this order.
     class ProfileText : Options
     {
-        const string Head = "; ==== Uni2VR ====", From = "; ===== Uni2VR =====", To = "; ===== / Uni2VR ====="; static readonly Dictionary<string, string> done = new Dictionary<string, string>();
+        public const string Head = "; ==== Uni2VR ===="; const string From = "; ===== Uni2VR =====", To = "; ===== / Uni2VR ====="; static readonly Dictionary<string, string> done = new Dictionary<string, string>();
         readonly Func<string, string> own; readonly List<KeyValuePair<string, string>> o = new List<KeyValuePair<string, string>>(); bool maps;
         ProfileText(Func<string, string> f) { own = f; }
 

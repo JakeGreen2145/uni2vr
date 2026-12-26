@@ -45,6 +45,12 @@ namespace GUVR.App
         }
         static void Drop(string folder) { try { if (Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder); } catch (Exception) { } }
         public static void Delete(string key) { for (string f; (f = Find(key)) != null; ) { File.Delete(f); string d = Path.GetDirectoryName(f); if (!string.Equals(d, Dir, StringComparison.OrdinalIgnoreCase)) Drop(d); } }
+        // Is the file a profile (Mingo wrote no head line, but always the game), and of which version? null: not a profile
+        public static string VersionOf(string file)
+        {
+            try { if (new FileInfo(file).Length > 65536) return null; Ini f = new Ini(file); return f.Get("GameTitle") == null && f.Get("GameExe") == null && !File.ReadAllLines(file).Any(x => x.Trim() == ProfileText.Head) ? null : f.Get("Uni2VRVersion") ?? ""; }
+            catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+        }
         // where an imported file belongs: over the one that is there, else beside the others
         public static string Import(string file) { return Of(Path.GetFileNameWithoutExtension(file)); }
     }
