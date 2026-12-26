@@ -242,12 +242,13 @@ API void guvr_input(float* o) { if (!g_lefty) { memcpy(o, g_in, sizeof g_in); re
 API int guvr_take_recenter() { bool r = g_recenter; g_recenter = false; return r; }
 API const wchar_t* guvr_root() { return g_shm ? g_shm->root : L""; }
 API const wchar_t* guvr_game() { return GameKey(); }
-// The profile of this game: games\\<name of the game>\\<exe name>.ini, the newest one if there are several, else one that lies loose in games. Same order as Profiles.Find in src/app/Profiles.cs.
+// The profile of this game: games\\<exe name>.ini. Until early 1.32 each had a folder of its own: the newest one counts, wherever it lies. Same order as Profiles.Find in src/app/Profiles.cs.
 // Looked up here and not in C#, because games strip the parts of C# that list folders.
 API const wchar_t* guvr_profile() {
-    static std::wstring r; std::wstring dir = std::wstring(guvr_root()) + L"\\games\\", file = std::wstring(L"\\") + GameKey() + L".ini"; r.clear(); FILETIME best = {}; WIN32_FIND_DATAW d;
-    HANDLE h = FindFirstFileW((dir + L"*").c_str(), &d); if (h != INVALID_HANDLE_VALUE) { do { if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || d.cFileName[0] == L'.' && (!d.cFileName[1] || d.cFileName[1] == L'.' && !d.cFileName[2])) continue; std::wstring f = dir + d.cFileName + file; WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &a) && !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (r.empty() || CompareFileTime(&a.ftLastWriteTime, &best) > 0)) { r = f; best = a.ftLastWriteTime; } } while (FindNextFileW(h, &d)); FindClose(h); }
-    if (r.empty()) { std::wstring loose = dir + GameKey() + L".ini"; r = GetFileAttributesW(loose.c_str()) != INVALID_FILE_ATTRIBUTES ? loose : dir + GameKey() + file; } return r.c_str();
+    static std::wstring r; std::wstring dir = std::wstring(guvr_root()) + L"\\games\\", file = std::wstring(GameKey()) + L".ini"; r.clear(); FILETIME best = {}; WIN32_FIND_DATAW d;
+    auto look = [&](const std::wstring& f) { WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExW(f.c_str(), GetFileExInfoStandard, &a) && !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (r.empty() || CompareFileTime(&a.ftLastWriteTime, &best) > 0)) { r = f; best = a.ftLastWriteTime; } }; look(dir + file);
+    HANDLE h = FindFirstFileW((dir + L"*").c_str(), &d); if (h != INVALID_HANDLE_VALUE) { do { if (!(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || d.cFileName[0] == L'.' && (!d.cFileName[1] || d.cFileName[1] == L'.' && !d.cFileName[2])) continue; look(dir + d.cFileName + L"\\" + file); } while (FindNextFileW(h, &d)); FindClose(h); }
+    if (r.empty()) r = dir + file; return r.c_str();
 }
 API int guvr_simulate() { return g_shm ? g_shm->simulate : 0; }
 API void guvr_status(const char* s) { if (g_shm) strncpy_s(g_shm->status, s, _TRUNCATE); }

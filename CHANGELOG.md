@@ -1,4 +1,4 @@
-## v1.32 – changes since v1.16
+## Uni2VR Rudolf (1.32) – changes since Mingo (1.16)
 
 **New**
 - The filter box understands Ctrl + Backspace.
@@ -81,7 +81,8 @@
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 
 **Changed**
-- Each profile has its own folder and contains every setting, plus rating, problems, and the Unity and Uni2VR versions it was used with. Existing profiles are moved automatically; older versions do not find them there.
+- Versions have names now: 1.16 is Mingo, 1.32 is Rudolf.
+- A profile contains every setting, plus rating, problems, and the Unity and Uni2VR versions it was used with. All profiles lie side by side as `<game exe>.ini`.
 - A change for all games also reaches profiles that still had the general value.
 - New defaults: right stick turns smoothly, HUD height 0 cm, Freeze Game off.
 - "Legacy Graphics" is now "D3D Compatibility" (off by default): forces Direct3D 11 in games made before Unity 2018. It sits under Display / View and is also in the in-game menu.

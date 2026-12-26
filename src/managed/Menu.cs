@@ -282,7 +282,7 @@ namespace GUVR
         }
         void Draw()
         {
-            Native.guvr_menu_begin(); Box(0, 0, W, H, Bg, 18); Native.guvr_menu_text(28, 0, 150, 58, "Uni2VR", 28, Fg, 0, 1); Text(140, 6, 80, 58, "v" + Version, 15, Dim, 0);
+            Native.guvr_menu_begin(); Box(0, 0, W, H, Bg, 18); Native.guvr_menu_text(28, 0, 150, 58, "Uni2VR", 28, Fg, 0, 1); Text(140, 6, 130, 58, Named, 15, Dim, 0);
             bool free = list == null; int top = free ? TopAt() : -1;
             for (int n = 0; n < tops.Count; n++)
             {

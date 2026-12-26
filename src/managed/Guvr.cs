@@ -106,7 +106,7 @@ namespace GUVR
     {
         static readonly Dictionary<string, string> V = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         static string[] files = new string[0]; static long stamp; static string own;
-        // the Uni2VR window puts a profile into another folder once it knows the title of the game, the player may do so at any time
+        // the Uni2VR window brings profiles out of the folders of earlier versions, the player may move one at any time
         static void Follow() { if (Disk.Exists(own)) return; string f = Marshal.PtrToStringUni(Native.guvr_profile()); if (f == own) return; own = f; files[2] = f; }
         static long Stamp() { Follow(); long t = 0; foreach (string p in files) t = t * 31 + (Disk.Exists(p) ? Disk.Changed(p) : 1); return t; }
         // later files win: general settings, shipped knowledge about a game, the user's own values for a game

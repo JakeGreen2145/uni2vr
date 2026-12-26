@@ -66,7 +66,7 @@ namespace GUVR.App
         }
         public MainForm()
         {
-            Text = "Uni2VR v" + Options.Version + (Dev ? " developer build" : "") + " - Unity Games in VR"; Font = new Font(Lang.Font, 9.25f); BackColor = Bg; ForeColor = Fg; AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1420, 820); MinimumSize = new Size(1180, 640); StartPosition = FormStartPosition.CenterScreen; HandleCreated += (s, e) => Theme.Frame(this);
+            Text = "Uni2VR " + Options.Named + (Dev ? " developer build" : "") + " - Unity Games in VR"; Font = new Font(Lang.Font, 9.25f); BackColor = Bg; ForeColor = Fg; AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1420, 820); MinimumSize = new Size(1180, 640); StartPosition = FormStartPosition.CenterScreen; HandleCreated += (s, e) => Theme.Frame(this);
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(14) }; t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 600)); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); t.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); Controls.Add(t);
             TableLayoutPanel left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = new Padding(0, 0, 18, 0) }; left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foreach (RowStyle r in new[] { new RowStyle(SizeType.Absolute, 120), new RowStyle(SizeType.Absolute, 42), new RowStyle(SizeType.Absolute, 34), new RowStyle(SizeType.Percent, 100), new RowStyle(SizeType.Absolute, 48), new RowStyle(SizeType.Absolute, 34) }) left.RowStyles.Add(r); t.Controls.Add(left, 0, 0);
@@ -99,7 +99,7 @@ namespace GUVR.App
             txt.Click += (s, e) => { string k = Sel, f = k == null ? Path.Combine(Engine.Root, "settings.ini") : Profiles.Of(k); if (k != null && (now == null || now.Key != k)) ProfileText.One(k); if (!File.Exists(f)) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, ""); } Process.Start("notepad.exe", "\"" + f + "\""); };
             auto.CheckedChanged += (s, e) => { Ini f = Ini.Global; f.Set("AutoAttach", auto.Checked ? "1" : "0"); f.Save(); }; act.Click += (s, e) => { if (next != null) next(); }; quit.Click += async (s, e) => await EndGame();
             list.Picked += () => { if (profile.Helping) { profile.ShowHelp(false); help.Active = false; help.Invalidate(); } LoadOptions(); }; list.Started += async () => await StartVr(); list.Dropped += f => ImportFiles(f);
-            vr.Click += async (s, e) => await StartVr(); flat.Click += async (s, e) => await StartFlat(); exe.Click += async (s, e) => await StartExe(); imp.Click += (s, e) => Import(); exp.Click += (s, e) => Export(); del.Click += (s, e) => Remove(); dir.Click += (s, e) => { string k = Sel; Open(k == null ? Profiles.Dir : Path.GetDirectoryName(Profiles.Of(k))); };
+            vr.Click += async (s, e) => await StartVr(); flat.Click += async (s, e) => await StartFlat(); exe.Click += async (s, e) => await StartExe(); imp.Click += (s, e) => Import(); exp.Click += (s, e) => Export(); del.Click += (s, e) => Remove(); dir.Click += (s, e) => { string k = Sel, f = k == null ? null : Profiles.Of(k); if (f == null || !File.Exists(f)) Open(Profiles.Dir); else Process.Start("explorer.exe", "/select,\"" + f + "\""); };
             log.Click += (s, e) => { string k = Sel ?? (now == null ? "" : now.Key), f = Path.Combine(Engine.Root, "logs", k + ".log"); Open(File.Exists(f) ? f : Path.Combine(Engine.Root, "logs")); };
             timer.Interval = 1000; timer.Tick += async (s, e) => await Tick(); Shown += async (s, e) => { Engine.Log("Uni2VR " + Options.Version + ", " + Environment.OSVersion.VersionString + ", automatic VR " + (auto.Checked ? "on" : "off")); Fill(); await Tick(); if (!IsDisposed) timer.Start(); }; FormClosed += (s, e) => timer.Dispose(); Show(Fg, Lang.T("Looking for running games..."), "", null, null); LoadOptions();
         }
@@ -185,7 +185,7 @@ namespace GUVR.App
             if (flatAsked) { flatAsked = false; flatPid = g.Pid; } if (g.Ok) Remember(g); Select(g.Key);
         }
         // the profile: created the first time a game is seen
-        static void Remember(Game g) { Ini f = Ini.For(g.Key); string was = f.Get("GameTitle"); if (f.Get("GameTitle") == g.Name && f.Get("GameExe") == g.Exe && (g.StoreApp == "" || f.Get("StoreApp") == g.StoreApp)) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); if (g.AppId != "") f.Set("SteamAppId", g.AppId); if (g.StoreApp != "") f.Set("StoreApp", g.StoreApp); f.Save(); Profiles.Place(g.Key, was); ProfileText.One(g.Key); }
+        static void Remember(Game g) { Ini f = Ini.For(g.Key); if (f.Get("GameTitle") == g.Name && f.Get("GameExe") == g.Exe && (g.StoreApp == "" || f.Get("StoreApp") == g.StoreApp)) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); if (g.AppId != "") f.Set("SteamAppId", g.AppId); if (g.StoreApp != "") f.Set("StoreApp", g.StoreApp); f.Save(); ProfileText.One(g.Key); }
         // any game by its exe, also one that is not in the list yet
         async Task StartExe()
         {
