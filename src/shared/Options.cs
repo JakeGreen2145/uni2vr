@@ -88,7 +88,7 @@ namespace GUVR
             Group("Display");
             Left(); Slider("Resolution Scale", "ResolutionScale", 1, .5f, 2, .05f, 100, "%", "Above 100 %: renders larger and downsamples. High GPU load.");
             Choice("Anti-Aliasing", "AntiAliasing", "smaa", "SMAA: sharp and fast. SMAA Temporal: Uni2VR blends the last frames on top of SMAA, removes shimmering on stairs, fences and foliage, slightly softer. Not the game's own TAA (see Effects). SMAA Temporal Sharp: blends fewer frames and sharpens more.", "none|Off", "fxaa|FXAA", "smaa|SMAA", "calmsharp|SMAA Temporal Sharp", "calm|SMAA Temporal");
-            Slider("Sharpness", "Sharpness", .5f, 0, 1, .05f, 100, "%", "Sharpening filter for edges and textures.");
+            Slider("Sharpness", "Sharpness", .5f, 0, 1, .05f, 100, "%", "Sharpening filter for edges, textures, HUD and menus.");
             Slider("Contrast", "Contrast", 1, .5f, 1.5f, .05f, 100, "%", "Higher: dark areas become darker, black really black. Lower: dark areas become brighter. White stays white.");
             Toggle("Dynamic Resolution", "ResolutionAuto", "0", "Lowers the resolution while the GPU cannot hold the headset refresh rate, raises it again afterwards.");
             Right(); Toggle("Show FPS", "ShowFps", "0", "Small display at the top left of the view: frames per second, and how busy CPU and GPU are. Orange: this one is the limit.");

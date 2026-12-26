@@ -46,7 +46,7 @@
 - First Person View: the body stays under the head in every direction, and the hand no longer takes over the camera in some games (e.g. Sable).
 
 **Picture**
-- Menus and HUD are much smoother and easier to read, the in-game menu too: Uni2VR now shrinks them itself to the size the headset shows, instead of leaving that to the headset software.
+- Menus and HUD are much smoother and easier to read, the in-game menu too: Uni2VR now shrinks them itself to the size the headset shows, instead of leaving that to the headset software. They are sharpened along with it; the Sharpness slider sets how much.
 - The dot at the end of the beam always looks the same size, and lies on what can be seen instead of on invisible borders around objects.
 - Distant 3D skies stay behind the scenery from the first moment (e.g. Through the Woods).
 - Menu Blur off also reaches blur that is part of a bigger effect (e.g. Layers of Fear).
