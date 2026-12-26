@@ -1615,9 +1615,14 @@ namespace GUVR
             if (watched.Count == 0 || Time.unscaledTime < watchAt) return; watchAt = Time.unscaledTime + .1f; int m = MainShot(); if (m < 0) return; bool news = false;
             foreach (Renderer r in watched) { if (r == null) continue; int id = r.GetInstanceID(), was = loose.State(id); if (LookLoose(r, m) != was) news = true; } if (news) foreach (Job j in jobs) if (j.name == "held") j.next = -1;
         }
+        bool Standing(Renderer r)
+        {
+            if (!Fixes.On(Fix.LooseThings)) return false; int k = loose.State(r.GetInstanceID()); if (k == Loose.Stands) return true; if ((mixed & (1 << r.gameObject.layer)) == 0 || who != null && r.transform.IsChildOf(who.transform)) return false;
+            if (k == Loose.Unknown) return true; int m = MainShot(); return m >= 0 && (r.bounds.center - world[m].real).magnitude > 1.2f * worldScale;   // further away than an arm reaches
+        }
         bool InRoom(Renderer r)
         {
-            if (!Fixes.On(Fix.LooseThings)) return false; int id = r.GetInstanceID(), k = loose.State(id); if (k == Loose.Carried || k == Loose.Unknown && ((mixed & (1 << r.gameObject.layer)) == 0 || who != null && r.transform.IsChildOf(who.transform))) return false;
+            if (!Standing(r)) return false; int id = r.GetInstanceID();
             if (!Fixes.May(Fix.LooseThings, r.name + " stands in the room, not held")) return false; parked.Remove(id); return true;
         }
         // Where a weapon was found once, the next one is a weapon as well: no need to aim up and down after every change.
@@ -1665,7 +1670,7 @@ namespace GUVR
             foreach (KeyValuePair<int, Park> a in parked) if (a.Value.off) { if (off == null) off = new List<Park>(); off.Add(a.Value); } if (off == null) return; bool look = Time.unscaledTime > parkAt; if (look) parkAt = Time.unscaledTime + .06f; foreach (Park p in off) if (p.r != null && p.r.enabled && (!look || Parked(p.r, world[m].real, back, false))) { Lively.Part(p.r); p.r.enabled = false; hiddenNow.Add(p); }
         }
         static bool Solid3(Renderer r) { return r.enabled && (r is MeshRenderer || r is SkinnedMeshRenderer); }   // not particles, they fly anywhere
-        static bool AllTop(Transform t, Camera mc) { foreach (Renderer r in t.GetComponentsInChildren<Renderer>()) if (Solid3(r) && (mc.cullingMask & (1 << r.gameObject.layer)) != 0) { blocker = r.name + " layer " + r.gameObject.layer; return false; } return true; } static string blocker = "";
+        bool AllTop(Transform t, Camera mc) { foreach (Renderer r in t.GetComponentsInChildren<Renderer>()) if (Solid3(r)) { if ((mc.cullingMask & (1 << r.gameObject.layer)) != 0) { blocker = r.name + " layer " + r.gameObject.layer; return false; } /* one rune must not bring the whole gate along */ if (Standing(r)) { blocker = r.name + " stands"; return false; } } return true; } static string blocker = "";
         bool AllNear(Transform t, Vector3 eye) { foreach (Renderer r in t.GetComponentsInChildren<Renderer>()) if (Solid3(r) && (r.bounds.center - eye).magnitude > 2.5f * worldScale) { blocker = r.name + " far"; return false; } return true; }
         // A body turns with the player but does not nod with the camera. What keeps its place in front of the camera while that looks up and down is held.
         // At the wheel of a car, a ship or a plane the whole cockpit follows the view just as a weapon does. A thing that belongs to a body much larger than a person is no weapon: it stays where the vehicle has it.
