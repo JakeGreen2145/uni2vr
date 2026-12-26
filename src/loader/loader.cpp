@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include "../shared/ipc.h"
+#include "lowcode.h"
 
 static HINSTANCE g_self; static std::wstring g_dir, g_log; static GuvrShared* g_shm;   // g_dir: folder of this DLL
 static void Log(const char* fmt, ...) {
@@ -99,6 +100,9 @@ static DWORD WINAPI Main(void*) {
     if (g_il2cpp) { if (!get(m_domain_get, "il2cpp_domain_get")) { Status("IL2CPP game with hidden functions: not supported"); return 0; } }
     else if (!(get(m_domain_get, "mono_domain_get") & get(m_invoke, "mono_runtime_invoke") & get(m_assembly_open, "mono_domain_assembly_open") & get(m_get_image, "mono_assembly_get_image") & get(m_class_from_name, "mono_class_from_name") & get(m_get_method, "mono_class_get_method_from_name"))) { Status("Error: Mono runtime does not fit"); return 0; }
     if (!g_il2cpp) { get(m_obj_class, "mono_object_get_class"); get(m_class_name, "mono_class_get_name"); get(m_to_string, "mono_object_to_string"); get(m_utf8, "mono_string_to_utf8"); }
+#ifdef _WIN64
+    if (!g_il2cpp && mono == GetModuleHandleW(L"mono.dll")) { int minor = 0, r = UnityMajor(minor) == 4 ? lowcode::Install(mono) : 0; if (r) Log(r > 0 ? "code memory of the game: kept below 2 GB" : "code memory of the game: no way to keep it below 2 GB"); }
+#endif
     LoadLibraryW((g_dir + L"\\openxr_loader.dll").c_str()); if (HMODULE c = LoadLibraryW((g_dir + L"\\guvr_core.dll").c_str())) if (auto f = (void(*)())GetProcAddress(c, "guvr_pad_early")) f();
     Status("Waiting for the game window"); for (int i = 0; !g_wnd; i++) { EnumWindows(OnWnd, 0); if (i % 15 == 5) { EnumWindows(OnDialog, 0); EnumWindows(OnFailed, 0); if (g_failed) { Log("the game cannot start with these arguments"); Status("NO_PLAYER"); return 0; } } Sleep(200); }
     g_after = GetTickCount64() + 2500; DWORD tid = GetWindowThreadProcessId(g_wnd, nullptr);   // let the first scene load

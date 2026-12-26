@@ -87,6 +87,7 @@
 - Walking is smooth in more games (e.g. The Story of Henry Bishop).
 - Fixed a freeze in Direct3D 9 games that filled their memory (e.g. Shadow Puppeteer).
 - Fixed a crash with SteamVR in games whose own VR is switched on, e.g. by files another VR mod left behind (e.g. Return of the Obra Dinn, Eastshade, Verlet Swing).
+- Fixed a crash while loading in 64-bit games made with Unity 4, once they had filled their lower memory (e.g. Magnetic: Cage Closed).
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 
