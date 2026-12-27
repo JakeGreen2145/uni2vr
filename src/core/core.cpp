@@ -318,7 +318,8 @@ API int guvr_vram(float* o) {
     DXGI_QUERY_VIDEO_MEMORY_INFO i = {}; if (!a || FAILED(a->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i)) || !i.Budget) return 0; o[0] = i.CurrentUsage / 1048576.f; o[1] = i.Budget / 1048576.f; return 1;
 }
 static DWORD WINAPI StallWatch(void*);
-API void guvr_init(int simulate) { if (HANDLE t = CreateThread(0, 0, StallWatch, 0, 0, 0)) CloseHandle(t); if (HANDLE t = CreateThread(0, 0, MemoryWatch, 0, 0, 0)) CloseHandle(t); g_sim = simulate != 0; g_simMode = simulate; g_done = CreateEventW(0, TRUE, TRUE, 0); Log("core init, simulate=%d, %d bit", simulate, (int)sizeof(void*) * 8); Machine(); if (g_sim) g_state = Connected; }
+static void StallInit();
+API void guvr_init(int simulate) { StallInit(); if (HANDLE t = CreateThread(0, 0, StallWatch, 0, 0, 0)) CloseHandle(t); if (HANDLE t = CreateThread(0, 0, MemoryWatch, 0, 0, 0)) CloseHandle(t); g_sim = simulate != 0; g_simMode = simulate; g_done = CreateEventW(0, TRUE, TRUE, 0); Log("core init, simulate=%d, %d bit", simulate, (int)sizeof(void*) * 8); Machine(); if (g_sim) g_state = Connected; }
 API int guvr_poll() {
     if (g_state == Waiting && !g_connecting && GetTickCount64() > g_nextTry) { g_connecting = true; g_nextTry = GetTickCount64() + 3000; std::thread(TryConnect).detach(); }
     return g_state;
@@ -360,26 +361,7 @@ API float guvr_memory() { return OwnMemory(); }
 static char g_mark[64] = "the game", g_rmark[32] = "idle"; static volatile ULONGLONG g_alive; static volatile DWORD g_mainId, g_rendId; static std::atomic<int> g_open{-1}; static int g_lost;
 API void guvr_mark(const char* s) { strncpy_s(g_mark, s, _TRUNCATE); }
 static void RMark(const char* s) { strncpy_s(g_rmark, s, _TRUNCATE); }
-static void StackOf(DWORD id, char* to, size_t n) {
-    *to = 0; HANDLE t = id ? OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, id) : nullptr; if (!t) return; static ULONG_PTR s[2049]; size_t k = 0;
-    if (SuspendThread(t) != (DWORD)-1) {   // nothing but copying until it runs again: it may hold any lock
-        CONTEXT c = {}; c.ContextFlags = CONTEXT_CONTROL;
-        if (GetThreadContext(t, &c)) {
-#ifdef _WIN64
-            ULONG_PTR ip = c.Rip, sp = c.Rsp;
-#else
-            ULONG_PTR ip = c.Eip, sp = c.Esp;
-#endif
-            s[k++] = ip; MEMORY_BASIC_INFORMATION m; if (VirtualQuery((void*)sp, &m, sizeof m) && m.State == MEM_COMMIT) { size_t w = min((size_t)2048, (size_t)((ULONG_PTR)m.BaseAddress + m.RegionSize - sp) / sizeof(ULONG_PTR)); memcpy(s + 1, (void*)sp, w * sizeof(ULONG_PTR)); k += w; }
-        }
-        ResumeThread(t);
-    }
-    CloseHandle(t); HMODULE last = nullptr; int said = 0;
-    for (size_t i = 0; i < k && said < 14; i++) {
-        MEMORY_BASIC_INFORMATION m; if (s[i] < 65536 || !VirtualQuery((void*)s[i], &m, sizeof m) || m.Type != MEM_IMAGE || !(m.Protect & 0xF0)) continue; HMODULE h = (HMODULE)m.AllocationBase; if (h == last) continue; last = h;
-        char p[MAX_PATH]; if (!GetModuleFileNameA(h, p, MAX_PATH)) continue; const char* b = strrchr(p, '\\'); char one[96]; sprintf_s(one, "%s%.60s+%llx", said ? " < " : "", b ? b + 1 : p, (unsigned long long)(s[i] - (ULONG_PTR)h)); strcat_s(to, n, one); said++;
-    }
-}
+#include "stall.h"
 static DWORD WINAPI StallWatch(void*) {
     static const int at[] = {1500, 6000, 20000, 60000}; int step = 0, told = 0; ULONGLONG was = 0, start = 0; IO_COUNTERS io0 = {}; FILETIME a, b, k0, u0; auto t64 = [](FILETIME f) { return ((ULONGLONG)f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e7; };
     for (;; Sleep(100)) {
@@ -389,7 +371,7 @@ static DWORD WINAPI StallWatch(void*) {
             was = x; start = x; step = 0; GetProcessIoCounters(GetCurrentProcess(), &io0); GetProcessTimes(GetCurrentProcess(), &a, &b, &k0, &u0); continue;
         }
         if (step > 3 || now < x + at[step] || told > 60) continue; if (!strncmp(g_mark, "waiting for the headset", 23) && at[step] < 6000) { if (step == 0) step = 1; continue; }   // taken off, for example
-        char s[1500]; step++; told++; StackOf(g_mainId, s, sizeof s); Log("the game stands still for %.1f s, at: %s | %s", (now - x) / 1000.f, g_mark, s); if (g_rendId && g_rendId != g_mainId) { StackOf(g_rendId, s, sizeof s); Log("  its render thread, at: %s | %s", g_rmark, s); }
+        char s[1500]; step++; told++; StackOf(g_mainId, s, sizeof s); Log("the game stands still for %.1f s, at: %s | %s", (now - x) / 1000.f, g_mark, s); if (g_rendId && g_rendId != g_mainId) { StackOf(g_rendId, s, sizeof s); Log("  its render thread, at: %s | %s", g_rmark, s); } if (step == 2) StallDetails();
     }
 }
 // Last resort: a game that has eaten nearly everything takes the whole PC down with it, only the reset button helps then.
