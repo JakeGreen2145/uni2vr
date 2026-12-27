@@ -103,6 +103,7 @@
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 
 **Changed**
+- New license: PolyForm Noncommercial 1.0.0 instead of MIT. Free for noncommercial use, videos and streams are allowed. The license texts are in the data folder, see the help.
 - Games with VR of their own no longer get a profile just by running.
 - Versions have names now: 1.16 is Mingo, 1.32 is Rudolf.
 - A profile contains every setting, plus rating, problems, and the Unity and Uni2VR versions it was used with. All profiles lie side by side as `<game exe>.ini`.

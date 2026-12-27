@@ -45,10 +45,20 @@ The Unity `Managed` folders are only used as compile references and are not part
 
 - [MinHook](https://github.com/TsudaKageyu/minhook) – BSD 2-Clause
 - [SMAA](https://github.com/iryoku/smaa) – MIT
-- [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK) headers and loader – Apache 2.0
+- [OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK) headers and loader – Apache 2.0, with [JsonCpp](https://github.com/open-source-parsers/jsoncpp) – MIT
+
+Full texts: [third_party/LICENSES.txt](third_party/LICENSES.txt)
 
 ## Developer
 
 Eisen – [eisenvibe.vercel.app](https://eisenvibe.vercel.app) – [YouTube @vr.injektor](https://youtube.com/@vr.injektor)
 
-MIT License, © 2026 Eisen
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE), © 2026 Eisen. The source code is public, but this is not an open source license:
+
+- Private and other noncommercial use, changes and sharing are allowed. Pass on the license and the line "Required Notice" with it.
+- Videos, streams and reviews are allowed, also when they earn money.
+- Selling Uni2VR or using it commercially, for example in a VR arcade, needs permission.
+
+Version 1.16 was published under the MIT License and stays under it.

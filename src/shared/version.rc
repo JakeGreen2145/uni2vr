@@ -29,7 +29,7 @@ BEGIN
       VALUE "FileDescription", WHAT
       VALUE "FileVersion", STR(GUVR_VERSION)
       VALUE "InternalName", FILENAME
-      VALUE "LegalCopyright", "Eisen, MIT License, https://github.com/eiseneuter/uni2vr"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Eisen, PolyForm Noncommercial License 1.0.0, https://github.com/eiseneuter/uni2vr"
       VALUE "OriginalFilename", FILENAME
       VALUE "ProductName", "Uni2VR"
       VALUE "ProductVersion", STR(GUVR_VERSION)

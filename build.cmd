@@ -25,6 +25,7 @@ rem Unity's native functions under their own names, for games that stripped Unit
 set RES=/resource:"%OUT%\GUVR.Rescue.dll",bin/GUVR.Rescue.dll /resource:"%OUT%\GUVR.Il2Cpp.dll",bin/GUVR.Il2Cpp.dll /resource:"%OUT%\GUVR.Managed.dll",bin/GUVR.Managed.dll /resource:"%OUT%\GUVR.Managed4.dll",bin/GUVR.Managed4.dll /resource:"%OUT%\GUVR.Managed43.dll",bin/GUVR.Managed43.dll
 for %%A in (x64 x86) do for %%F in (guvr_loader.dll guvr_core.dll openxr_loader.dll) do call set RES=%%RES%% /resource:"%OUT%\%%A\%%F",bin/%%A/%%F
 set RES=%RES% /resource:"%OUT%\x86\Uni2VR.Attach32.exe",bin/x86/Uni2VR.Attach32.exe
+set RES=%RES% /resource:"%ROOT%LICENSE",licenses/Uni2VR.txt /resource:"%ROOT%third_party\LICENSES.txt",licenses/Third-party.txt
 for %%F in ("%ROOT%rules\*.ini") do call set RES=%%RES%% /resource:"%%F",rules/%%~nxF
 %CSC% /target:winexe /platform:x64 /win32manifest:"%ROOT%src\app\app.manifest" /r:"%NET%\System.Windows.Forms.dll" /r:"%NET%\System.Drawing.dll" /r:"%NET%\System.Management.dll" %RES% /out:"%OUT%\%EXE%" "%ROOT%src\app\*.cs" "%ROOT%src\shared\Options.cs" "%ROOT%src\shared\Diagnosis.cs" "%ROOT%src\shared\Formats.cs" "%ROOT%src\shared\Lang*.cs" "%ROOT%src\managed\Bindings.cs" || exit /b 1
 echo BUILD OK

@@ -40,7 +40,7 @@ namespace GUVR.App
             Assembly a = Assembly.GetExecutingAssembly(); foreach (string n in a.GetManifestResourceNames())
             {
                 if (n.StartsWith("bin/GUVR.")) { Write(a, n, Path.Combine(bin, "x64", n.Substring(4))); Write(a, n, Path.Combine(bin, "x86", n.Substring(4))); }
-                else if (n.StartsWith("bin/")) Write(a, n, Path.Combine(bin, n.Substring(4).Replace('/', '\\'))); else if (n.StartsWith("rules/")) Write(a, n, Path.Combine(Root, n.Replace('/', '\\')));
+                else if (n.StartsWith("bin/")) Write(a, n, Path.Combine(bin, n.Substring(4).Replace('/', '\\'))); else if (n.StartsWith("rules/") || n.StartsWith("licenses/")) Write(a, n, Path.Combine(Root, n.Replace('/', '\\')));
             }
         }
         static void Write(Assembly a, string res, string file)
