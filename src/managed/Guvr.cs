@@ -420,7 +420,7 @@ namespace GUVR
 #if UNITY4
             if (Entry.Dx11) Job_("shaders", 1, ShaderRescue.Scan);
 #endif
-            Job_("video memory", .2f, VideoMemory); Job_("state", 3, State); Job_("volumes", 2, (Steps)Effects.ScanVolumes); Job_("crosshair", 2, (Steps)FindCrosshair); Job_("shakers", 2, Shakers); Job_("bobbing", 2, Bobbers); Job_("veil", 2, (Steps)Veil.Scan); Job_("memory", 2, MemoryGuard.Check); Job_("pictures", .1f, MemoryGuard.Pictures); Job_("idle cameras", 2, FindIdleCams); Job_("window", 2, FitWindow); Job_("quality", 2, delegate { GameMsaa(); Quality.Scan(); }); Job_("ears", 1, Ears.Scan); Job_("figures", 2, delegate { int m = MainShot(); if (m >= 0) Figures.Look(ToWorld(Head()), worldScale); }); Job_("held", 1, delegate { FindHeld(); ScanArms(); }); Job_("trees", 3, Quality.ScanTrees); Job_("old gui", 2, delegate { OldGui.Scan(ctl.firstPerson, main); if (Cfg.S("Debug", "0") != "0") Inspect(); });
+            Job_("video memory", .2f, VideoMemory); Job_("state", 3, State); Job_("volumes", 2, (Steps)Effects.ScanVolumes); Job_("crosshair", 2, (Steps)FindCrosshair); Job_("center cursor", 1, FindCenter); Job_("shakers", 2, Shakers); Job_("bobbing", 2, Bobbers); Job_("veil", 2, (Steps)Veil.Scan); Job_("memory", 2, MemoryGuard.Check); Job_("pictures", .1f, MemoryGuard.Pictures); Job_("idle cameras", 2, FindIdleCams); Job_("window", 2, FitWindow); Job_("quality", 2, delegate { GameMsaa(); Quality.Scan(); }); Job_("ears", 1, Ears.Scan); Job_("figures", 2, delegate { int m = MainShot(); if (m >= 0) Figures.Look(ToWorld(Head()), worldScale); }); Job_("held", 1, delegate { FindHeld(); ScanArms(); }); Job_("trees", 3, Quality.ScanTrees); Job_("old gui", 2, delegate { OldGui.Scan(ctl.firstPerson, main); if (Cfg.S("Debug", "0") != "0") Inspect(); });
             Job_("old gui use", 4, delegate { if (canvases.Count + ui.Count == 0) oldGui = UsesOldGui(); }); Job_("person", 1, Person); Job_("figure", 2, delegate { int m = MainShot(); if (m >= 0 && !ctl.firstPerson) Body.Search(world[m].real, world[m].rot); }); Job_("eye height", .2f, AutoScale);
         }
         // a setting was changed: every search runs again at once, one per frame, first what the player waits for
@@ -1226,7 +1226,8 @@ namespace GUVR
         // Lens flares belong to a glass lens, not to eyes. As a flat layer (ProFlares and others) they would lie on the panel as a coloured veil.
         static readonly Dictionary<int, bool> flare = new Dictionary<int, bool>(); static bool Flares(Camera c)
         {
-            bool f; int id = c.GetInstanceID(); if (flare.TryGetValue(id, out f)) return f; f = Fixes.On(Fix.HideFlares) && c.name.IndexOf("flare", StringComparison.OrdinalIgnoreCase) >= 0; foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled && Ty.Of(b).Name.IndexOf("flare", StringComparison.OrdinalIgnoreCase) >= 0 && Fixes.On(Fix.HideFlares)) f = true;
+            bool f; int id = c.GetInstanceID(); if (flare.TryGetValue(id, out f)) return f; f = Fixes.On(Fix.HideFlares) && c.name.IndexOf("flare", StringComparison.OrdinalIgnoreCase) >= 0; foreach (MonoBehaviour b in c.GetComponents<MonoBehaviour>()) if (b != null && b.enabled && Ty.Of(b).Name.IndexOf("flare", StringComparison.OrdinalIgnoreCase) >= 0 && Fixes.On(Fix.HideFlares))
+                /* "BloomAndLensFlares" is an image effect any camera may have, the one of the main menu too (DeadCore): the effect goes, the camera stays */ if (Ty.Of(b).GetMethod("OnRenderImage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) == null) f = true; else if (!f) { b.enabled = false; Log("effect off on the flat camera " + c.name + ": " + Ty.Of(b).Name); }
             if (f) Log("layer of lens flares left out: " + c.name); return flare[id] = f;
         }
         // A camera of its own for menus may also see other layers (3D things in the menu). It carries a canvas, adds to the picture and neither sees the ordinary world nor holds a model.
@@ -1453,7 +1454,7 @@ namespace GUVR
         int aimShot = -1; Vector3 aimPoint, aimEyePos; Quaternion aimEyeRot; Material lineMat;
         void Aim()
         {
-            aimShot = -1; if (!ReticleWanted() || ctl.mode == Controls.Mode.Menu || ctl.mode == Controls.Mode.Pad && !ctl.firstPerson && ctl.handValid && !ctl.headAim || ctl.mode == Controls.Mode.Aim && bodyOn && !ctl.HandTurns && !ctl.steady) { aimDepth.Reset(); return; }   /* third person: the hand aims only while the aim trigger is held, before that a reticle would follow the camera and not the hand. Through the eyes of the figure the camera follows the head calmly until a trigger is pulled: a reticle would only lag behind the view */
+            aimShot = -1; if (!ReticleWanted() || ctl.mode == Controls.Mode.Menu || ctl.mode == Controls.Mode.Pad && !ctl.firstPerson && ctl.handValid && !ctl.headAim || ctl.mode == Controls.Mode.Aim && bodyOn && !ctl.HandAims && !ctl.steady) { aimDepth.Reset(); return; }   /* third person: the hand aims only while the aim trigger is held, before that a reticle would follow the camera and not the hand. Through the eyes of the figure the camera follows the head calmly until a trigger is pulled: a reticle would only lag behind the view */
             aimShot = MainShot(); if (aimShot < 0) return; Shot s = world[aimShot]; Quaternion look = ctl.mode == Controls.Mode.Aim && (ctl.leadYaw != 0 || ctl.leadPitch != 0) ? Tilt * Quaternion.Euler(Controls.Pitch(s.rot) + ctl.leadPitch, Yaw(s.rot) + ctl.leadYaw, 0) : s.rot; Vector3 dir = look * Vector3.forward; if (Cfg.B("Debug", false) && Time.unscaledTime > nextCast) { nextCast = Time.unscaledTime + 3; string h = ""; foreach (RaycastHit x in Physics.RaycastAll(s.real, dir, 30, -5)) { Renderer rr = x.collider.GetComponentInChildren<Renderer>(); h += " | " + x.distance.Txt("F2") + " " + Ty.Of(x.collider).Name + " " + x.collider.name + " layer " + x.collider.gameObject.layer + (x.collider.isTrigger ? " trigger" : "") + (rr == null ? " no renderer" : rr.enabled ? "" : " hidden") + " root " + x.collider.transform.root.name; } Log("aim ray:" + h); } /* behind the figure nothing can be aimed at */ float skip = !ctl.firstPerson && Body.Figure ? Mathf.Max(0, Vector3.Dot(Body.HeadAt - s.real, dir)) : 0; aimPoint = s.real + dir * aimDepth.Step(skip + Around(s.real + dir * skip, look, Cfg.F("ReticleMaxDistance", 60f)));
         }
         bool Lines()
@@ -1511,6 +1512,25 @@ namespace GUVR
         readonly Dictionary<int, bool> crossNamed = new Dictionary<int, bool>();   // by instance: has it, or something close above it, a crosshair's name?
         // Switched off means off, in third person and between two aims as well. Only someone who plays with the real gamepad or mouse and has no reticle of ours keeps the game's one; menus may show a crosshair to choose.
         bool CrossOff { get { return Cfg.S("HideCrosshair", "1") != "0" && (aimShot >= 0 || ctl.mode != Controls.Mode.Menu && !ctl.desk); } }
+        // Third person games in which the middle of the picture chooses what is used or hit, all the time and not only while a trigger is held: they show a small cursor there (Cornerstone). Through the eyes of the figure the hand then aims all the time as well,
+        // else there would be nothing to point with. One that shows only now and then still counts for a while.
+        int centerSeen, centerGone; public bool CenterAims { get { return centerSeen > 1 && Fixes.On(Fix.CenterCursor); } }
+        void FindCenter()
+        {
+            if (!bodyOn) { centerSeen = centerGone = 0; return; }
+#if !UNITY43
+            if (ctl.mode != Controls.Mode.Aim || !Mouse.Locked || UiProbe.menu) return; bool hit = false; foreach (Canvas c in canvases)
+            {
+                if (c == null || !c.enabled || hit) continue; RectTransform whole = c.transform as RectTransform; if (whole == null) continue; whole.GetWorldCorners(four); float all = (four[1] - four[0]).magnitude; if (all <= 0) continue;
+                foreach (CanvasRenderer r in c.GetComponentsInChildren<CanvasRenderer>())
+                {
+                    Vector2 at; RectTransform t = r.transform as RectTransform; if (t == null || !PadCursor.IsOne(t) && !IsCross(t.name) || Picture(r) == null || !UiProbe.Shown_(r) || !UiProbe.Place(r, out at) || Mathf.Abs(at.x - .5f) > .02f || Mathf.Abs(at.y - .5f) > .03f) continue;
+                    t.GetWorldCorners(four); float tall = (four[1] - four[0]).magnitude; if (tall <= 0 || tall > all * .2f) continue; hit = true; if (centerSeen == 1) Fixes.May(Fix.CenterCursor, "the game aims with " + r.name + " in the middle of the picture, the hand aims all the time"); break;
+                }
+            }
+            if (hit) { centerSeen = Math.Min(centerSeen + 1, 2); centerGone = 0; } else if (++centerGone > 30) centerSeen = 0;
+#endif
+        }
         UnityEngine.Object[] crossAll; int crossRuns, crossCanvases; float crossMs;
         IEnumerator FindCrosshair()
         {

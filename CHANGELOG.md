@@ -80,6 +80,9 @@
 - Things in the room are no longer mistaken for weapons and stay out of the hand (e.g. torches and gates in Doorways: Holy Mountains of Flesh).
 - The in-game menu is also visible on the monitor when it was opened in the headset.
 - Menus, subtitles and title cards appear in games that put their picture together by script (e.g. Gone Home).
+- Main menus whose camera carries a glow effect are no longer left out (e.g. DeadCore).
+- First Person View: games that aim with a small cursor in the middle of the picture show the dot all the time, and the hand aims (e.g. Cornerstone).
+- Injecting into a running game that has to restart first always asks before it closes the game.
 - Oversized weapons in the hand are scaled correctly (e.g. Slime Rancher).
 - The desktop window shows the picture with the menu instead of staying black in some games.
 - HUD stays transparent in games with their own fog effects. Menus drawn by a game's own script appear in the headset.

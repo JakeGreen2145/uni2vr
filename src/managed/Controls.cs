@@ -695,7 +695,7 @@ namespace GUVR
         // would come and go. So it looks where the player looks, roughly and without moving for every glance, and follows the hand only while a trigger is held.
         float handTill, aimLog; bool chase, aimReady;
         // The figure looks where the player looks (TurnBody=head); the hand takes over only while a trigger is held. Shots wait a moment until the game's camera has come round to the hand.
-        public bool HandTurns { get { return Time.unscaledTime <= handTill; } }
+        public bool HandTurns { get { return Time.unscaledTime <= handTill; } } public bool HandAims { get { return HandTurns || rig.InBody && rig.CenterAims; } }
         public bool HeadTurnsBody { get { return firstPerson && !headAim && Cfg.S("TurnBody", "hand") == "head"; } }
         readonly float[] pullAt = new float[2]; readonly bool[] pullOn = new bool[2];
         void HoldShot(ref float lt, ref float rt)
@@ -719,7 +719,7 @@ namespace GUVR
         }
         void AimLoop(Vector3 camPos, Quaternion camRot, float dt, bool byStick, float headYaw, float lt, float rt)
         {
-            if (lt > .4f || rt > .3f) handTill = Time.unscaledTime + .6f; bool lazy = (rig.InBody || HeadTurnsBody) && !steady && Time.unscaledTime > handTill && Fixes.On(Fix.CalmCamera); aimReady = false; leadYaw = leadPitch = 0; if (!havePrev) { haveWas = false; reach = 0; }
+            if (lt > .4f || rt > .3f) handTill = Time.unscaledTime + .6f; bool lazy = (rig.InBody || HeadTurnsBody) && !steady && !HandAims && Fixes.On(Fix.CalmCamera); aimReady = false; leadYaw = leadPitch = 0; if (!havePrev) { haveWas = false; reach = 0; }
             if (cx.gain != 0 && cy.gain != 0) { float q = Mathf.Abs(cx.gain / cy.gain); if (q > 4 || q < .25f) { Native.guvr_log("mouse speeds sideways " + cx.gain.Txt("F4") + " and up/down " + cy.gain.Txt("F4") + " cannot both be right, measuring again"); cx.Forget(); cy.Forget(); Cfg.Save("AimGainX", "0"); Cfg.Save("AimGainY", "0"); } }
             float yaw = Rig.Yaw(camRot), pitch = Pitch(camRot); if (!hasView) { viewYaw = yaw; hasView = true; }
             float oy = havePrev ? Mathf.DeltaAngle(prevYaw, yaw) : 0, op = havePrev ? pitch - prevPitch : 0; prevYaw = yaw; prevPitch = pitch; havePrev = true;

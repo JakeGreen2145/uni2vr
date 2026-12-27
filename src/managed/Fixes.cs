@@ -16,6 +16,7 @@ namespace GUVR
         BodyOfCamera,        // first person view: the figure the camera hangs on is the player, not a companion that walks along (Phoning Home)
         BusyAim,             // the camera keeps following the hand while a gamepad button or the walking stick is held (REVEIL)
         CabinCalm,           // riding in something: the eyes stand firm in the cabin, and a vehicle that moves unevenly is drawn evenly (Morphite, landing pod)
+        CenterCursor,        // first person view: a game that aims with a small cursor in the middle of the picture is aimed at with the hand all the time, with a dot (Cornerstone)
         CalmCamera,          // first person view: the game camera only follows while something is aimed at
         CalmTurns,           // third person: the view does not swing along when the game turns its camera
         DrawnCross,          // a flat crosshair a script of the game draws right into the picture is left out (Valley)

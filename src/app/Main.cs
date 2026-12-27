@@ -164,9 +164,10 @@ namespace GUVR.App
                 if (now.AntiCheat) { Show(Warn, now.Name, Lang.T("The game has anti-cheat protection. Uni2VR stays out so your account does not get banned."), null, null); return; }
                 if (now.StoreApp != "" && Store.Boxed(now.Pid)) { Show(Warn, now.Name, Lang.T("This Store app runs sealed off by Windows (UWP). Uni2VR cannot get in. The Steam or Epic version of the game works."), null, null); return; }
                 if (now.Il2Cpp && !now.X64) { Show(Warn, now.Name, Lang.T("The game is a 32-bit IL2CPP program. Uni2VR does not support that."), null, null); return; }
-                if (flatPid == now.Pid) { Show(Fg, now.Name, Lang.T("Running flat, without VR."), Lang.T("Inject Now"), async () => { flatPid = 0; await Attach(); }); return; }
-                bool asked = wanted == now.Key; if (now.Vr && !asked) { Show(Warn, now.Name, Lang.T("The game seems to have its own VR support, so Uni2VR does not attach on its own."), Lang.T("Inject Anyway"), async () => await Attach()); return; }
-                string own = Ini.For(now.Key).Get("AutoAttach"); if (!asked && (!auto.Checked || own == "0")) { Show(Fg, now.Name, Lang.T("Running, but without VR yet."), Lang.T("Inject Now"), async () => await Attach()); return; }
+                if (askPid == now.Pid) return; /* the question whether it may restart stays until it is answered */
+                if (flatPid == now.Pid) { Show(Fg, now.Name, Lang.T("Running flat, without VR."), Lang.T("Inject Now"), async () => { flatPid = 0; await Attach(true); }); return; }
+                bool asked = wanted == now.Key; if (now.Vr && !asked) { Show(Warn, now.Name, Lang.T("The game seems to have its own VR support, so Uni2VR does not attach on its own."), Lang.T("Inject Anyway"), async () => await Attach(true)); return; }
+                string own = Ini.For(now.Key).Get("AutoAttach"); if (!asked && (!auto.Checked || own == "0")) { Show(Fg, now.Name, Lang.T("Running, but without VR yet."), Lang.T("Inject Now"), async () => await Attach(true)); return; }
                 if (tried.Add(now.Pid)) await Attach();
             }
             catch (Exception e) { Program.Fault(e); }
@@ -230,7 +231,7 @@ namespace GUVR.App
         public static string Carry; string wanted = Taken(); DateTime waitUntil; static string Taken() { string k = Carry; Carry = null; return k; }
         async Task StartVr(bool plain = false)
         {
-            string k = Sel; if (k == null) { waitUntil = DateTime.Now.AddSeconds(8); Show(Warn, Lang.T("No game selected"), Lang.T("Click a game in the list below first. If it is missing, start it once normally and Uni2VR adds it."), null, null); return; } if (now != null && now.Key == k) { if (now.Pid != Engine.GamePid) { wanted = k; await Attach(); } return; }
+            string k = Sel; if (k == null) { waitUntil = DateTime.Now.AddSeconds(8); Show(Warn, Lang.T("No game selected"), Lang.T("Click a game in the list below first. If it is missing, start it once normally and Uni2VR adds it."), null, null); return; } if (now != null && now.Key == k) { if (now.Pid != Engine.GamePid) { wanted = k; await Attach(true); } return; }
             // A second click while the first start is still on its way would open the game twice: both would draw into the headset, and everything is seen double. Once the game was there and has ended it may start again.
             if (k == askedKey && askedAt > foundAt && (DateTime.Now - askedAt).TotalSeconds < 20) { Engine.Log("start asked twice, the first one is still on its way: " + k); return; } askedKey = k; askedAt = DateTime.Now;
             Ini f = Ini.For(k); string exe = f.Get("GameExe"), app = f.Get("SteamAppId") ?? "", store = f.Get("StoreApp") ?? "", name = f.Get("GameTitle") ?? k;
@@ -254,23 +255,25 @@ namespace GUVR.App
                 catch (System.ComponentModel.Win32Exception e) { Engine.Log("no administrator rights: " + e.Message); }
             });
         }
-        async Task Attach()
+        // running: the player asked for it in the middle of a running game
+        async Task Attach(bool running = false)
         {
             Game g = now; if (g == null) return; bool mine = !busy; busy = true;
             try
             {
                 Remember(g); Select(g.Key);
                 // Unity 4 and 5 need their arguments from the start, newer ones only if they turn out to draw with Direct3D 12
-                if ((g.Unity.StartsWith("4.") || g.Unity.StartsWith("5.") || g.Unity.StartsWith("2017.")) && !Engine.Fits(g)) { await Restart(Engine.Args(g), "draws in a way that fits VR"); return; }
+                if ((g.Unity.StartsWith("4.") || g.Unity.StartsWith("5.") || g.Unity.StartsWith("2017.")) && !Engine.Fits(g)) { await Restart(Engine.Args(g), "draws in a way that fits VR", false, running); return; }
                 ProfileText.Versions(g); Show(Fg, g.Name, Lang.T("Loading Uni2VR..."), null, null); error = await Task.Run(() => Engine.Inject(g, g.Pid)); if (error != null) Failed(g);
             }
             finally { if (mine) busy = false; }
         }
         // A freshly started game is restarted at once; one that has been running for a while may hold unsaved progress, so the player decides.
-        int gpuAsked;
-        async Task Restart(string add, string why, bool asked = false)
+        // Somebody who injects into a running game is asked in any case: a game that vanishes without a word looks like a crash (DeadCore).
+        int gpuAsked, askPid;
+        async Task Restart(string add, string why, bool asked = false, bool ask = false)
         {
-            Game g = now; if (g == null) return; if (!asked && (DateTime.Now - Proc.Started(g.Pid)).TotalSeconds > 45) { Show(Warn, g.Name, Lang.F("The game must restart once so it {0}. Unsaved progress is lost.", Lang.T(why)), Lang.T("Restart Game"), async () => await Restart(add, why, true)); return; }
+            Game g = now; if (g == null) return; if (!asked && (ask || (DateTime.Now - Proc.Started(g.Pid)).TotalSeconds > 45)) { askPid = g.Pid; Show(Warn, g.Name, Lang.F("The game must restart once so it {0}. Unsaved progress is lost.", Lang.T(why)), Lang.T("Restart Game"), async () => await Restart(add, why, true)); return; }
             Show(Fg, g.Name, Lang.F("The game restarts once so it {0}...", Lang.T(why)), null, null); Engine.Log("restart: " + why); if (watch != IntPtr.Zero) { Proc.EndOf(watch); watch = IntPtr.Zero; } wanted = g.Key; waitUntil = DateTime.Now.AddSeconds(90); string e = await Task.Run(() => Engine.Restart(g, add)); now = null; if (e != null) Show(Warn, g.Name, e, null, null);
         }
 
