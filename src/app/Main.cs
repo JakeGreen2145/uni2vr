@@ -205,18 +205,31 @@ namespace GUVR.App
         void Found(Game g)
         {
             now = g; error = null; said = null; if (g == null) return; foundAt = DateTime.Now; watch = Proc.Watch(g.Pid); line = Proc.CommandLine(g.Pid); Engine.Log("game found: " + g.Name + " (" + g.Exe + "), pid " + g.Pid + ", Unity " + g.Unity + ", " + g.State + (g.StoreApp == "" ? "" : ", store app " + g.StoreApp) + (wanted == g.Key ? ", VR was asked for" : ""));
-            if (flatAsked) { flatAsked = false; flatPid = g.Pid; } /* a game with VR of its own gets a profile only when the player injects it all the same */ bool has = File.Exists(Profiles.Of(g.Key)); if (g.Ok && (!g.Vr || has || wanted == g.Key)) { Remember(g); has = true; } if (has) Select(g.Key);
+            if (flatAsked) { flatAsked = false; flatPid = g.Pid; } /* a game with VR of its own gets a profile only when the player injects it all the same */ bool has = File.Exists(Profiles.Of(g.Key)); if (g.Ok && !has) { string from = Shops.For(g); if (from != null) { Shops.Move(from, g); if (wanted == from) wanted = g.Key; has = true; } }
+            if (has && g.Vr && g.VrGuess && Ini.For(g.Key).Get("Uni2VRVersion") != null) g.Vr = false;   // only a guess from its files, but somebody has played it with Uni2VR
+            if (g.Ok && (!g.Vr || has || wanted == g.Key)) { Remember(g); has = true; } if (has) Select(g.Key);
         }
         // the profile: created the first time a game is seen
-        static void Remember(Game g) { Ini f = Ini.For(g.Key); if (f.Get("GameTitle") == g.Name && f.Get("GameExe") == g.Exe && (g.StoreApp == "" || f.Get("StoreApp") == g.StoreApp)) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); if (g.AppId != "") f.Set("SteamAppId", g.AppId); if (g.StoreApp != "") f.Set("StoreApp", g.StoreApp); f.Save(); ProfileText.One(g.Key); }
+        static void Remember(Game g)
+        {
+            // outside Steam a game is only known by its exe: a title that is there already says more. Numbers of another shop would start the wrong program.
+            Ini f = Ini.For(g.Key); string title = f.Get("GameTitle"), app = g.AppId != "" ? g.AppId : Shops.InSteam(g.Exe) ? f.Get("SteamAppId") : null, store = g.StoreApp != "" ? g.StoreApp : Store.Is(g.Exe) ? f.Get("StoreApp") : null; if (g.AppId == "" && !string.IsNullOrEmpty(title) && g.Name == Path.GetFileNameWithoutExtension(g.Exe)) g.Name = title;
+            if (title == g.Name && f.Get("GameExe") == g.Exe && f.Get("SteamAppId") == app && f.Get("StoreApp") == store) return; f.Set("GameTitle", g.Name); f.Set("GameExe", g.Exe); f.Set("SteamAppId", app); f.Set("StoreApp", store); f.Save(); ProfileText.One(g.Key);
+        }
         // any game by its exe, also one that is not in the list yet
-        async Task StartExe()
+        async Task StartExe(string profile = null)
         {
             string file; using (OpenFileDialog d = new OpenFileDialog { Filter = Lang.T("Programs") + " (*.exe)|*.exe", Title = Lang.T("Choose the game to start in VR") }) { if (d.ShowDialog(this) != DialogResult.OK) return; file = d.FileName; }
             Game g = await Task.Run(() => { Game n = Game.Near(file); return n == null ? null : Game.FromRunning(n.Exe) ?? n; }); if (IsDisposed) return; string name = g == null ? Path.GetFileName(file) : g.Name;
             string bad = g == null ? Lang.T("This is not a Unity game.") : g.AntiCheat ? Lang.T("The game has anti-cheat protection. Uni2VR stays out so your account does not get banned.") : !g.Ok ? Lang.T("The game is a 32-bit IL2CPP program. Uni2VR does not support that.") : null; Engine.Log("exe chosen: " + file + (bad == null ? "" : ": " + bad));
             if (bad != null) { waitUntil = DateTime.Now.AddSeconds(15); Show(Warn, name, bad, null, null); return; }
+            if (profile != null) { if (!Give(profile, g)) return; } else if (!File.Exists(Profiles.Of(g.Key))) { string from = Shops.For(g); if (from != null) Shops.Move(from, g); }
             Remember(g); Select(g.Key); await StartVr();
+        }
+        // The player says or the search has found that this profile is for this game. false: there is one already and it shall stay.
+        bool Give(string profile, Game g)
+        {
+            if (profile.Equals(g.Key, StringComparison.OrdinalIgnoreCase)) return true; if (File.Exists(Profiles.Of(g.Key)) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", g.Key), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) return false; Shops.Move(profile, g); return true;
         }
         // The game as it is, without VR. The automatic switch goes off with it, otherwise the next start would be in VR again.
         async Task StartFlat()
@@ -250,13 +263,19 @@ namespace GUVR.App
 #endif
         // Starts the selected game, through Steam or Epic if it comes from there. Everything else happens when the running game is found.
         public static string Carry; string wanted = Taken(); DateTime waitUntil; static string Taken() { string k = Carry; Carry = null; return k; }
-        async Task StartVr(bool plain = false)
+        bool searching; async Task StartVr(bool plain = false)
         {
             string k = Sel; if (k == null) { waitUntil = DateTime.Now.AddSeconds(8); Show(Warn, Lang.T("No game selected"), Lang.T("Click a game in the list below first. If it is missing, start it once normally and Uni2VR adds it."), null, null); return; } if (now != null && now.Key == k) { if (now.Pid != Engine.GamePid) { wanted = k; await Attach(true); } return; }
             // A second click while the first start is still on its way would open the game twice: both would draw into the headset, and everything is seen double. Once the game was there and has ended it may start again.
             if (k == askedKey && askedAt > foundAt && (DateTime.Now - askedAt).TotalSeconds < 20) { Engine.Log("start asked twice, the first one is still on its way: " + k); return; } askedKey = k; askedAt = DateTime.Now;
             Ini f = Ini.For(k); string exe = f.Get("GameExe"), app = f.Get("SteamAppId") ?? "", store = f.Get("StoreApp") ?? "", name = f.Get("GameTitle") ?? k;
-            if (store == "" && (exe == null || !File.Exists(exe))) { Show(Fg, name, Lang.T("Searching the Steam libraries for the game..."), null, null); waitUntil = DateTime.Now.AddSeconds(30); Game g = await Task.Run(() => Game.Scan(new string[0]).FirstOrDefault(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase))); if (g == null) { askedKey = null; waitUntil = DateTime.Now.AddSeconds(15); Show(Warn, name, Lang.T("The game is not installed or not from Steam. Start it once yourself so Uni2VR remembers where it is."), null, null); return; } exe = g.Exe; app = g.AppId; f.Set("GameExe", exe); if (app != "") f.Set("SteamAppId", app); f.Save(); }
+            if (exe == null || !File.Exists(exe) && !(store != "" && Store.Is(exe) && Directory.Exists(Path.GetDirectoryName(exe))))
+            {
+                Show(Fg, name, Lang.T("Searching for the game on this PC..."), null, null); waitUntil = DateTime.Now.AddSeconds(90); if (searching) return; searching = true; Game g; try { g = await Task.Run(() => Shops.Find(k)); } finally { searching = false; } if (IsDisposed) return;
+                if (g == null) { askedKey = null; waitUntil = DateTime.Now.AddSeconds(60); Show(Warn, name, Lang.T("The game was not found on this PC. Choose its EXE, or start the game once yourself."), Lang.T("Choose EXE"), async () => await StartExe(k)); return; }
+                Engine.Log("profile " + k + ": found at " + g.Exe); if (!Give(k, g)) { askedKey = null; waitUntil = DateTime.MinValue; Select(g.Key); return; } Remember(g); askedKey = k = g.Key; Select(k); f = Ini.For(k); exe = g.Exe; app = f.Get("SteamAppId") ?? ""; store = f.Get("StoreApp") ?? "";
+            }
+            if (app != "" && !Shops.InSteam(exe)) app = "";   // a number from the PC of somebody else
             // The same game once more, flat or in VR, beside a running one only causes confusion
             if (await Task.Run(() => Proc.Running(exe)) != 0) { Engine.Log("not started, it is already running: " + exe); askedKey = null; waitUntil = DateTime.Now.AddSeconds(8); Show(Warn, name, Lang.T("The game is already running. Quit it first."), null, null); return; }
             wanted = plain ? null : k; flatAsked = plain; waitUntil = DateTime.Now.AddSeconds(90); Show(Fg, name, Lang.T("Starting..."), null, null);
@@ -313,16 +332,15 @@ namespace GUVR.App
         {
             bool done = false; foreach (string s in files)
             {
-                string to = Profiles.Import(s); if (string.Equals(Path.GetFullPath(s), to, StringComparison.OrdinalIgnoreCase)) continue;
-                string made = Profiles.VersionOf(s), file = Path.GetFileName(s);
+                string made = Profiles.VersionOf(s), file = Path.GetFileName(s); if (string.Equals(Path.GetFullPath(s), Profiles.Of(Path.GetFileNameWithoutExtension(s)), StringComparison.OrdinalIgnoreCase)) continue;
                 if (made == null) { MessageBox.Show(this, Lang.F("{0} is not a Uni2VR profile.", file), "Uni2VR", MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
                 if (Profiles.Newer(s, made) &&   /* earlier ones are brought to the format of this version */
                      MessageBox.Show(this, Lang.F("{0} was made with Uni2VR {1}, this is {2}. Some settings may be missing or act differently. Import it anyway?", file, Options.NameOf(made), Options.Named), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) continue;
-                if (File.Exists(to) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", Path.GetFileNameWithoutExtension(s)), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(s, to, true); File.SetLastWriteTime(to, DateTime.Now); done = true;
+                string key = Shops.Target(s); if (File.Exists(Profiles.Of(key)) && MessageBox.Show(this, Lang.F("The profile {0} already exists. Overwrite it?", key), "Uni2VR", MessageBoxButtons.YesNo) != DialogResult.Yes) continue; Shops.Take(s, key); done = true;
             }
-            Fill(); if (done && now == null) { waitUntil = DateTime.Now.AddSeconds(30); Show(Fg, Lang.T("Profile imported"), Lang.T("The game itself has to be installed. Then choose it in the list and press Start in VR."), null, null); }
+            Fill(); if (done && now == null) { waitUntil = DateTime.Now.AddSeconds(30); Show(Fg, Lang.T("Profile imported"), Lang.T("The game itself has to be installed, no matter from which store. Then choose it in the list and press Start in VR."), null, null); }
         }
-        void Export() { string k = Sel; if (k == null) return; using (SaveFileDialog d = new SaveFileDialog { Filter = Lang.T("Uni2VR profile") + " (*.ini)|*.ini", FileName = k + ".ini", Title = Lang.T("Export Profile (keep the file name)") }) if (d.ShowDialog(this) == DialogResult.OK) File.Copy(Profiles.Of(k), d.FileName, true); }
+        void Export() { string k = Sel; if (k == null) return; using (SaveFileDialog d = new SaveFileDialog { Filter = Lang.T("Uni2VR profile") + " (*.ini)|*.ini", FileName = k + ".ini", Title = Lang.T("Export Profile (keep the file name)") }) if (d.ShowDialog(this) == DialogResult.OK) File.WriteAllLines(d.FileName, Shops.Share(Profiles.Of(k))); }
         void Remove() { string k = Sel; if (k == null || MessageBox.Show(this, Lang.F("Delete the profile {0}? The defaults then apply to the game again.", Ini.For(k).Get("GameTitle") ?? k), "Uni2VR", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return; Profiles.Delete(k); Fill(); }
 
         void LoadOptions() { if (loading || profile == null) return; profile.Load(); auto.Checked = Ini.Global.Get("AutoAttach") != "0"; vr.Enabled = flat.Enabled = exp.Enabled = del.Enabled = Sel != null; }

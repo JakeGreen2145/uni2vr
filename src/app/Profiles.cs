@@ -76,7 +76,5 @@ namespace GUVR.App
         }
         // made by a later version than this one: it may hold settings that are not known here
         public static bool Newer(string file, string version) { return Options.Newer(version) || Formats.Of(File.ReadAllLines(file).ToList()) > Formats.Now; }
-        // where an imported file belongs: over the one that is there, else beside the others
-        public static string Import(string file) { return Of(Path.GetFileNameWithoutExtension(file)); }
     }
 }

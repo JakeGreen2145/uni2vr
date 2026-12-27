@@ -12,7 +12,7 @@ namespace GUVR.App
 {
     class Game
     {
-        public string Name, Exe, AppId = "", StoreApp = "", Unity = "?", Note = ""; public bool X64, Il2Cpp, Vr, AntiCheat; public int Pid;
+        public string Name, Exe, AppId = "", StoreApp = "", Unity = "?", Note = ""; public bool X64, Il2Cpp, Vr, VrGuess, AntiCheat; public int Pid;
         // profile and log name; same rule in the loader. Names like game.exe say nothing, there the folder comes first.
         static readonly string[] vague = { "game", "main", "app", "start", "play", "client", "windows", "win64", "build", "launcher", "player" };
         public string Key { get { string n = Path.GetFileNameWithoutExtension(Exe); return vague.Contains(n.ToLowerInvariant()) ? Path.GetFileName(Path.GetDirectoryName(Exe)) + " " + n : n; } }
@@ -47,14 +47,14 @@ namespace GUVR.App
                 g.Il2Cpp = File.Exists(Path.Combine(dir, "GameAssembly.dll"));
                 string[] vr = { "openvr_api.dll", "ovrplugin.dll", "oculusplugin.dll", "openxr_loader.dll", "unityopenxr.dll", "oculusxrplugin.dll", "xrsdkopenvr.dll", "unity.xr.oculus.dll", "unity.xr.openxr.dll", "unity.xr.openvr.dll" };
                 foreach (string sub in new[] { "Plugins", "Managed" }) { string q = Path.Combine(data, sub); if (Directory.Exists(q)) g.Vr |= Directory.GetFiles(q, "*.dll", SearchOption.AllDirectories).Any(f => vr.Contains(Path.GetFileName(f).ToLower())); }
-                g.AntiCheat = new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS" }.Any(d => Directory.Exists(Path.Combine(dir, d)));
+                g.VrGuess = g.Vr; g.AntiCheat = new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS" }.Any(d => Directory.Exists(Path.Combine(dir, d)));
                 return g;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
         }
         // the player picked an exe that is no Unity game itself (a launcher, a crash reporter): the game often lies below it
         public static Game Near(string exe) { return FromExe(exe) ?? FindExes(Path.GetDirectoryName(exe), 3).Select(e => FromExe(e)).FirstOrDefault(g => g != null); }
-        static IEnumerable<string> FindExes(string dir, int depth)
+        public static IEnumerable<string> FindExes(string dir, int depth)
         {
             string[] data, subs; try { data = Directory.GetDirectories(dir, "*_Data"); subs = depth > 0 ? Directory.GetDirectories(dir) : new string[0]; } catch (Exception) { yield break; }
             foreach (string d in data) yield return d.Substring(0, d.Length - 5) + ".exe";
@@ -62,7 +62,7 @@ namespace GUVR.App
         }
         public static string SteamPath { get { return ((string)Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", "") ?? "").Replace('/', '\\'); } }
         // Some flat games ship an unused VR library of their engine version. What the Steam store says counts; the files only decide when Steam knows nothing.
-        static bool KnownVr(HashSet<string> known, Game g) { return known.Count > 0 && g.AppId != "" ? known.Contains(g.AppId) : g.Vr; }
+        static bool KnownVr(HashSet<string> known, Game g) { g.VrGuess = known.Count == 0 || g.AppId == ""; return known.Count > 0 && g.AppId != "" ? known.Contains(g.AppId) : g.Vr; }
         static HashSet<string> vrKnown;
         // a game that is already running, with its name from the Steam library it lies in
         public static Game FromRunning(string exe, int pid = 0)
@@ -78,6 +78,17 @@ namespace GUVR.App
                 string t; try { t = File.ReadAllText(acf); } catch (IOException) { continue; } Func<string, string> v = k => Regex.Match(t, "\"" + k + "\"\\s+\"([^\"]*)\"").Groups[1].Value; if (!v("installdir").Equals(m.Groups[2].Value, StringComparison.OrdinalIgnoreCase)) continue;
                 g.AppId = v("appid"); g.Name = v("name"); if (vrKnown == null) vrKnown = SteamVr.Apps(Path.Combine(SteamPath, @"appcache\appinfo.vdf")); g.Vr = KnownVr(vrKnown, g); break;
             }
+        }
+        // one game by its Steam number, without going through all libraries
+        public static List<Game> OfSteam(string app)
+        {
+            List<Game> l = new List<Game>(); string vdf = Path.Combine(SteamPath, @"steamapps\libraryfolders.vdf"); if (!Regex.IsMatch(app ?? "", @"^\d+$") || !File.Exists(vdf)) return l;
+            foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+            {
+                string apps = Path.Combine(m.Groups[1].Value.Replace(@"\\", @"\"), "steamapps"), acf = Path.Combine(apps, "appmanifest_" + app + ".acf"); if (!File.Exists(acf)) continue; string t = File.ReadAllText(acf), at = Regex.Match(t, "\"installdir\"\\s+\"([^\"]*)\"").Groups[1].Value; if (at == "") continue;
+                foreach (string e in FindExes(Path.Combine(apps, "common", at), 2)) { Game g = FromExe(e, Regex.Match(t, "\"name\"\\s+\"([^\"]*)\"").Groups[1].Value); if (g != null) { g.AppId = app; l.Add(g); } }
+            }
+            return l;
         }
         public static List<Game> Scan(IEnumerable<string> extra)
         {
@@ -151,6 +162,12 @@ namespace GUVR.App
     static class Epic
     {
         static string Field(string json, string name) { Match m = Regex.Match(json, "\"" + name + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""); return m.Success ? Regex.Unescape(m.Groups[1].Value) : ""; }
+        // folder and name of every installed game
+        public static IEnumerable<string[]> Installed()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests"); if (!Directory.Exists(dir)) yield break;
+            foreach (string file in Directory.GetFiles(dir, "*.item")) { string j; try { j = File.ReadAllText(file); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { continue; } yield return new[] { Field(j, "InstallLocation"), Field(j, "DisplayName") }; }
+        }
         // the address the launcher starts this game with, "" if the game is not one of its own
         public static string LinkOf(string exe)
         {
@@ -176,6 +193,18 @@ namespace GUVR.App
             try { string f = Path.Combine(dir, "MicrosoftGame.config"); if (File.Exists(f)) { Match m = Regex.Match(File.ReadAllText(f), "DefaultDisplayName\\s*=\\s*\"([^\"]+)\""); if (m.Success && !m.Groups[1].Value.StartsWith("ms-resource")) return System.Net.WebUtility.HtmlDecode(m.Groups[1].Value); } } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             try { string f = Path.Combine(dir, "AppxManifest.xml"); if (File.Exists(f)) { Match m = Regex.Match(File.ReadAllText(f), "<DisplayName>([^<]+)</DisplayName>"); if (m.Success && !m.Groups[1].Value.StartsWith("ms-resource")) return System.Net.WebUtility.HtmlDecode(m.Groups[1].Value); } } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             Match x = Regex.Match(dir, @"\\XboxGames\\([^\\]+)", RegexOptions.IgnoreCase); return x.Success ? x.Groups[1].Value : null;
+        }
+        // the id Windows starts a Store game with, out of its papers. "" if they cannot be read: the running game tells it later.
+        public static string IdOf(string dir, string exe)
+        {
+            foreach (string f in new[] { "AppxManifest.xml", "MicrosoftGame.config" }) try
+            {
+                string p = Path.Combine(dir, f); if (!File.Exists(p)) continue; string t = File.ReadAllText(p), id = Regex.Match(t, "<Identity\\b[^>]*>").Value, name = Regex.Match(id, "\\bName\\s*=\\s*\"([^\"]+)\"").Groups[1].Value, by = System.Net.WebUtility.HtmlDecode(Regex.Match(id, "\\bPublisher\\s*=\\s*\"([^\"]+)\"").Groups[1].Value);
+                List<string> apps = Regex.Matches(t, "<(Application|Executable)\\b[^>]*>").Cast<Match>().Select(m => m.Value).ToList(); string app = apps.FirstOrDefault(x => x.IndexOf(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase) >= 0) ?? apps.FirstOrDefault(); if (app == null) continue; app = Regex.Match(app, "\\bId\\s*=\\s*\"([^\"]+)\"").Groups[1].Value;
+                if (name != "" && by != "" && app != "") return name + "_" + Shops.Publisher(by) + "!" + app;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            return "";
         }
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr p, ref int n, StringBuilder s); [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid); [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, int access, out IntPtr t); [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int what, out int v, int size, out int got);
