@@ -162,6 +162,7 @@ static void LookForRuntimes() {
     static bool done; if (done) return; done = true; wchar_t set[8]; if (GetEnvironmentVariableW(L"XR_RUNTIME_JSON", set, 8)) { Log("OpenXR runtime chosen by XR_RUNTIME_JSON"); return; }   // the player's own choice
     int bits = (int)sizeof(void*) * 8; std::wstring own = runtime::Active(bits), other = runtime::Active(96 - bits); bool ok = runtime::Bits(runtime::Library(own)) == bits; g_second = runtime::Second(own, other, bits); g_noRuntime = !ok && g_second.empty();
     Log("OpenXR for %d-bit games: %ls%s", bits, own.empty() ? L"not set" : own.c_str(), own.empty() || ok ? "" : " (its DLL is missing or has the wrong bits)"); if (!g_second.empty()) Log("OpenXR for %d-bit games: %ls, so also possible: %ls", 96 - bits, other.c_str(), g_second.c_str());
+    if (!ok && !g_second.empty()) { g_onSecond = true; SetEnvironmentVariableW(L"XR_RUNTIME_JSON", g_second.c_str()); Log("the set one cannot work, starting with the other"); }
 }
 static void OtherRuntime() {
     if (g_second.empty()) return; if (g_inst) { xrDestroyInstance(g_inst); g_inst = XR_NULL_HANDLE; } g_onSecond = !g_onSecond; g_silent = 0; SetEnvironmentVariableW(L"XR_RUNTIME_JSON", g_onSecond ? g_second.c_str() : nullptr); static int told; if (told++ < 6) Log("trying the %s OpenXR runtime", g_onSecond ? "other" : "set");
