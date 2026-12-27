@@ -17,7 +17,7 @@
 - **In-game menu** in VR (hold both sticks for 0.3 s, on the controllers or a gamepad) and on the monitor (Ins opens, Del closes).
 - 14 languages: English, German, French, Italian, Spanish, Polish, Romanian, Russian, Portuguese, Turkish, Japanese, Korean, Chinese (simplified and traditional).
 
-In-game menu (pictures of version 1.16):
+In-game menu:
 
 ![In-game menu: display and view](images/menu-display.png)
 ![In-game menu: weapon and crosshair](images/menu-weapon.png)
