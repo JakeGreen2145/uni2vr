@@ -39,7 +39,7 @@ if not exist "%OUT%\obj" mkdir "%OUT%\obj"
 call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %1 >nul 2>nul || exit /b 1
 rem the version stands in one place, src\shared\Options.cs, and goes into every file we make
 set VER=
-for /f "tokens=5 delims==; " %%V in ('findstr /c:"const string Version" "%ROOT%src\shared\Options.cs" "%ROOT%src\shared\Diagnosis.cs"') do set VER=%%~V
+for /f "tokens=5 delims==; " %%V in ('findstr /c:"const string Version" "%ROOT%src\shared\Options.cs"') do set VER=%%~V
 set CL=/nologo /O2 /MT /utf-8 /DGUVR_VERSION=\"%VER%\"
 for %%N in (loader core attach) do rc /nologo /dGUVR_%%N /dGUVR_COMMA=%VER:.=,% /dGUVR_VERSION=%VER% /fo"%OUT%\obj\%%N_ver.res" "%ROOT%src\shared\version.rc" || exit /b 1
 cl /std:c++17 /EHsc /LD /Fo"%OUT%\obj\\" "%ROOT%src\loader\loader.cpp" /link user32.lib version.lib "%OUT%\obj\loader_ver.res" /OUT:"%OUT%\guvr_loader.dll" /IMPLIB:"%OUT%\obj\l.lib" || exit /b 1
