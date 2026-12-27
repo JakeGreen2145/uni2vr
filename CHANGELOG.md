@@ -7,7 +7,7 @@
 - Profiles of earlier versions are brought up to date by themselves, also on import. A backup goes to the backup folder first.
 - Import checks the file: it asks before taking a profile made with a newer version and refuses files that are no profile. Afterwards it reminds you that the game has to be installed.
 - New setting Aim Beam and Dot: hides beam and dot while pointing at the game's menus.
-- Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Replaces the "Playable" rating.
+- Diagnosis: rate how a game runs in five steps and tick what does not work, in the window and in the in-game menu. Poor performance has a point of its own. Replaces the "Playable" rating.
 - Add a game by its EXE, or start it flat without VR.
 - Epic games start through their launcher. Microsoft Store and Game Pass games are recognized (experimental, no UWP).
 - New settings: Hide Player Body, Pointer Speed, Contrast, Fix Clipping Objects (against objects popping in and out), Wide Field of View and View Distance (all off by default), Right Stick (turn, or leave it to the game).
