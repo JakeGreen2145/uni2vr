@@ -98,6 +98,7 @@
 - Fixed a crash while loading in 64-bit games made with Unity 4, once they had filled their lower memory (e.g. Magnetic: Cage Closed).
 - Fixed a loading screen that stayed in the picture in games made with Unity 4 (e.g. Magnetic: Cage Closed).
 - Fixed the cause of a freeze in games whose fog or other effects remade their textures for every picture (ReCore).
+- Games that use Direct3D 12: Uni2VR remembers that they work with Direct3D 11 and starts them with it right away. If such a game crashes at its start, it is tried once more with Direct3D 11.
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 

@@ -76,10 +76,15 @@ namespace GUVR.App
         public static string Args(Game g) { int major; if (!int.TryParse(g.Unity.Split('.')[0], out major)) return ""; return major >= 2018 ? "-force-d3d11" : major < 2018 && ((Ini.For(g.Key).Get("Dx9") ?? Ini.Global.Get("Dx9")) == "0" || !Has9()) ? major < 5 ? "-force-d3d11 -force-gfx-direct" : "-force-d3d11" : ""; }
         // Unity 4 draws with Direct3D 9, that is known without trying. Unity 5 games say so when they do.
         public static bool Fits(Game g) { if (g.Unity.StartsWith("4.") && Args(g) == "" && !Early.Contains(g.Pid)) return false; string line = Proc.CommandLine(g.Pid); return Args(g).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).All(line.Contains); }
+        // Newer games draw with Direct3D 12 if they like, which only shows once they run. Force11=1 is noted in the profile as soon as such a game has worked with 11, then it gets 11 from the first start on.
+        public static bool Newer(Game g) { int major; return int.TryParse(g.Unity.Split('.')[0], out major) && major >= 2018; }
+        // It crashed soon after its start, before the picture was in VR, and nobody had asked for Direct3D 11: that may help. Ended by the player or the task manager is no crash.
+        public static bool Crashed(int code) { uint c = unchecked((uint)code); return c >= 0xC0000000 && c < 0xCF000000 && c != 0xC000013A; }
+        public static bool Try11(Game g, string line, int code, double seconds, string status) { return Newer(g) && Crashed(code) && seconds < 90 && !line.Contains("-force-d3d11") && !status.StartsWith("Active") && !status.StartsWith("VR active"); }
         // Ends the game and starts it again with other graphics arguments. Returns an error text or null.
-        public static string Restart(Game g, string add)
+        public static string Restart(Game g, string add, string line = null)
         {
-            string old = Proc.CommandLine(g.Pid).Trim(); int q = old.StartsWith("\"") ? old.IndexOf('"', 1) + 1 : old.IndexOf(' '); string args = q > 0 && q < old.Length ? old.Substring(q).Trim() : ""; args = args.Replace("-force-d3d11", "").Replace("-force-gfx-direct", "");
+            string old = (line ?? Proc.CommandLine(g.Pid)).Trim(); int q = old.StartsWith("\"") ? old.IndexOf('"', 1) + 1 : old.IndexOf(' '); string args = q > 0 && q < old.Length ? old.Substring(q).Trim() : ""; args = args.Replace("-force-d3d11", "").Replace("-force-gfx-direct", "");
             try { using (Process p = Process.GetProcessById(g.Pid)) { p.Kill(); if (!p.WaitForExit(10000)) return Lang.T("The game cannot be ended."); } } catch (Exception e) when (e is ArgumentException || e is InvalidOperationException) { } catch (System.ComponentModel.Win32Exception e) { return Lang.T("The game cannot be ended:") + " " + e.Message; }
             int pid; return Launch(g, (args + " " + add).Trim(), out pid);
         }

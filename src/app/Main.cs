@@ -135,7 +135,7 @@ namespace GUVR.App
             try
             {
                 Dictionary<int, string> run = await Task.Run(() => Proc.UnityGames()); if (IsDisposed) return;
-                if (now != null && !run.ContainsKey(now.Pid)) Gone();
+                if (now != null && !run.ContainsKey(now.Pid)) { Gone(); if (again11 != null) { Game g = again11; again11 = null; await Again11(g); return; } }
                 int pid = run.ContainsKey(Engine.GamePid) ? Engine.GamePid : run.Keys.OrderByDescending(Proc.Started).FirstOrDefault();
                 if (pid != 0 && (now == null || now.Pid != pid)) { string exe = run[pid]; Game g = await Task.Run(() => Game.FromRunning(exe, pid)); if (IsDisposed) return; Found(g); }
                 Fill(); Recording();
@@ -153,12 +153,12 @@ namespace GUVR.App
                     if (st == "NEED_EARLY") { if (Engine.Early.Contains(now.Pid)) { Ini f = Ini.For(now.Key); f.Set("Early9", "0"); f.Save(); /* did not work: the slow way then */ } await Restart(Engine.Args(now), "is loaded from the start (Direct3D 9)"); return; }
                     if (st == "NO_PLAYER")
                     {
-                        if (!Proc.CommandLine(now.Pid).Contains("-force-d3d11")) { Show(Warn, now.Name, Lang.T("The game itself reports an error at startup."), null, null); return; }
+                        if (!Proc.CommandLine(now.Pid).Contains("-force-d3d11")) { if (Engine.Newer(now) && tried11.Add(now.Key)) { made11 = now.Key; await Restart(Engine.Args(now), "uses Direct3D 11"); return; } Show(Warn, now.Name, Lang.T("The game itself reports an error at startup."), null, null); return; }
                         Ini f = Ini.For(now.Key); if ((f.Get("Dx9") ?? Ini.Global.Get("Dx9")) != "0") { Show(Warn, now.Name, Lang.T("The game does not start."), null, null); return; } f.Set("Dx9", "1"); f.Save(); await Restart(Engine.Args(now), "runs with its own graphics API, it does not start with Direct3D 11", true); return;
                     }
-                    if (st != "NEED_D3D11") { bool bad = st.StartsWith("Error") || st.StartsWith("No ") || st.Contains("failed") || st.Contains("not supported"); Show(bad ? Warn : Good, now.Name, (st == "" ? Lang.T("Loading...") : Status(st)) + "\n" + Lang.T("Settings in game: hold both sticks pressed for 0.3 seconds."), null, null); return; }
+                    if (made11 == now.Key && (st.StartsWith("VR active") || st.StartsWith("Active"))) { made11 = null; Note11(now); } if (st != "NEED_D3D11") { bool bad = st.StartsWith("Error") || st.StartsWith("No ") || st.Contains("failed") || st.Contains("not supported"); Show(bad ? Warn : Good, now.Name, (st == "" ? Lang.T("Loading...") : Status(st)) + "\n" + Lang.T("Settings in game: hold both sticks pressed for 0.3 seconds."), null, null); return; }
                     if (Proc.CommandLine(now.Pid).Contains("-force-d3d11")) { Show(Warn, now.Name, Lang.T("This game offers neither Direct3D 11 nor Direct3D 9. Uni2VR cannot display it."), null, null); return; }
-                    await Restart(("-force-d3d11 " + Engine.Args(now).Replace("-force-d3d11", "")).Trim(), "uses Direct3D 11"); return;
+                    made11 = now.Key; await Restart(("-force-d3d11 " + Engine.Args(now).Replace("-force-d3d11", "")).Trim(), "uses Direct3D 11"); return;
                 }
                 if (error != null) { Failed(now); return; }
                 if (now.AntiCheat) { Show(Warn, now.Name, Lang.T("The game has anti-cheat protection. Uni2VR stays out so your account does not get banned."), null, null); return; }
@@ -174,16 +174,32 @@ namespace GUVR.App
             finally { busy = false; }
         }
         // A start in VR counts for the one start that was asked for. When that game has ended, the next start from the desktop follows the switch again (some games end at once and come back through their launcher: that still belongs to it).
-        IntPtr watch; string said; int flatPid; DateTime foundAt, askedAt; string askedKey; bool flatAsked;
+        IntPtr watch; string line = "", made11; Game again11; readonly HashSet<string> tried11 = new HashSet<string>(); string said; int flatPid; DateTime foundAt, askedAt; string askedKey; bool flatAsked;
         void Gone()
         {
+            int code = Proc.CodeOf(watch); string last = now.Pid == Engine.GamePid ? Engine.Status : ""; bool vr = now.Pid == Engine.GamePid || tried.Contains(now.Pid), forced = line.Contains("-force-d3d11"), reached = last.StartsWith("Active") || last.StartsWith("VR active");
+            if (vr && error == null && now.StoreApp == "" && Engine.Try11(now, line, code, (DateTime.Now - foundAt).TotalSeconds, last) && tried11.Add(now.Key)) again11 = now;
+            Game over = forced && vr && !reached && Engine.Newer(now) && Engine.Crashed(code) ? now : null; if (over != null) { Ini f = Ini.For(over.Key); if (f.Get("Force11") != null) { f.Set("Force11", null); f.Save(); } }
             Engine.LetGo(); string how = Proc.EndOf(watch); watch = IntPtr.Zero; Engine.Log(now.Key + ", pid " + now.Pid + ": " + how); try { string f = Path.Combine(Engine.Root, "logs", now.Key + ".log"); if (now.Pid == Engine.GamePid && File.Exists(f)) File.AppendAllText(f, "window: the game " + how + "\r\n"); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             // The wait after a start ends with the game, otherwise the card keeps showing the old state with its button. Not if another game was started from here in the meantime.
             string name = now.Name; now = null; error = null; said = null; if (askedAt < foundAt) { if ((DateTime.Now - foundAt).TotalSeconds < 20 && DateTime.Now < waitUntil) { if (waitUntil > DateTime.Now.AddSeconds(30)) waitUntil = DateTime.Now.AddSeconds(30); Show(Fg, name, Lang.T("Starting..."), null, null); } else { wanted = null; flatAsked = false; waitUntil = DateTime.MinValue; } }
+            if (over != null && made11 == over.Key) { made11 = null; wanted = null; waitUntil = DateTime.Now.AddSeconds(20); Show(Warn, name, Lang.T("The game does not start."), null, null); }   // neither with its own graphics interface nor with 11
+        }
+        // crashed at its start: once more with Direct3D 11, a single time
+        async Task Again11(Game g)
+        {
+            Engine.Log("crashed at the start, once more with Direct3D 11: " + g.Key); made11 = wanted = g.Key; waitUntil = DateTime.Now.AddSeconds(90); Show(Fg, g.Name, Lang.F("The game restarts once so it {0}...", Lang.T("uses Direct3D 11")), null, null);
+            string old = line, e = await Task.Run(() => Engine.Restart(g, Engine.Args(g), old)); if (e != null) { waitUntil = DateTime.Now.AddSeconds(15); Show(Warn, g.Name, e, null, null); }
+        }
+        // Arguments the player gave the game in Steam would be lost with a direct start, such a game keeps its way through Steam.
+        void Note11(Game g)
+        {
+            if (!Engine.Newer(g) || g.StoreApp != "" || !line.Contains("-force-d3d11")) return; string l = line.Trim(); int q = l.StartsWith("\"") ? l.IndexOf('"', 1) + 1 : l.IndexOf(' '); if (q <= 0 || l.Substring(q).Replace("-force-d3d11", "").Trim() != "") return;
+            Ini f = Ini.For(g.Key); if (f.Get("Force11") == "1") return; f.Set("Force11", "1"); f.Save(); Engine.Log(g.Key + ": works with Direct3D 11, from now on right from the start");
         }
         void Found(Game g)
         {
-            now = g; error = null; said = null; if (g == null) return; foundAt = DateTime.Now; watch = Proc.Watch(g.Pid); Engine.Log("game found: " + g.Name + " (" + g.Exe + "), pid " + g.Pid + ", Unity " + g.Unity + ", " + g.State + (g.StoreApp == "" ? "" : ", store app " + g.StoreApp) + (wanted == g.Key ? ", VR was asked for" : ""));
+            now = g; error = null; said = null; if (g == null) return; foundAt = DateTime.Now; watch = Proc.Watch(g.Pid); line = Proc.CommandLine(g.Pid); Engine.Log("game found: " + g.Name + " (" + g.Exe + "), pid " + g.Pid + ", Unity " + g.Unity + ", " + g.State + (g.StoreApp == "" ? "" : ", store app " + g.StoreApp) + (wanted == g.Key ? ", VR was asked for" : ""));
             if (flatAsked) { flatAsked = false; flatPid = g.Pid; } /* a game with VR of its own gets a profile only when the player injects it all the same */ bool has = File.Exists(Profiles.Of(g.Key)); if (g.Ok && (!g.Vr || has || wanted == g.Key)) { Remember(g); has = true; } if (has) Select(g.Key);
         }
         // the profile: created the first time a game is seen
@@ -241,7 +257,7 @@ namespace GUVR.App
             wanted = plain ? null : k; flatAsked = plain; waitUntil = DateTime.Now.AddSeconds(90); Show(Fg, name, Lang.T("Starting..."), null, null);
             // Unity 4, 5 and 2017 need their graphics arguments from the start: through Steam the game would come up without them and have to start a second time (slow, and now and then it did not come back).
             // So these start directly, with Steam's app id in their environment, as Steam itself does.
-            string epic = app == "" && store == "" ? Epic.LinkOf(exe) : ""; Game first = app == "" && epic == "" || plain ? null : await Task.Run(() => Game.FromExe(exe)); bool direct = first != null && (first.Unity.StartsWith("4.") || first.Unity.StartsWith("5.") || first.Unity.StartsWith("2017."));
+            string epic = app == "" && store == "" ? Epic.LinkOf(exe) : ""; Game first = app == "" && epic == "" || plain ? null : await Task.Run(() => Game.FromExe(exe)); bool direct = first != null && (first.Unity.StartsWith("4.") || first.Unity.StartsWith("5.") || first.Unity.StartsWith("2017.") || app != "" && f.Get("Force11") == "1" && Engine.Newer(first));
             try { if (app != "" && !direct) { Engine.Log("start through Steam: " + app + (plain ? " (flat)" : "")); Open("steam://rungameid/" + app); } else if (epic != "" && !direct) { Engine.Log("start through Epic: " + exe + (plain ? " (flat)" : "")); waitUntil = DateTime.Now.AddSeconds(150); Open(epic); } else { Game g = first ?? Game.FromExe(exe); if (g != null && app != "") g.AppId = app; if (g != null) g.StoreApp = store; int pid; string bad = g == null ? Lang.T("This is not a Unity game.") : await Task.Run(() => Engine.Launch(g, plain ? "" : Engine.Args(g), out pid, -1, plain)); if (bad != null) { askedKey = null; waitUntil = DateTime.Now.AddSeconds(15); Show(Warn, name, bad, null, null); } } }
             catch (System.ComponentModel.Win32Exception e) { askedKey = null; waitUntil = DateTime.Now.AddSeconds(15); Show(Warn, name, Lang.T("Start failed:") + " " + e.Message, null, null); }
         }
