@@ -154,17 +154,29 @@ static void DumpBmp(Target& t, const wchar_t* name) {
     g_ctx->Unmap(s.Get(), 0);
 }
 
+#include "runtime.h"
+API void guvr_status(const char* s);
 static bool g_round;   // the runtime can show curved panels itself
+static std::wstring g_second; static bool g_onSecond, g_noRuntime; static int g_silent;   // the other runtime, see runtime.h
+static void LookForRuntimes() {
+    static bool done; if (done) return; done = true; wchar_t set[8]; if (GetEnvironmentVariableW(L"XR_RUNTIME_JSON", set, 8)) { Log("OpenXR runtime chosen by XR_RUNTIME_JSON"); return; }   // the player's own choice
+    int bits = (int)sizeof(void*) * 8; std::wstring own = runtime::Active(bits), other = runtime::Active(96 - bits); bool ok = runtime::Bits(runtime::Library(own)) == bits; g_second = runtime::Second(own, other, bits); g_noRuntime = !ok && g_second.empty();
+    Log("OpenXR for %d-bit games: %ls%s", bits, own.empty() ? L"not set" : own.c_str(), own.empty() || ok ? "" : " (its DLL is missing or has the wrong bits)"); if (!g_second.empty()) Log("OpenXR for %d-bit games: %ls, so also possible: %ls", 96 - bits, other.c_str(), g_second.c_str());
+}
+static void OtherRuntime() {
+    if (g_second.empty()) return; if (g_inst) { xrDestroyInstance(g_inst); g_inst = XR_NULL_HANDLE; } g_onSecond = !g_onSecond; g_silent = 0; SetEnvironmentVariableW(L"XR_RUNTIME_JSON", g_onSecond ? g_second.c_str() : nullptr); static int told; if (told++ < 6) Log("trying the %s OpenXR runtime", g_onSecond ? "other" : "set");
+}
 static void TryConnect() {
+    LookForRuntimes();
     if (!g_inst) {
         XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO}; const char* ext[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME}; uint32_t en = 0; xrEnumerateInstanceExtensionProperties(nullptr, 0, &en, nullptr); std::vector<XrExtensionProperties> ep(en, {XR_TYPE_EXTENSION_PROPERTIES}); if (en) xrEnumerateInstanceExtensionProperties(nullptr, en, &en, ep.data()); g_round = false; for (auto& x : ep) if (!strcmp(x.extensionName, ext[1])) g_round = true; ci.enabledExtensionCount = g_round ? 2 : 1; ci.enabledExtensionNames = ext;
         strcpy_s(ci.applicationInfo.applicationName, "Uni2VR"); strcpy_s(ci.applicationInfo.engineName, "Unity"); ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
         XrInstance i = XR_NULL_HANDLE; XrResult r = xrCreateInstance(&ci, &i); static XrResult last = XR_SUCCESS;
-        if (XR_FAILED(r)) { if (r != last) Log("xrCreateInstance -> %d (no runtime/headset yet, retrying)", r); last = r; g_connecting = false; return; }
+        if (XR_FAILED(r)) { if (r != last) Log("xrCreateInstance -> %d (no runtime/headset yet, retrying)", r); last = r; if (g_noRuntime && sizeof(void*) == 4) { g_noRuntime = false; guvr_status("No OpenXR runtime for 32-bit games is set in Windows. Set your VR software as the OpenXR runtime again, or reinstall it."); } bool first = !g_onSecond; OtherRuntime(); if (first && g_onSecond) g_nextTry = 0; g_connecting = false; return; }
         g_inst = i; XrInstanceProperties p{XR_TYPE_INSTANCE_PROPERTIES}; xrGetInstanceProperties(i, &p); Log("OpenXR runtime: %s", p.runtimeName);
     }
     XrSystemGetInfo si{XR_TYPE_SYSTEM_GET_INFO}; si.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY; XrResult r = xrGetSystem(g_inst, &si, &g_sys); static XrResult last = XR_SUCCESS;
-    if (XR_SUCCEEDED(r)) { Log("headset found"); g_state = Connected; } else { if (r != last) Log("xrGetSystem -> %d (headset not connected, retrying)", r); last = r; }
+    if (XR_SUCCEEDED(r)) { Log("headset found"); g_state = Connected; } else { if (r != last) Log("xrGetSystem -> %d (headset not connected, retrying)", r); last = r; if (++g_silent >= 3) OtherRuntime(); }
     g_connecting = false;
 }
 
