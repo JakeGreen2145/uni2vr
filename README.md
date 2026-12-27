@@ -6,16 +6,18 @@
 
 ## Features
 
-- **Flat Unity games**: Mono games from Unity 4.3 on and 64-bit IL2CPP games, Direct3D 11 and Direct3D 9. Not every game works; the profile list lets you rate how playable each one is.
-- **Stereo rendering through OpenXR**, with dynamic resolution, SMAA / SMAA Temporal and sharpening.
+- **Flat Unity games**: Mono games from Unity 4.3 on and 64-bit IL2CPP games, Direct3D 11 and Direct3D 9. Direct3D 12 games are switched to Direct3D 11. Not every game works; rate how a game runs and note its problems under Diagnosis.
+- **Stereo rendering through OpenXR**, with dynamic resolution, SMAA / SMAA Temporal and sharpening. For more FPS: foveated rendering (NVIDIA GTX 16 and RTX), occlusion culling, reduced shadows, skipping the unseen edge. The FPS display shows whether CPU or GPU is the limit.
 - **First person view** for third-person games, world scale (measured automatically), lock horizon, head bobbing off, automatic re-centering while you play.
 - **Motion controls**: aim with the hand or the head, the weapon follows the main hand, a crosshair where the shot lands, walk in head direction, snap or smooth turning.
 - **Touch controllers act as a gamepad**, freely mappable; keyboard and mouse mapping for games without gamepad support; hotkeys: button combinations that switch options or press any gamepad button while held (like the UEVR Custom Combo Mapper).
 - **HUD and menus on a curved panel** that follows your view or stays in the room. In menus the controller is the mouse.
 - **Disturbing effects off**: motion blur, depth of field, film grain, chromatic aberration, vignette, camera shake and more.
-- **Profiles per game**, import/export, favorites and your own playability rating.
-- **In-game menu** in VR (hold both sticks for 0.3 s) and on the monitor (Ins opens, Del closes).
+- **Profiles per game**, import/export, favorites, rating and known problems. Share them on the website: [www.uni2vr.workers.dev](https://www.uni2vr.workers.dev).
+- **In-game menu** in VR (hold both sticks for 0.3 s, on the controllers or a gamepad) and on the monitor (Ins opens, Del closes).
 - 14 languages: English, German, French, Italian, Spanish, Polish, Romanian, Russian, Portuguese, Turkish, Japanese, Korean, Chinese (simplified and traditional).
+
+In-game menu (pictures of version 1.16):
 
 ![In-game menu: display and view](images/menu-display.png)
 ![In-game menu: weapon and crosshair](images/menu-weapon.png)
@@ -25,7 +27,7 @@
 
 1. Download `Uni2VR.exe` from the [latest release](https://github.com/eiseneuter/uni2vr/releases/latest). No installation.
 2. Connect the headset. Uni2VR uses the active OpenXR runtime (for example Meta/Oculus or SteamVR). Developed and tested with Meta Quest Touch controllers.
-3. Start Uni2VR, pick the game and press **Start in VR**, or start the game normally: with *Auto Switch to VR* on, Uni2VR detects it and switches it to VR.
+3. Start Uni2VR, pick the game and press **Start in VR**, or start the game normally: with *Auto Switch to VR* on, Uni2VR detects it and switches it to VR. A game that is not in the list yet can be added with **Choose EXE**.
 
 Settings, profiles and logs live in `%LOCALAPPDATA%\Uni2VR`. The `bin` folder there is only the unpacked runtime and is recreated on every start.
 
@@ -49,9 +51,15 @@ The Unity `Managed` folders are only used as compile references and are not part
 
 Full texts: [third_party/LICENSES.txt](third_party/LICENSES.txt)
 
-## Developer
+## Author
 
-Eisen – [eisenvibe.vercel.app](https://eisenvibe.vercel.app) – [YouTube @vr.injektor](https://youtube.com/@vr.injektor)
+Uni2VR is made and maintained by **Eisen** ([@eiseneuter](https://github.com/eiseneuter)), who is its author and holds the rights to it.
+
+[eisenvibe.vercel.app](https://eisenvibe.vercel.app) – YouTube [@vr.injektor](https://youtube.com/@vr.injektor), [@DictvmDub](https://youtube.com/@DictvmDub)
+
+## Contributions
+
+By submitting a change (pull request, patch or code in an issue), you allow the author, Eisen, to use, change and publish it in Uni2VR under this license and under any other license, also commercially. This permission is permanent, worldwide and free of charge. Only submit what you wrote yourself or are allowed to pass on.
 
 ## License
 
