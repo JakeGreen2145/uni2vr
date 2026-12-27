@@ -22,6 +22,7 @@
 - Games are found more reliably: a damaged or changed Steam cache, a broken Windows service or another Unity program in the background no longer get in the way. The log says why a program was passed over.
 - Profiles work no matter which store the game is from: Steam, Epic, GOG, Game Pass or a plain folder. Uni2VR recognizes the game even if its EXE has another name, and finds it on your PC. Import and export leave the paths and store numbers of the other PC out.
 - 32-bit games reach the headset even if Windows has no or a wrong OpenXR runtime set for them: Uni2VR then uses the 32-bit version of the VR software that is set for 64-bit games. Nothing in Windows is changed.
+- An OpenXR add-on of other software that cannot be loaded no longer keeps games out of the headset, which mostly hit 32-bit games. Uni2VR switches it off for that game only.
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Recentering always leads to the camera and eye position you have set. Corrections no longer add up.
