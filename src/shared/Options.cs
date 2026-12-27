@@ -10,12 +10,12 @@ namespace GUVR
         // set before an option: only shown while this is true. Full(): the last one takes the whole width. foot: in the game these sit in the footer of the menu.
         // col: the column of the next options, read like a newspaper: the left column top to bottom, then the right one. -1: the group is split in half by itself.
         protected Cond cond; protected bool foot; protected int col = -1;
-        public const string Version = "1.33";
-        public const string Named = Version;   // every public release has a name: 1.16 was Mingo, 1.32 Rudolf. This one has none yet: then "Name (" + Version + ")", also in NameOf
+        public const string Version = "1.32";
+        public const string Codename = "Rudolf", Named = Codename + " (" + Version + ")";   // every public release has a name: 1.16 was Mingo, everything up to the next one is Rudolf
         // the release a version belongs to, with its name. Mingo did not note its version yet. A newer one than this is only known by its number.
         public static string NameOf(string v)
         {
-            int n = Number(v); return n <= 116 ? "Mingo (1.16)" : n <= 132 ? "Rudolf (" + v + ")" : v;
+            int n = Number(v); return n <= 116 ? "Mingo (1.16)" : n <= Number(Version) ? Codename + " (" + v + ")" : v;
         }
         public static bool Newer(string v) { return Number(v) > Number(Version); }
         static int Number(string v) { int a, b; string[] p = (v ?? "").Split('.'); return p.Length == 2 && p[0].Length < 3 && p[1].Length < 3 && int.TryParse(p[0], out a) && int.TryParse(p[1], out b) && a >= 0 && b >= 0 ? a * 100 + b : 0; }
