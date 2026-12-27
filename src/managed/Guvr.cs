@@ -514,12 +514,25 @@ namespace GUVR
         }
         float centerAt, mainYaw;
         public Vector3 Head() { return (HeadPos(0) + HeadPos(1)) * .5f; } public float LookYaw { get { return Yaw(ToWorld(HeadRot(0))); } } public Camera Main { get { return main; } } public float HeadYaw() { return RoomYaw(HeadRot(0)); } public Quaternion HeadTurn() { return HeadRot(0); } public Quaternion EyeTurn() { return ToWorld(HeadRot(0)); }
-        public void Recenter() { ctl.NoSlip(); center = (HeadPos(0) + HeadPos(1)) * 0.5f; centerYaw = RoomYaw(HeadRot(0)); uiCenter = center; haveCenter = true; }
+        public void Recenter() { ctl.NoSlip(); center = Straight(); centerYaw = RoomYaw(HeadRot(0)); uiCenter = center; haveCenter = true; }
+        // Where the eyes are once the player looks straight ahead: looking down carries them forward and down about the neck. Centring on that would leave them beside the place set for the camera as soon as the
+        // player looks up again. Whoever lies on their back and looks up has no straight ahead, there the eyes count as they are.
+        Vector3 Straight()
+        {
+            Quaternion h = HeadRot(0); Vector3 n = new Vector3(0, .1f, .1f); /* from the neck to the eyes */ return Head() + (Quaternion.Euler(0, RoomYaw(h), 0) * n - h * n) * Mathf.Clamp01((.8f - (h * Vector3.forward).y) / .3f);
+        }
+        // The player sets the place of the camera in the menu: from here on it counts from the middle, as after a re-center. Otherwise the value would also make up for where the head has wandered to since,
+        // the next re-center takes that away, the camera is wrong again, and every correction adds to the last.
+        float setAt = -99; public void Setting(string key)
+        {
+            if (!key.StartsWith("Cam") && key != "BodyUp" && key != "BodyForward") return; bool first = Time.unscaledTime - setAt > 3; setAt = Time.unscaledTime; if (!first || !haveCenter) return;
+            Vector3 d = Straight() - center; center += d; uiCenter += d; mid.Reset(); if (d.magnitude > .03f) Log("camera being set: counted from the middle, the head was " + d.Txt("F2") + " m beside it");
+        }
 
         // In the first seconds the headset is often still being put on: the height taken then would leave menu and world too low. Once the head has stayed elsewhere for a moment, that place counts. Lasts until the first seconds of play: at the title screen the headset may lie on the table for minutes.
         float settlePlay, settleFor; Vector3 settleAt; void Settle()
         {
-            if (settlePlay > 12 || !haveCenter || !Fixes.On(Fix.HeadSettles)) return; bool menu = ctl.mode == Controls.Mode.Menu; if (!menu) settlePlay += Time.unscaledDeltaTime; Vector3 h = Head(); if ((h - settleAt).sqrMagnitude > .0036f) { settleAt = h; settleFor = 0; return; }
+            if (settlePlay > 12 || !haveCenter || !Fixes.On(Fix.HeadSettles)) return; bool menu = ctl.mode == Controls.Mode.Menu; if (!menu) settlePlay += Time.unscaledDeltaTime; Vector3 h = Straight(); if ((h - settleAt).sqrMagnitude > .0036f) { settleAt = h; settleFor = 0; return; }
             settleFor += Time.unscaledDeltaTime; if (settleFor < .8f) return; Vector3 d = h - center; bool aside = menu && d.x * d.x + d.z * d.z > .09f; if (Mathf.Abs(d.y) < .1f && !aside) return;
             if (!Fixes.May(Fix.HeadSettles, "the head came to rest elsewhere")) { settlePlay = 99; return; } Log("head settled, " + d.Txt("F2") + " m from the start"); if (menu) { Recenter(); if (ctl.menu.open) ctl.menu.Place(); } else center.y = uiCenter.y = h.y;
         }
@@ -527,7 +540,7 @@ namespace GUVR
         {
             if (!haveCenter || !Cfg.B("AutoCenter", false)) { mid.Reset(); midGone = 0; return; } if (ms < 0) midGone += dt;
             bool aim = ctl.mode == Controls.Mode.Aim, free = aim && ctl.firstPerson && ctl.hasView && lean == 0; float y = free ? ctl.viewYaw : mainYaw, d = Mathf.DeltaAngle(midYaw, y); Vector3 at = ms < 0 ? midAt : world[ms].real; float way = (at - midAt).magnitude / Mathf.Max(worldScale, .01f); midYaw = y; midAt = at;
-            Vector3 h = Head(); float hy = RoomYaw(HeadRot(0)); if (ms >= 0 && midGone > 1 && !ctl.menu.open && mid.Off(h, hy, center, centerYaw)) { Log("auto re-center: new scene, " + (h - center).Txt("F2") + " m, " + Mathf.DeltaAngle(centerYaw, hy).Txt("F0") + " degrees"); Recenter(); mid.Reset(); } if (ms >= 0) midGone = 0;
+            Vector3 h = Straight(); float hy = RoomYaw(HeadRot(0)); if (ms >= 0 && midGone > 1 && !ctl.menu.open && mid.Off(h, hy, center, centerYaw)) { Log("auto re-center: new scene, " + (h - center).Txt("F2") + " m, " + Mathf.DeltaAngle(centerYaw, hy).Txt("F0") + " degrees"); Recenter(); mid.Reset(); } if (ms >= 0) midGone = 0;
             bool play = ms >= 0 && !ctl.menu.open && ctl.mode != Controls.Mode.Menu && Time.timeScale > 0, moving = play && (way > .3f * dt && way < 1 || Mathf.Abs(d) > 15 * dt && Mathf.Abs(d) < 25);
             if (!mid.Step(h, hy, center, centerYaw, moving, play && free, play ? d : 0, dt) || !play) return; center += mid.move; uiCenter += mid.move; centerYaw = Mathf.Repeat(centerYaw + mid.turn, 360); if (free) midYaw = ctl.viewYaw = Mathf.Repeat(ctl.viewYaw + mid.turn, 360);
             if (Time.unscaledTime > midLog) { midLog = Time.unscaledTime + 60; Log("auto re-center: at work"); }
@@ -1026,8 +1039,8 @@ namespace GUVR
             else lift = 0;
             Shake(Cabin.In(from), Yaw(world[m].rot) - Cabin.Yaw); shakePos = Cabin.Out(shakePos); if (!(ctl.firstPerson && eyeKnown) && !bodyOn) to += shakePos;
             if (ctl.firstPerson) { to = Anchored(from, world[m].rot); Vector3 even = Cabin.Out(Paced(Vector3.zero, Cabin.In(eyeKnown && bodyRoot != null ? bodyRoot.position : from))); if (eyeKnown) to += even; else to += even * (1 - shAmt) + shakePos; /* both take out the same jerk of the physics steps: together they would put it back in the other way round */ if (!Tilted) to += Cabin.Out(Steady(Cabin.In(to))); else calmOn = false; }
-            Vector3 off = new Vector3(Cfg.F("CamX", 0), Cfg.F("CamY", 0), Cfg.F("CamZ", 0)); if (off != Vector3.zero) to += Tilt * Quaternion.Euler(0, bodyOn ? LookYaw : Yaw(world[m].rot), 0) * off * worldScale;   // the player's own camera offset: sideways, up, forward along the view
-            to += Pushed(to) + Tele(world[m]); if (bodyOn) { Quaternion h = HeadRot(0); Vector3 n = new Vector3(0, .1f, .1f) /* from the neck to the eyes */, e = Head() - h * n + Quaternion.Euler(0, RoomYaw(h), 0) * n - center; e = Room() * e * worldScale + push; e.y = 0; Body.Under = e; } Wobble(from, to); Cabin.Eyes(to); if (to == from) return; Vector3 d = to - from; for (int n = 0; n < world.Count; n++) if ((world[n].pos - from).sqrMagnitude < 1) { Shot s = world[n]; s.pos += d; world[n] = s; }
+            Vector3 off = new Vector3(Cfg.F("CamX", 0), Cfg.F("CamY", 0), Cfg.F("CamZ", 0)); if (off != Vector3.zero) to += Tilt * Quaternion.Euler(0, bodyOn ? LookYaw : ctl.firstPerson && ctl.hasView && ctl.mode != Controls.Mode.Pad ? BodyYaw(Yaw(world[m].rot)) : Yaw(world[m].rot), 0) * off * worldScale;   // the player's own camera offset: sideways, up, forward along the view (in first person the player's, the game's camera follows the hand)
+            to += Pushed(to) + Tele(world[m]); if (bodyOn) { Vector3 e = Straight() - center; e = Room() * e * worldScale + push; e.y = 0; Body.Under = e; } Wobble(from, to); Cabin.Eyes(to); if (to == from) return; Vector3 d = to - from; for (int n = 0; n < world.Count; n++) if ((world[n].pos - from).sqrMagnitude < 1) { Shot s = world[n]; s.pos += d; world[n] = s; }
         }
         // A camera hundreds of metres away with a field of view of one degree (a flat, drawing-like picture): without the zoom the thing it shows is a dot on the horizon. The eyes go forward to where
         // it fills the view as it fills the picture. Scopes stay as they are: they zoom less and belong to somebody who aims.

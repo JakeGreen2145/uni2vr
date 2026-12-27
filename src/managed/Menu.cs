@@ -105,7 +105,7 @@ namespace GUVR
             Item me = listRow; if (me == null || me.second == null) return; string a = Cfg.S(me.key, "none"), b = Cfg.S(me.second.key, "none");
             foreach (Item i in cur.items) if (i != me && i.kind == Kind.Pair && i.key.StartsWith("Combo")) { string c = Cfg.S(i.key, "none"), d = Cfg.S(i.second.key, "none"); if ((c == a && d == b) || (c == b && d == a)) { Put(i.key, "none"); Put(i.second.key, "none"); Toast(Lang.F("This combination belonged to “{0}”, it is now empty there.", Lang.T(i.label))); } }
         }
-        void Put(string k, string v) { string off = Unset(k); if (off != null && Cfg.B(off, true)) Cfg.Set(off, "0"); Cfg.Set(k, v); rig.Apply(); if (drag == null && nudge == null) rig.Hurry(); if (k == "PauseInMenu") Pause(v == "1"); }
+        void Put(string k, string v) { string off = Unset(k); if (off != null && Cfg.B(off, true)) Cfg.Set(off, "0"); Cfg.Set(k, v); if (!desk) rig.Setting(k); rig.Apply(); if (drag == null && nudge == null) rig.Hurry(); if (k == "PauseInMenu") Pause(v == "1"); }
 
         // ---- open, close ----
         public void Toggle() { if (open) Close(); else Open(); }

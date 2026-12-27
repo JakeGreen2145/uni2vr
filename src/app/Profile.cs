@@ -102,8 +102,8 @@ namespace GUVR.App
                 if (i.kind == Kind.Note) { if (!string.IsNullOrEmpty(i.label)) Theme.Text(g, Lang.T(i.label), Font, new RectangleF(r.X + 10 * k, r.Y, r.Width - 12 * k, r.Height), Theme.Dim, Theme.Left); continue; }
                 if (i.kind == Kind.Button) { Theme.Fill(g, new RectangleF(r.X, r.Y + 3 * k, r.Width, r.Height - 6 * k), on ? Theme.Mix(Theme.Accent, Color.White, .15f) : Theme.Accent, Theme.Radius * k); Theme.Text(g, Lang.T(i.label), bold, r, Color.White, Theme.Center); continue; }
                 Theme.Fill(g, new RectangleF(r.X, r.Y + 2 * k, r.Width, r.Height - 4 * k), on ? Theme.Hover : Theme.Surface, Theme.Radius * k);
-                bool mine = Own(i); RectangleF a = Ctl(c); float lw = a.X - r.X - ((mine ? 42 : 16) + (i.kind == Kind.Slider && Options.HasZero(i.key) ? 28 : 0)) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Changed(i) ? Theme.Mix(Theme.Fg, Theme.Warn, .7f) : Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
-                if (mine) { RectangleF u = UndoBox(c); bool uh = on && part == 9; if (uh) Theme.Fill(g, u, Theme.Raised, 4 * k); Theme.Text(g, "×", Font, u, uh ? Theme.Fg : Theme.Dim, Theme.Center); }
+                bool mine = Own(i), undo = mine && !i.Check; /* a switch is put back by switching it */ RectangleF a = Ctl(c); float lw = a.X - r.X - ((undo ? 42 : 16) + (i.kind == Kind.Slider && Options.HasZero(i.key) ? 28 : 0)) * k; Theme.Text(g, Lang.T(i.label), mine ? bold : Font, new RectangleF(r.X + 10 * k, r.Y, lw, RowH), Changed(i) ? Theme.Mix(Theme.Fg, Theme.Warn, .7f) : Theme.Fg, Theme.Left); if (on && Theme.Cut(g, Lang.T(i.label), mine ? bold : Font, lw)) tipNow = Lang.T(i.label);
+                if (undo) { RectangleF u = UndoBox(c); bool uh = on && part == 9; if (uh) Theme.Fill(g, u, Theme.Raised, 4 * k); Theme.Text(g, "×", Font, u, uh ? Theme.Fg : Theme.Dim, Theme.Center); }
                 if (i.kind == Kind.Slider && Options.HasZero(i.key)) { RectangleF z = ZeroBox(c); bool zh = on && part == 4, zero = Num(i) == 0; Theme.Fill(g, z, zh ? Theme.Accent : Theme.Raised, 5 * k); if (!zh) Theme.Stroke(g, z, Theme.Line, 5 * k); Theme.Text(g, "0", Font, z, zh ? Color.White : zero ? Theme.Dim : Theme.Fg, Theme.Center); }
                 if (i.kind == Kind.Slider) Slider(g, i, a, on);
                 else if (i.Check)
@@ -141,7 +141,7 @@ namespace GUVR.App
             pt = 0; c = default(Cell); foreach (Cell q0 in cells)
             {
                 Cell q = Shown(q0); if (!q.r.Contains(p) || q.i.kind == Kind.Tab || q.i.kind == Kind.Section || q.i.kind == Kind.Note) continue; c = q; RectangleF a = Ctl(q); if (q.i.kind == Kind.Button) { pt = 2; return true; }
-                if (Own(q.i) && UndoBox(q).Contains(p)) { pt = 9; return true; }
+                if (!q.i.Check && Own(q.i) && UndoBox(q).Contains(p)) { pt = 9; return true; }
                 if (q.i.kind == Kind.Slider && Options.HasZero(q.i.key) && ZeroBox(q).Contains(p)) { pt = 4; return true; }
                 if (q.i.kind == Kind.Slider) { RectangleF t = Track(a); pt = p.X >= a.X && p.X < t.X - 4 * k ? 1 : p.X > t.Right + 4 * k && p.X < t.Right + 12 * k + NudgeW ? 3 : p.X >= t.X - 4 * k && p.X <= t.Right + 4 * k ? 2 : 0; return true; }
                 if (q.i.Check) { pt = p.X >= a.X - 20 * k ? 2 : 0; return true; }
@@ -161,7 +161,7 @@ namespace GUVR.App
             if (bar) { float h = Math.Max(30 * k, Height * Height / total); scroll = Math.Max(0, Math.Min(Room, (e.Y - barAt) / Math.Max(1, Height - h) * Room)); Invalidate(); return; }
             if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, Options.ValueAt((e.X - t.X) / t.Width, drag.min, drag.max, drag.step)); } Invalidate(); return; }
             Cell c; int pt; Item was = hot; int wp = part; hot = Find(e.Location, out c, out pt) ? c.i : null; part = pt; Cursor = hot != null && pt > 0 ? Cursors.Hand : Cursors.Default;
-            if (hot != was) sure = null; if (hot != was || (part == 9) != (wp == 9) || (part == 4) != (wp == 4)) Help?.Invoke(hot == null ? "" : pt == 4 ? Lang.T("Sets the value back to 0.") : pt == 9 ? Lang.T(Profile.ForGame ? "Remove this profile's own value. Then the setting for all games applies again." : "Back to the default value.") : Lang.T(hot.help));
+            if (hot != was) sure = null; if (hot != was || (part == 9) != (wp == 9) || (part == 4) != (wp == 4)) Help?.Invoke(hot == null ? "" : pt == 4 ? Lang.T("Sets the value back to 0.") : pt == 9 ? Lang.T("Reset") : Lang.T(hot.help));
             if (hot != was || part != wp) Invalidate();
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (drag == null && !bar) { hot = null; Invalidate(); } }
