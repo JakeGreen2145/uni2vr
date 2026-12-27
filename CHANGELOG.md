@@ -1,3 +1,7 @@
+## Uni2VR 1.33
+
+- World Scale goes from 10 to 1000 % (before: 30 to 300 %). 100 % sits in the middle of the slider, below 50 % it moves in steps of 1 %.
+
 ## Uni2VR Rudolf (1.32) – changes since Mingo (1.16)
 
 **New**

@@ -544,7 +544,7 @@ namespace GUVR
             dpad = 0; float lx = L(17), ly = L(18), rx = R(17), ry = R(18);
             if (ly > .5f) dpad |= DU; if (ly < -.5f) dpad |= DD; if (lx < -.5f) dpad |= DL; if (lx > .5f) dpad |= DR; if (L(21) > .5f) dpad |= Back; if (dpad != 0) shiftUsed = true;
             if (Mathf.Abs(ry) > .2f) { rig.uiHeight += ry * dt * .5f; shiftUsed = true; } if (Mathf.Abs(rx) > .4f) { rig.uiScale *= 1 + rx * dt * .5f; shiftUsed = true; }
-            if (L(16) > .6f) { rig.userScale *= 1 - dt * .3f; shiftUsed = true; } if (R(16) > .6f) { rig.userScale *= 1 + dt * .3f; shiftUsed = true; }
+            if (L(16) > .6f) { rig.userScale *= 1 - dt * .3f; shiftUsed = true; } if (R(16) > .6f) { rig.userScale *= 1 + dt * .3f; shiftUsed = true; } rig.userScale = Mathf.Clamp(rig.userScale, .1f, 10);
             if (Edge(0, R(20) > .5f)) { rig.Recenter(); shiftUsed = true; Native.guvr_log("recenter"); }
             if (Edge(1, R(21) > .5f)) { forced = (forced + 1) % 3; shiftUsed = true; }
             if (Edge(3, R(19) > .5f)) { Cfg.Save("HudVisible", Cfg.B("HudVisible", true) ? "0" : "1"); shiftUsed = true; }

@@ -10,12 +10,12 @@ namespace GUVR
         // set before an option: only shown while this is true. Full(): the last one takes the whole width. foot: in the game these sit in the footer of the menu.
         // col: the column of the next options, read like a newspaper: the left column top to bottom, then the right one. -1: the group is split in half by itself.
         protected Cond cond; protected bool foot; protected int col = -1;
-        public const string Version = "1.32";
-        public const string Codename = "Rudolf", Named = Codename + " (" + Version + ")";   // every public release has a name: 1.16 was Mingo, everything up to the next one is Rudolf
+        public const string Version = "1.33";
+        public const string Named = Version;   // every public release has a name: 1.16 was Mingo, 1.32 Rudolf. This one has none yet: then "Name (" + Version + ")", also in NameOf
         // the release a version belongs to, with its name. Mingo did not note its version yet. A newer one than this is only known by its number.
         public static string NameOf(string v)
         {
-            int n = Number(v); return n <= 116 ? "Mingo (1.16)" : n <= Number(Version) ? Codename + " (" + v + ")" : v;
+            int n = Number(v); return n <= 116 ? "Mingo (1.16)" : n <= 132 ? "Rudolf (" + v + ")" : v;
         }
         public static bool Newer(string v) { return Number(v) > Number(Version); }
         static int Number(string v) { int a, b; string[] p = (v ?? "").Split('.'); return p.Length == 2 && p[0].Length < 3 && p[1].Length < 3 && int.TryParse(p[0], out a) && int.TryParse(p[1], out b) && a >= 0 && b >= 0 ? a * 100 + b : 0; }
@@ -47,14 +47,18 @@ namespace GUVR
         // Long scales (metres in steps of centimetres) are fine around zero and coarse at the ends. At: place of a value on the slider, 0 to 1. ValueAt: the way back. Move: one press on an arrow.
         static bool Long(float min, float max, float step) { return (max - min) / step > 350; }
         static double Bend(double d, double e) { return d < 0 ? -System.Math.Pow(-d, e) : System.Math.Pow(d, e); }
+        // Scales that reach from a tenth to ten times go by factors: 100 % sits in the middle. Stair: their step, fine at the lower end.
+        static bool Wide(float min, float max) { return min > 0 && max / min > 50; }
+        static double Stair(double v) { return v < .4999 ? .01 : v < 2.9995 ? .05 : .25; }
+        static float OnStair(double v, double at) { double s = Stair(at); return (float)(System.Math.Round(v / s) * s); }
         public static float At(float v, float min, float max, float step)
         {
-            v = System.Math.Max(min, System.Math.Min(max, v)); if (!Long(min, max, step)) return (v - min) / (max - min);
+            v = System.Math.Max(min, System.Math.Min(max, v)); if (Wide(min, max)) return (float)(System.Math.Log(v / min) / System.Math.Log(max / min)); if (!Long(min, max, step)) return (v - min) / (max - min);
             double o = System.Math.Max(min, System.Math.Min(max, 0)), a = Bend(min - o, .4), b = Bend(max - o, .4); return (float)((Bend(v - o, .4) - a) / (b - a));
         }
         public static float ValueAt(float f, float min, float max, float step)
         {
-            f = System.Math.Max(0, System.Math.Min(1, f)); if (!Long(min, max, step)) return min + (max - min) * f;
+            f = System.Math.Max(0, System.Math.Min(1, f)); if (Wide(min, max)) { double w = min * System.Math.Pow(max / min, f); return OnStair(w, w); } if (!Long(min, max, step)) return min + (max - min) * f;
             double o = System.Math.Max(min, System.Math.Min(max, 0)), a = Bend(min - o, .4), b = Bend(max - o, .4); return (float)(o + Bend(a + (b - a) * f, 2.5));
         }
         // these sliders have a button of their own that sets them back to 0
@@ -63,6 +67,7 @@ namespace GUVR
         public static string Says(float v, float mul, string unit) { return unit == "cm" && System.Math.Abs(v) > 4.999f ? v.ToString(System.Math.Abs(v) > 99.9f ? "0" : "0.0") + " m" : System.Math.Round(v * mul).ToString("0") + (unit == "" ? "" : " " + unit); }
         public static float Move(float v, int dir, float min, float max, float step)
         {
+            if (Wide(min, max)) { double to = v + dir * .001; return OnStair(v + dir * Stair(to), to); }
             if (!Long(min, max, step)) return v + dir * step; float o = System.Math.Max(min, System.Math.Min(max, 0)), far = System.Math.Abs(v + dir * step * .5f - o) / step;   // seen from the side it goes to, so that both ways take the same steps
             float s = step * (far < 100 ? 1 : far < 500 ? 5 : far < 2000 ? 20 : 100); return far < 100 ? v + dir * step : (float)System.Math.Round((v + dir * s) / s) * s;
         }
@@ -108,7 +113,7 @@ namespace GUVR
             Choice("D3D Compatibility", "Dx9", "1", "Forces Direct3D 11 in games made before Unity 2018. Try it if the picture stays black. Some games then draw fog, water or colors wrong. Applies at the next start.", "1|Off", "0|On");
             Toggle("Aim Beam and Dot", "AimShow", "1", "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.");
             cond = delegate { return Cfg.B("AimShow", true); }; Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus."); cond = null;
-            Right(); Slider("World Scale", "WorldSize", 1, .3f, 3, .05f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
+            Right(); Slider("World Scale", "WorldSize", 1, .1f, 10, .01f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
             Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");
