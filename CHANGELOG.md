@@ -73,7 +73,7 @@
 - Objects you inspect up close are no longer shown twice in games with the HD render pipeline (e.g. REVEIL).
 - Skies, fog, distortion effects and overlays are correct in both eyes in more games.
 - The view is no longer smeared or stretched in games that use FSR upscaling (e.g. Death in the Water 2).
-- Motion blur and the in-game crosshair are switched off in more games, crosshairs drawn by scripts included.
+- Motion blur and the in-game crosshair are switched off in more games, crosshairs drawn by scripts included. They no longer come back after a menu (Valley).
 - Switching off motion blur no longer makes the world look transparent in some games.
 - Scenery no longer moves along with the view in some games.
 - Distant objects stay visible and detailed longer in games with a narrow field of view.
@@ -97,6 +97,7 @@
 - Fixed a crash with SteamVR in games whose own VR is switched on, e.g. by files another VR mod left behind (e.g. Return of the Obra Dinn, Eastshade, Verlet Swing).
 - Fixed a crash while loading in 64-bit games made with Unity 4, once they had filled their lower memory (e.g. Magnetic: Cage Closed).
 - Fixed a loading screen that stayed in the picture in games made with Unity 4 (e.g. Magnetic: Cage Closed).
+- Fixed the cause of a freeze in games whose fog or other effects remade their textures for every picture (ReCore).
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
 

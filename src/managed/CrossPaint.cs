@@ -1,5 +1,6 @@
 // The game's flat crosshair, drawn straight into the picture by a script of the game (OnPostRender, OnGUI, OnRenderImage): there is no object to hide. The picture it draws has a crosshair's name.
-// While the crosshair is off, the script holds an empty picture in its place.
+// While the crosshair is off, the script holds an empty picture in its place. Every field has an empty picture of its own: such scripts hand a picture on to their material only when it differs from the last one.
+// With one and the same everywhere the material would keep the crosshair it got before (Valley, after a menu).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,8 +15,8 @@ namespace GUVR
         public static IEnumerator Scan() { yield break; }
         public static void Apply(bool off) { }
 #else
-        class Place { public MonoBehaviour b; public FieldInfo f; public int at = -1; public Texture was; }
-        static readonly Dictionary<Type, FieldInfo[]> types = new Dictionary<Type, FieldInfo[]>(); static readonly List<Place> all = new List<Place>(); static readonly HashSet<string> told = new HashSet<string>(); static Texture2D empty;
+        class Place { public MonoBehaviour b; public FieldInfo f; public int at = -1; public Texture was; public Texture2D none; }
+        static readonly Dictionary<Type, FieldInfo[]> types = new Dictionary<Type, FieldInfo[]>(); static readonly List<Place> all = new List<Place>(); static readonly HashSet<string> told = new HashSet<string>(); const string Empty = "Uni2VR empty"; static bool Mine(Texture t) { return t != null && t.name == Empty; }
         const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
         // pictures in the fields of a script that draws by itself
@@ -48,10 +49,10 @@ namespace GUVR
             }
         }
 #endif
-        static bool Cross(Texture t) { return t != null && t != empty && Rig.Crossish(t.name); }
+        static bool Cross(Texture t) { return t != null && Rig.Crossish(t.name); }
         public static IEnumerator Scan()
         {
-            if (!Fixes.On(Fix.DrawnCross)) yield break; all.RemoveAll(delegate(Place p) { return p.b == null && !p.f.IsStatic; });
+            if (!Fixes.On(Fix.DrawnCross)) yield break; 
             foreach (UnityEngine.Object o in Slow.Find(typeof(MonoBehaviour), false, 1))
             {
                 yield return null; MonoBehaviour b = o as MonoBehaviour; if (b == null) continue; FieldInfo[] fs = Fields(Ty.Of(b)); if (fs.Length == 0) continue;
@@ -72,9 +73,9 @@ namespace GUVR
         {
             for (int i = all.Count - 1; i >= 0; i--)
             {
-                Place p = all[i]; if (p.b == null && !p.f.IsStatic) { all.RemoveAt(i); continue; } object v = p.f.GetValue(p.b); Texture[] many = v as Texture[]; if (p.at >= 0 && (many == null || p.at >= many.Length)) continue; Texture now = p.at < 0 ? v as Texture : many[p.at], to;
-                if (off) { if (!Cross(now)) continue; p.was = now; if (empty == null) { empty = new Texture2D(1, 1, TextureFormat.ARGB32, false); empty.hideFlags = HideFlags.HideAndDontSave; empty.SetPixel(0, 0, Color.clear); empty.Apply(); } to = empty; }
-                else { if (now != empty || empty == null || p.was == null) continue; to = p.was; }
+                Place p = all[i]; if (p.b == null && !p.f.IsStatic) { if (p.none != null) UnityEngine.Object.Destroy(p.none); all.RemoveAt(i); continue; } object v = p.f.GetValue(p.b); Texture[] many = v as Texture[]; if (p.at >= 0 && (many == null || p.at >= many.Length)) continue; Texture now = p.at < 0 ? v as Texture : many[p.at], to;
+                if (off) { if (!Cross(now)) continue; p.was = now; if (p.none == null) { Texture2D n = p.none = new Texture2D(1, 1, TextureFormat.ARGB32, false); n.name = Empty; n.hideFlags = HideFlags.HideAndDontSave; n.SetPixel(0, 0, Color.clear); n.Apply(); } to = p.none; }
+                else { if (!Mine(now) || p.was == null) continue; to = p.was; }
                 if (p.at < 0) p.f.SetValue(p.b, to); else many[p.at] = to;
             }
         }

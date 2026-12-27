@@ -89,6 +89,7 @@ namespace GUVR
         StickMoves,          // the stick of the gamepad does not move the figure although the game asks for one: keys take over
         StillGrass,          // grass does not turn with the head
         SureClicks,          // a button that did not feel the mouse click is pressed directly
+        TwoSizes,            // an image effect that keeps a texture of the size of its picture gets one for the eyes and one for the flat picture, instead of a new one every time (freeze in ReCore)
         TeleCamera,          // a camera far away with an extreme zoom: the eyes go to where the picture shows the same size (Mosaic, computer screen)
         TwinCameras,         // cameras that copy the main one for a picture follow the eyes (portals)
         UiLast,              // HDRP: the panel is drawn after the eyes, else its camera takes the light of the sky from them (Sunkenland: one eye flashed)
