@@ -159,7 +159,7 @@ namespace GUVR.App
         {
             base.OnMouseMove(e); mouse = e.Location;
             if (bar) { float h = Math.Max(30 * k, Height * Height / total); scroll = Math.Max(0, Math.Min(Room, (e.Y - barAt) / Math.Max(1, Height - h) * Room)); Invalidate(); return; }
-            if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, Options.ValueAt((e.X - t.X) / t.Width, drag.min, drag.max, drag.step)); } Invalidate(); return; }
+            if (drag != null) { foreach (Cell dc in cells) if (dc.i == drag) { RectangleF t = Track(Ctl(Shown(dc))); SetNum(drag, Options.ValueAt((e.X - t.X) / t.Width, drag.min, drag.max, drag.step)); break; /* the value may have built the page anew */ } Invalidate(); return; }
             Cell c; int pt; Item was = hot; int wp = part; hot = Find(e.Location, out c, out pt) ? c.i : null; part = pt; Cursor = hot != null && pt > 0 ? Cursors.Hand : Cursors.Default;
             if (hot != was) sure = null; if (hot != was || (part == 9) != (wp == 9) || (part == 4) != (wp == 4)) Help?.Invoke(hot == null ? "" : pt == 4 ? Lang.T("Sets the value back to 0.") : pt == 9 ? Lang.T("Reset") : Lang.T(hot.help));
             if (hot != was || part != wp) Invalidate();

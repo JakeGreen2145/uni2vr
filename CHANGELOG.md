@@ -19,6 +19,7 @@
 - The help in the window is up to date: first start, menu with a gamepad, profiles, performance (with a link to OFXR-Bridge, a separate program for extra frames), limits.
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
 - World Scale goes from 10 to 1000 % (before: 30 to 300 %). 100 % sits in the middle of the slider, below 50 % it moves in steps of 1 %.
+- Games are found more reliably: a damaged or changed Steam cache, a broken Windows service or another Unity program in the background no longer get in the way. The log says why a program was passed over.
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Recentering always leads to the camera and eye position you have set. Corrections no longer add up.

@@ -129,16 +129,21 @@ namespace GUVR.App
 
         // ---- running games ----
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
-        async Task Tick()
+        string listFault; async Task Tick()
         {
             if (busy || IsDisposed) return; busy = true;
             try
             {
                 Dictionary<int, string> run = await Task.Run(() => Proc.UnityGames()); if (IsDisposed) return;
                 if (now != null && !run.ContainsKey(now.Pid)) { Gone(); if (again11 != null) { Game g = again11; again11 = null; await Again11(g); return; } }
-                int pid = run.ContainsKey(Engine.GamePid) ? Engine.GamePid : run.Keys.OrderByDescending(Proc.Started).FirstOrDefault();
-                if (pid != 0 && (now == null || now.Pid != pid)) { string exe = run[pid]; Game g = await Task.Run(() => Game.FromRunning(exe, pid)); if (IsDisposed) return; Found(g); }
-                Fill(); Recording();
+                // the newest one that can be read: another Unity program in the background must not hide the game
+                foreach (int pid in run.ContainsKey(Engine.GamePid) ? new[] { Engine.GamePid } : run.Keys.OrderByDescending(Proc.Started).ToArray())
+                {
+                    if (now != null && now.Pid == pid) break; string exe = run[pid]; Game g = await Task.Run(() => Game.FromRunning(exe, pid)); if (IsDisposed) return;
+                    if (g == null) { Proc.Once(pid, "looks like a Unity game, but its data cannot be read: " + exe); continue; } Found(g); break;
+                }
+                try { Fill(); } catch (Exception e) { if (listFault != e.Message) { listFault = e.Message; Program.Fault(e); } }   // trouble with a profile must not keep the game out of VR
+                Recording();
                 if (now == null) { if (DateTime.Now < waitUntil) return; wanted = null; Show(Fg, Lang.T("Ready"), Lang.T("New game: start it once the usual way (Steam, desktop, Store) while this window is open. Only then does it appear below as a profile.") + "\n" + Lang.T("Known game: connect the headset, pick the game below and press “Start in VR”."), null, null); return; }
                 if (now.Pid == Engine.GamePid)
                 {

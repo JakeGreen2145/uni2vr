@@ -68,12 +68,16 @@ namespace GUVR.App
         public static Game FromRunning(string exe, int pid = 0)
         {
             Game g = FromExe(exe); if (g == null) return null; if (pid != 0) { g.Pid = pid; g.X64 = Proc.Is64(pid) ?? g.X64; g.StoreApp = Store.AppOf(pid); } Match m = Regex.Match(exe, @"^(.*\\steamapps)\\common\\([^\\]+)\\", RegexOptions.IgnoreCase); if (!m.Success) return g;
+            try { FromSteam(g, m); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException) { Engine.Log("Steam says nothing about " + g.Key + ": " + e.Message); }
+            return g;
+        }
+        static void FromSteam(Game g, Match m)
+        {
             foreach (string acf in Directory.GetFiles(m.Groups[1].Value, "appmanifest_*.acf"))
             {
                 string t; try { t = File.ReadAllText(acf); } catch (IOException) { continue; } Func<string, string> v = k => Regex.Match(t, "\"" + k + "\"\\s+\"([^\"]*)\"").Groups[1].Value; if (!v("installdir").Equals(m.Groups[2].Value, StringComparison.OrdinalIgnoreCase)) continue;
                 g.AppId = v("appid"); g.Name = v("name"); if (vrKnown == null) vrKnown = SteamVr.Apps(Path.Combine(SteamPath, @"appcache\appinfo.vdf")); g.Vr = KnownVr(vrKnown, g); break;
             }
-            return g;
         }
         public static List<Game> Scan(IEnumerable<string> extra)
         {
@@ -95,20 +99,26 @@ namespace GUVR.App
     // Steam's own knowledge (local cache): store categories 31 / 53 / 54 = VR support / VR supported / VR only
     static class SteamVr
     {
+        // This is only a hint. Steam changes the format of its cache now and then, and the file can be damaged: neither may stop the search for games.
         public static HashSet<string> Apps(string file)
+        {
+            try { return All(file); } catch (Exception e) { Engine.Log("Steam cache not readable: " + e.GetType().Name + ", " + e.Message); return new HashSet<string>(); }
+        }
+        static bool Bad(Exception e) { return e is IOException || e is ArgumentException || e is IndexOutOfRangeException || e is UnauthorizedAccessException || e is OverflowException || e is OutOfMemoryException; }
+        static HashSet<string> All(string file)
         {
             HashSet<string> r = new HashSet<string>(); string shards = Path.Combine(Path.GetDirectoryName(file), "appinfo");
             // since late 2026 Steam keeps its cache in 256 pieces (appcache\appinfo\appinfo_XX.vdf) instead of one file
-            if (Directory.Exists(shards)) foreach (string f in Directory.GetFiles(shards, "appinfo_*.vdf")) try { Shard(Read(f), r); } catch (Exception e) when (e is IOException || e is ArgumentException || e is IndexOutOfRangeException || e is UnauthorizedAccessException) { }
+            if (Directory.Exists(shards)) foreach (string f in Directory.GetFiles(shards, "appinfo_*.vdf")) try { Shard(Read(f), r); } catch (Exception e) when (Bad(e)) { }
             if (!File.Exists(file)) return r;
             try
             {
                 byte[] d = Read(file);
                 uint magic = BitConverter.ToUInt32(d, 0); bool table = magic == 0x07564429; if (!table && magic != 0x07564428) return r; int p = 8, end = d.Length; string[] names = null;
                 if (table) { end = (int)BitConverter.ToInt64(d, 8); p = 16; int q = end, c = BitConverter.ToInt32(d, q); q += 4; names = new string[c]; for (int i = 0; i < c; i++) names[i] = Z(d, ref q); }
-                while (p + 8 < end) { uint app = BitConverter.ToUInt32(d, p); if (app == 0) break; int size = BitConverter.ToInt32(d, p + 4), next = p + 8 + size; if (IsVr(d, p + 8 + 60, next, names)) r.Add(app.ToString()); p = next; }
+                while (p + 8 < end) { uint app = BitConverter.ToUInt32(d, p); if (app == 0) break; int size = BitConverter.ToInt32(d, p + 4), next = p + 8 + size; if (size < 0 || next < p) break; if (IsVr(d, p + 8 + 60, next, names)) r.Add(app.ToString()); p = next; }
             }
-            catch (Exception e) when (e is IOException || e is ArgumentException || e is IndexOutOfRangeException) { }
+            catch (Exception e) when (Bad(e)) { }
             return r;
         }
         static byte[] Read(string file) { byte[] d; using (FileStream s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { d = new byte[s.Length]; int n = 0, k; while (n < d.Length && (k = s.Read(d, n, d.Length - n)) > 0) n += k; } return d; }
@@ -116,7 +126,7 @@ namespace GUVR.App
         static void Shard(byte[] d, HashSet<string> r)
         {
             if (d.Length < 44 || BitConverter.ToUInt32(d, 0) != 0x0756442A) return;
-            int c = BitConverter.ToInt32(d, 16), ib = BitConverter.ToInt32(d, 20), nc = BitConverter.ToInt32(d, 24), q = 44 + ib; string[] names = new string[nc]; for (int i = 0; i < nc; i++) names[i] = Z(d, ref q);
+            int c = Math.Min(BitConverter.ToInt32(d, 16), d.Length / 16), ib = BitConverter.ToInt32(d, 20), nc = BitConverter.ToInt32(d, 24), q = 44 + ib; string[] names = new string[nc]; for (int i = 0; i < nc; i++) names[i] = Z(d, ref q);
             for (int k = 0, p = 44; k < c; k++)
             {
                 uint app = BitConverter.ToUInt32(d, p); int off = BitConverter.ToInt32(d, p + 4), size = BitConverter.ToInt32(d, p + 8), len = BitConverter.ToInt32(d, p + 12); p += 16 + len;
@@ -197,14 +207,30 @@ namespace GUVR.App
         [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out int code);
         static bool Ended(int pid) { IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return false; try { int c; return GetExitCodeProcess(h, out c) && c != 259; } finally { CloseHandle(h); } }
         public static DateTime Started(int pid) { try { using (Process p = Process.GetProcessById(pid)) return p.StartTime; } catch (Exception) { return DateTime.MinValue; } }
-        public static string CommandLine(int pid) { using (System.Management.ManagementObjectSearcher s = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId=" + pid)) foreach (System.Management.ManagementBaseObject o in s.Get()) using (o) return (o["CommandLine"] as string) ?? ""; return ""; }
+        // Straight from Windows. WMI only if that fails: its service is broken on some PCs, and then no game would be found.
+        [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int what, IntPtr to, int size, out int need);
+        static string Line(int pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid), b = IntPtr.Zero; if (h == IntPtr.Zero) return null;
+            try { int n; NtQueryInformationProcess(h, 60, IntPtr.Zero, 0, out n); if (n < 16 || n > 200000) return null; b = Marshal.AllocHGlobal(n); if (NtQueryInformationProcess(h, 60, b, n, out n) != 0) return null; int len = (ushort)Marshal.ReadInt16(b); IntPtr s = Marshal.ReadIntPtr(b, IntPtr.Size); return s == IntPtr.Zero ? null : Marshal.PtrToStringUni(s, len / 2); }
+            finally { if (b != IntPtr.Zero) Marshal.FreeHGlobal(b); CloseHandle(h); }
+        }
+        public static string CommandLine(int pid) { return Line(pid) ?? Wmi(pid); }
+        static string Wmi(int pid) { using (System.Management.ManagementObjectSearcher s = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId=" + pid)) foreach (System.Management.ManagementBaseObject o in s.Get()) using (o) return (o["CommandLine"] as string) ?? ""; return ""; }
         // 0 = this program does not run
         public static int Running(string exe) { if (string.IsNullOrEmpty(exe)) return 0; string f; try { f = Path.GetFullPath(exe); } catch (Exception) { return 0; } int r = 0; foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(f))) using (p) if (r == 0 && !Ended(p.Id) && PathOf(p.Id).Equals(f, StringComparison.OrdinalIgnoreCase)) r = p.Id; return r; }
+        // why a program was passed over: once per program in the log
+        static readonly HashSet<int> told = new HashSet<int>(); public static void Once(int pid, string s) { lock (told) if (told.Add(pid)) Engine.Log("pid " + pid + ": " + s); }
         // pid -> exe of everything that looks like a running Unity game
         public static Dictionary<int, string> UnityGames()
         {
             Dictionary<int, string> r = new Dictionary<int, string>(); HashSet<int> windows = UnityWindows();
-            foreach (Process p in Process.GetProcesses()) using (p) { if (p.Id < 8 || p.SessionId == 0 || Ended(p.Id)) continue; string e = PathOf(p.Id); if (e.Length > 4 && (Directory.Exists(e.Substring(0, e.Length - 4) + "_Data") || Store.Is(e) && (windows.Contains(p.Id) || File.Exists(Path.Combine(Path.GetDirectoryName(e), "UnityPlayer.dll"))))) r[p.Id] = e; }
+            foreach (Process p in Process.GetProcesses()) using (p) try
+            {
+                if (p.Id < 8 || p.SessionId == 0 || Ended(p.Id)) continue; string e = PathOf(p.Id); bool window = windows.Contains(p.Id); if (e.Length > 4 && (Directory.Exists(e.Substring(0, e.Length - 4) + "_Data") || Store.Is(e) && (window || File.Exists(Path.Combine(Path.GetDirectoryName(e), "UnityPlayer.dll"))) || window && Directory.Exists(Path.Combine(Path.GetDirectoryName(e), "Data")))) r[p.Id] = e;
+                else if (window) Once(p.Id, "a Unity window, but not recognized as a game: " + (e == "" ? p.ProcessName + ", Windows does not tell its path (runs as another user?)" : e));
+            }
+            catch (Exception x) when (x is InvalidOperationException || x is System.ComponentModel.Win32Exception || x is IOException || x is ArgumentException || x is UnauthorizedAccessException) { }   // ended in the meantime, or closed to us
             return r;
         }
     }
