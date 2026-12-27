@@ -20,7 +20,7 @@
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Recentering always leads to the camera and eye position you have set. Corrections no longer add up.
-- New setting Auto Re-Center (off by default): brings you back to the middle if you slowly slide or turn away while playing.
+- Automatic re-centering: brings you back to the middle if you slowly slide or turn away while playing. The Re-Center button and hotkey are gone; the End key and the button of the headset still do it at once.
 - Uni2VR offers to restart as administrator if the game runs that way.
 
 **Controls**

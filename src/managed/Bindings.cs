@@ -108,6 +108,6 @@ namespace GUVR
             return -1;
         }
         // settings key, values it goes through, name; no values: an action
-        public static readonly string[] Switch = { "BodyView|0,1|First Person View", "HudVisible|1,0|Show HUD", "ReticleShow|always,never|Crosshair", "ShowFps|0,1|Show FPS", "Recenter||Re-Center", "LockHorizon|1,0|Lock Horizon" };
+        public static readonly string[] Switch = { "BodyView|0,1|First Person View", "HudVisible|1,0|Show HUD", "ReticleShow|always,never|Crosshair", "ShowFps|0,1|Show FPS", "LockHorizon|1,0|Lock Horizon" };
     }
 }

@@ -108,7 +108,7 @@ namespace GUVR
         }
         void Switch(string[] o)
         {
-            Buzz(0, .5f); Buzz(1, .5f); if (o[1] == "") { rig.Recenter(); Native.guvr_log("switched by buttons: " + o[2]); return; } string[] vals = o[1].Split(','); string now = Cfg.S(o[0], vals[0]); if (now == "true") now = "1"; if (now == "false") now = "0";
+            Buzz(0, .5f); Buzz(1, .5f); string[] vals = o[1].Split(','); string now = Cfg.S(o[0], vals[0]); if (now == "true") now = "1"; if (now == "false") now = "0";
             string to = vals[(Array.IndexOf(vals, now) + 1) % vals.Length]; if (Array.IndexOf(vals, now) < 0) to = vals[0]; Cfg.Save(o[0], to); rig.Apply(); Native.guvr_log("switched by buttons: " + o[2] + " = " + to);
         }
 

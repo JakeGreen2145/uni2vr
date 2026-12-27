@@ -10,13 +10,14 @@ namespace GUVR
     static class Formats
     {
         public const string Key = "ProfileFormat";   // noted in every profile and in settings.ini. Without it: 1
-        public const int Now = 2;
+        public const int Now = 3;
         // format|value|key|old|new    a value that is no longer offered
         // format|rename|old key|new key[|factor]    another name, a number times the factor when the unit changed
         // format|drop|key
         public static readonly string[] Steps = {
             "2|value|AntiAliasing|ssaa|smaa",
-            "2|value|AntiAliasing|taa|calm", "2|value|AntiAliasing|msaa2|calm", "2|value|AntiAliasing|msaa4|calm", "2|value|AntiAliasing|msaa8|calm" };
+            "2|value|AntiAliasing|taa|calm", "2|value|AntiAliasing|msaa2|calm", "2|value|AntiAliasing|msaa4|calm", "2|value|AntiAliasing|msaa8|calm",
+            "3|drop|AutoCenter", "3|drop|ComboRecenter", "3|drop|ComboRecenter2" };
         // The problems stand in a profile as text: earlier text|id. Ids stay for ever.
         public static readonly string[] Problems = { "No UI|NoUi", "UI only on one eye|UiOneEye", "UI not transparent|UiNotTransparent" };
 

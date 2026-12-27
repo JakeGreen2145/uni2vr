@@ -25,7 +25,6 @@ namespace GUVR
             rig = r; ctl = c;
             Build(); Row("WeaponInHand").warn = delegate { return Cfg.B("WeaponInHand", true) ? rig.HeldNote() : null; };
             for (int n = 0; n < Bind.PCount; n++) { int at = n; Row("Map" + Bind.Ids[n]).defNow = delegate { return Bind.PadDefault(at); }; }
-            Row("Re-Center").act = delegate { rig.Recenter(); Place(); Toast("View recentered"); };
             Row("Recalibrate").act = delegate { ctl.RemeasureAim(); ctl.RelearnWalk(); Body.Forget(); Toast("Recalibrating: walk a few steps with the left stick held forward. Aiming is measured after closing the menu."); };
             Row("Reset to Defaults").act = delegate { if (!resetAsked) { resetAsked = true; Toast("Sure? Press again."); return; } resetAsked = false; Cfg.Reset(Keys()); rig.ReadCfg(); Toast("Defaults restored"); };
             Item q = Row("Quit Game"); q.act = Quit; q.warn = delegate { return quitAt > 0 && Time.unscaledTime - quitAt > 4 ? "The game did not quit. Press again to force it." : null; };

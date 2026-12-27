@@ -37,6 +37,7 @@ namespace GUVR
         GameVrOff,           // the game runs VR of its own, or a leftover VR mod switched it on: it lets go of the headset before we connect, else both crash in SteamVR (Eastshade, Obra Dinn, Verlet Swing)
         GiantWeapons,        // weapons built many times too large far in front of the camera become as large as a hand holds them (Slime Rancher)
         HeadSettles,         // the headset was still on the table when VR began: centre again, menus at eye level
+        AutoCenter,          // whoever slowly slides or turns away while playing is brought back to the middle, only while the view moves anyway
         HeadlessBones,       // a figure without a bone called head: the bone that carries its eyes, or the last one of the neck (Phoning Home, robot)
         LooseThings,         // things the game draws with a camera of their own, but that stand in the room, are no weapon (Doorways: torches, gates, runes)
         HeldAgain,           // a place where a weapon was once found holds the next weapon at once, arms included (Sunkenland)

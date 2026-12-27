@@ -111,7 +111,6 @@ namespace GUVR
             Right(); Slider("World Scale", "WorldSize", 1, .3f, 3, .05f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
-            Toggle("Auto Re-Center", "AutoCenter", "0", "Brings you back to the middle if you slowly slide or turn away while playing: only while the view moves anyway, so gently that you hardly notice. Leaning and looking around stay as they are.");
             Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");
             Toggle("Fix Clipping Objects", "KeepObjects", "0", "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.\nCPU or GPU: turn it off.");
             Slider("View Distance", "ViewDistance", 1, 1, 4, .25f, 100, "%", "Above 100 %: draws farther than the game does. High load. What the game has not loaded stays invisible.\nCPU or GPU: back to 100 %.");
@@ -170,7 +169,6 @@ namespace GUVR
             Note("Gamepad buttons: the game receives the button as long as the combination is held.");
             for (int n = 1; n < Bind.Pad.Length; n++) { string[] p = Bind.Pad[n].Split('|'); Pair(p[1], "ComboPad" + p[0], "none", "ComboPad" + p[0] + "2", "none", "Held together, the game receives this gamepad button instead of the two buttons.", Bind.Combo, Bind.Combo); Full(); } cond = null;
             // the title bar of the menu in the game
-            Button("Re-Center", "Resets view direction and position.");
             Button("Recalibrate", "Finds the character again, relearns walking and remeasures aiming. After changing key bindings or the mouse sensitivity, or when First Person View sits on the wrong character.");
             Button("Diagnosis", "How well does this game run, and what does not work? The same list as in the Uni2VR window.");
             Button("Quit Game", "Unsaved progress is lost.");

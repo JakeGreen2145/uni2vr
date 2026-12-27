@@ -538,7 +538,7 @@ namespace GUVR
         }
         readonly AutoCenter mid = new AutoCenter(); float midGone, midYaw, midLog; Vector3 midAt; void AutoMid(int ms, float dt)
         {
-            if (!haveCenter || !Cfg.B("AutoCenter", false)) { mid.Reset(); midGone = 0; return; } if (ms < 0) midGone += dt;
+            if (!haveCenter || !Fixes.On(Fix.AutoCenter)) { mid.Reset(); midGone = 0; return; } if (ms < 0) midGone += dt;
             bool aim = ctl.mode == Controls.Mode.Aim, free = aim && ctl.firstPerson && ctl.hasView && lean == 0; float y = free ? ctl.viewYaw : mainYaw, d = Mathf.DeltaAngle(midYaw, y); Vector3 at = ms < 0 ? midAt : world[ms].real; float way = (at - midAt).magnitude / Mathf.Max(worldScale, .01f); midYaw = y; midAt = at;
             Vector3 h = Straight(); float hy = RoomYaw(HeadRot(0)); if (ms >= 0 && midGone > 1 && !ctl.menu.open && mid.Off(h, hy, center, centerYaw)) { Log("auto re-center: new scene, " + (h - center).Txt("F2") + " m, " + Mathf.DeltaAngle(centerYaw, hy).Txt("F0") + " degrees"); Recenter(); mid.Reset(); } if (ms >= 0) midGone = 0;
             bool play = ms >= 0 && !ctl.menu.open && ctl.mode != Controls.Mode.Menu && Time.timeScale > 0, moving = play && (way > .3f * dt && way < 1 || Mathf.Abs(d) > 15 * dt && Mathf.Abs(d) < 25);
