@@ -35,10 +35,12 @@ namespace GUVR
         // Both stick clicks held that long open the menu, a short vibration says so. A single click waits a moment, so that the first of the two does not reach the game.
         readonly float[] clickAt = { -1, -1 }, pulse = new float[2]; readonly bool[] eaten = new bool[2]; bool chord, mute; float chordAt = -1;
         public void Mute() { mute = true; ResetLoop(); }
+        float Hold { get { if (!Cfg.B("Switcher", false)) return MenuHold; string a = Cfg.S("ComboMenu", "none"), b = Cfg.S("ComboMenu2", "none"); return (a == "L3" && b == "R3") || (a == "R3" && b == "L3") ? 0 : MenuHold; } }   // both sticks chosen as the hotkey: no waiting
+        void MenuByButtons() { Buzz(0, .5f); Buzz(1, .5f); menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; } }
         void Chord()
         {
             float now = Time.unscaledTime; bool both = L(19) > .5f && R(19) > .5f; if (!both) { chord = false; chordAt = -1; } else { if (chordAt < 0) chordAt = now; eaten[0] = eaten[1] = true; }
-            if (both && !chord && now - chordAt >= MenuHold) { chord = true; Buzz(0, .5f); Buzz(1, .5f); menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; } }
+            if (both && !chord && now - chordAt >= Hold) { chord = true; MenuByButtons(); }
             for (int i = 0; i < 2; i++)
             {
                 int n = 19 + i * 24; bool d = v[n] > .5f; if (d && clickAt[i] < 0) clickAt[i] = now; bool late = d && now - clickAt[i] > .15f;
@@ -95,19 +97,33 @@ namespace GUVR
         void Combos()
         {
             comboBits = 0; comboLT = comboRT = 0;
-            for (int i = comboEat.Count - 1; i >= 0; i--) if (Mathf.Abs(v[comboEat[i]]) < .3f) comboEat.RemoveAt(i);
+            LetGo();
             if (!Cfg.B("Switcher", false)) { for (int i = 0; i < padWas.Length; i++) padWas[i] = false; foreach (int i in comboEat) v[i] = 0; return; }
-            if (switches == null) { switches = new string[Bind.Switch.Length][]; for (int i = 0; i < switches.Length; i++) { string[] p = Bind.Switch[i].Split('|'); switches[i] = new[] { p[0], p[1], p[2], "Combo" + p[0], "Combo" + p[0] + "2" }; } }
-            for (int pass = 0; pass < 2; pass++) for (int i = 0; i < switches.Length; i++)
-            {
-                string a = Cfg.S(switches[i][3], "none"), b = Cfg.S(switches[i][4], "none"); bool two = a != "none" && b != "none"; if (two != (pass == 0)) continue; if (a == "none") { a = b; b = "none"; } if (a == "none") { comboWas[i] = false; continue; }
-                int n, m = -1; bool on = Held(a, out n) && (!two || Held(b, out m)); if (on && !comboWas[i] && !comboEat.Contains(n) && !(two && comboEat.Contains(m))) { Switch(switches[i]); comboEat.Add(n); if (two) comboEat.Add(m); } comboWas[i] = on;
-            }
-            PadCombos();
+            Names();
+            for (int pass = 0; pass < 2; pass++) for (int i = 0; i < switches.Length && !menu.open; i++) Combo(i, pass);
+            if (!menu.open) PadCombos();
             foreach (int i in comboEat) v[i] = 0;
+        }
+        void LetGo() { for (int i = comboEat.Count - 1; i >= 0; i--) if (Mathf.Abs(v[comboEat[i]]) < .3f) comboEat.RemoveAt(i); }
+        // The menu is open: only its own hotkey counts, and it closes it. A button alone must not be one the menu itself is used with.
+        void MenuCombo()
+        {
+            comboBits = 0; comboLT = comboRT = 0; LetGo(); if (Cfg.B("Switcher", false)) { Names(); Combo(0, 0); if (menu.open) Combo(0, 1); }
+            foreach (int i in comboEat) v[i] = 0; if (!menu.open) for (int h = 0; h < 48; h += 24) for (int i = 15; i < 23; i++) v[h + i] = 0;   // closed just now: nothing of it reaches the game
+        }
+        void Names()
+        {
+            if (switches == null) { switches = new string[Bind.Switch.Length][]; for (int i = 0; i < switches.Length; i++) { string[] p = Bind.Switch[i].Split('|'); switches[i] = new[] { p[0], p[1], p[2], "Combo" + p[0], "Combo" + p[0] + "2" }; } }
+        }
+        void Combo(int i, int pass)
+        {
+            string a = Cfg.S(switches[i][3], "none"), b = Cfg.S(switches[i][4], "none"); bool two = a != "none" && b != "none"; if (two != (pass == 0)) return; if (a == "none") { a = b; b = "none"; } if (a == "none") { comboWas[i] = false; return; }
+            if (menu.open && !two && a != "X" && a != "Y" && a != "L3" && a != "R3") { comboWas[i] = false; return; }
+            int n, m = -1; bool on = Held(a, out n) && (!two || Held(b, out m)); if (on && !comboWas[i] && !comboEat.Contains(n) && !(two && comboEat.Contains(m))) { Switch(switches[i]); comboEat.Add(n); if (two) comboEat.Add(m); } comboWas[i] = on;
         }
         void Switch(string[] o)
         {
+            if (o[0] == "Menu") { Native.guvr_log("menu by hotkey"); MenuByButtons(); return; }
             Buzz(0, .5f); Buzz(1, .5f); string[] vals = o[1].Split(','); string now = Cfg.S(o[0], vals[0]); if (now == "true") now = "1"; if (now == "false") now = "0";
             string to = vals[(Array.IndexOf(vals, now) + 1) % vals.Length]; if (Array.IndexOf(vals, now) < 0) to = vals[0]; Cfg.Save(o[0], to); rig.Apply(); Native.guvr_log("switched by buttons: " + o[2] + " = " + to);
         }
@@ -161,7 +177,7 @@ namespace GUVR
                 if (copy.Copy || copy.ThisPress) { Array.Clear(pad, 0, pad.Length); if (copy.Copy) padThere = false; }
             }
             bool both = padThere && ((int)pad[0] & (LS | RS)) == (LS | RS); if (!both) { padChord = -1; padChorded = false; } else if (padChord < 0) padChord = now;
-            if (both && !padChorded && now - padChord >= MenuHold) { padChorded = true; menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; menu.ByPad(); } }
+            if (both && !padChorded && now - padChord >= Hold) { padChorded = true; menu.Toggle(); if (menu.open) { Release(); shiftSince = -1; startPulse = lsPulse = 0; menu.ByPad(); } }
             // while the menu is open, and until everything is released after it, the game hears nothing from the gamepad
             bool rest = !padThere || (pad[0] == 0 && pad[1] < .2f && pad[2] < .2f); bool want = menu.open || (blocked && !rest); if (want != blocked) { blocked = want; Native.guvr_pad_block(want ? 1 : 0); }
         }
@@ -194,7 +210,7 @@ namespace GUVR
             bool any = handValid || L(0) > 0.5f; if (!any) desk = true; if (desk && !menu.open) { any = handValid = false; } if (!any) { steady = rayOn = false; Release(); if (!menu.open) Handless(haveWorld); Native.guvr_pad(unplugged ? 0 : 1, 0, 0, 0, 0, 0, 0, 0); /* the gamepad stays plugged in: games that look only once would never see it, others pause when it goes */ if (menu.open) { menu.Update(v, dt); return; } if (!hasView && haveWorld) { viewYaw = Rig.Yaw(camRot); hasView = true; } FollowGame(camRot); return; }
 
             if (NewInput.Woken) { NewInput.Woken = false; RemeasureAim(); plugState = 0; unplugged = false; if (padDeaf) { padDeaf = false; Cfg.Save("PadMoves", ""); } }
-            NeedFocus(); padKnown = PadKnown(dt); rayOn = false; Chord(); if (!menu.open) Combos(); else { comboBits = 0; comboLT = comboRT = 0; } Aiming = L(15) > .3f; Walking = new Vector2(L(17), L(18)).magnitude > .3f; int plug = unplugged ? 0 : 1; if (menu.open) { cursorOn = false; Native.guvr_pad(plug, 0, 0, 0, 0, 0, 0, 0); menu.Update(v, dt); return; }
+            NeedFocus(); padKnown = PadKnown(dt); rayOn = false; Chord(); if (!menu.open) Combos(); else MenuCombo(); Aiming = L(15) > .3f; Walking = new Vector2(L(17), L(18)).magnitude > .3f; int plug = unplugged ? 0 : 1; if (menu.open) { cursorOn = false; Native.guvr_pad(plug, 0, 0, 0, 0, 0, 0, 0); menu.Update(v, dt); return; }
             if (!wasKeys && (padBusy || Mathf.Abs(L(17)) + Mathf.Abs(L(18)) > .35f)) UiProbe.padAt = Time.unscaledTime; WalksInMenu(haveWorld, Rig.Untilt * Feet(camPos), dt); if (mode == Mode.Menu) TurnsInMenu(haveWorld, camRot); AutoCursor(haveWorld, camRot, dt);
             string ptr = Cfg.S("Pointer", "auto").ToLower(); bool real = !haveWorld || Time.timeScale == 0f || ((Mouse.Visible || cursorGame) && !Mouse.Locked) || UiProbe.menu || rig.GameCursor; bool menuOpen = ptr == "always" || (ptr != "off" && MenuNow(real, haveWorld));
             string view = Cfg.S("View", "auto").ToLower(); bool fp = view == "first" || (view != "third" && firstPerson);

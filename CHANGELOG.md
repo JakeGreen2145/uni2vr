@@ -18,6 +18,7 @@
 - Show FPS also shows how busy CPU and GPU are. The one that limits the frame rate turns orange. The display stays above HUD, menus and loading screens.
 - The help in the window is up to date: first start, menu with a gamepad, profiles, performance (with a link to OFXR-Bridge, a separate program for extra frames), limits.
 - The in-game menu works with a gamepad (L3 + R3), sliders included.
+- New hotkey "In-Game Menu": two buttons of your choice open and close the menu at once. Holding both sticks for 0.3 seconds keeps working.
 - World Scale goes from 10 to 1000 % (before: 30 to 300 %). 100 % sits in the middle of the slider, below 50 % it moves in steps of 1 %.
 - Games are found more reliably: a damaged or changed Steam cache, a broken Windows service or another Unity program in the background no longer get in the way. The log says why a program was passed over.
 - Profiles work no matter which store the game is from: Steam, Epic, GOG, Game Pass or a plain folder. Uni2VR recognizes the game even if its EXE has another name, and finds it on your PC. Import and export leave the paths and store numbers of the other PC out.
