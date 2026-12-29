@@ -2,6 +2,16 @@
 
 **Play flat Unity games in VR.** Uni2VR is a universal VR mod for Unity games on Windows. It runs as a single program next to the game: pick a game, press *Start in VR*, put on the headset. Nothing is copied into the game folder and no game file is changed.
 
+> [!TIP]
+> ### Get profiles and tips on the website: [www.uni2vr.workers.dev](https://www.uni2vr.workers.dev)
+>
+> Look there first, before you set up a game yourself:
+>
+> - **[Profiles](https://www.uni2vr.workers.dev/#games)**: ready-made settings for many games, with ratings and known problems. Download one, press *Import* in Uni2VR, play.
+> - **[Help](https://www.uni2vr.workers.dev/#guide)**: getting started, controls, more FPS, solving problems.
+> - **[Community](https://www.uni2vr.workers.dev/#community)**: questions and tips for each game, threads and a live chat.
+> - **[Upload your own profile](https://www.uni2vr.workers.dev/#upload)** and help others. No login needed.
+
 ![Uni2VR app](images/app.png)
 
 ## Features
