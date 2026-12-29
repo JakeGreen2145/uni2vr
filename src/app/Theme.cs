@@ -49,7 +49,13 @@ namespace GUVR.App
             using (GraphicsPath a = new GraphicsPath()) using (GraphicsPath b = new GraphicsPath()) { a.AddEllipse(cx - d / 2, cy - d / 2, d, d); b.AddEllipse(cx - d / 2 + d * .34f, cy - d / 2 - d * .2f, d, d); using (Region q = new Region(a)) { q.Exclude(b); using (Brush br = new SolidBrush(Color.FromArgb(108, 120, 235))) g.FillRegion(br, q); } }
             using (Brush s = new SolidBrush(Color.FromArgb(255, 200, 50))) { g.FillEllipse(s, cx + d * .26f, cy - d * .34f, d * .14f, d * .14f); g.FillEllipse(s, cx + d * .42f, cy - d * .06f, d * .09f, d * .09f); } g.SmoothingMode = m;
         }
-        public static float Scale(Control c) { return c.DeviceDpi / 96f; }
+        // How much larger than at 100 % everything is drawn: the scaling set in Windows, but never so much that the smallest window no longer fits on the screen. (Control.DeviceDpi always says 96 here.) Writing grows by itself with the scaling, so it is made through Letters.
+        static float Dpi() { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX; }
+        static float Fits() { Rectangle r = Screen.PrimaryScreen.WorkingArea; return Math.Max(1, Math.Min(r.Width / 1200f, r.Height / 690f)); }
+        static readonly float dpi = Dpi(); public static readonly float K = Math.Max(1, Math.Min(dpi / 96, Fits()));
+        public static float Scale(Control c) { return K; }
+        public static int Px(float x) { return (int)Math.Round(x * K); }
+        public static Font Letters(float points, FontStyle style = FontStyle.Regular) { return new Font(Lang.Font, points * K * 96 / dpi, style); }
         // what lies behind a control: the card it sits on, or its parent
         public static Color BackOf(Control c) { for (Control p = c.Parent; p != null; p = p.Parent) { Card k = p as Card; if (k != null) return k.Fill; if (p.BackColor != Color.Transparent) return p.BackColor; } return Bg; }
 
@@ -182,7 +188,7 @@ namespace GUVR.App
         public bool Primary, Danger, Active; public Color Own = Color.Empty; public Image Icon;   // Own: a color of its own, with dark writing
         public Action<Graphics, RectangleF> Glyph; bool hover, down;
         public Btn() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); Cursor = Cursors.Hand; Margin = new Padding(0); Dock = DockStyle.Fill; }
-        protected override void OnMouseEnter(EventArgs e) { hover = true; base.OnMouseEnter(e); Invalidate(); using (Graphics g = CreateGraphics()) Theme.Tip.SetToolTip(this, Glyph == null && Theme.Cut(g, Text, Font, Width - 10 - (Icon == null ? 0 : Icon.Width + 6)) ? Text : null); }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; base.OnMouseEnter(e); Invalidate(); using (Graphics g = CreateGraphics()) Theme.Tip.SetToolTip(this, Glyph == null && Theme.Cut(g, Text, Font, Width - 10 * Theme.K - (Icon == null ? 0 : Icon.Width + 6 * Theme.K)) ? Text : null); }
         protected override void OnMouseLeave(EventArgs e) { hover = down = false; base.OnMouseLeave(e); Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e) { down = true; base.OnMouseDown(e); Invalidate(); }
         protected override void OnMouseUp(MouseEventArgs e) { down = false; base.OnMouseUp(e); Invalidate(); }
@@ -194,8 +200,8 @@ namespace GUVR.App
             if (down && Enabled) fill = Theme.Mix(fill, Color.Black, .1f); Theme.Fill(g, r, fill, Theme.Radius * k); if (!strong && Enabled) Theme.Stroke(g, r, Theme.Line, Theme.Radius * k);
             if (Focused && ShowFocusCues) Theme.Stroke(g, new RectangleF(2, 2, Width - 4, Height - 4), Theme.Light ? Theme.Accent : Color.White, Theme.Radius * k);
             if (Glyph != null) { float d = Math.Min(Width, Height) * .62f; Glyph(g, new RectangleF((Width - d) / 2, (Height - d) / 2, d, d)); return; }
-            Color tc = Own != Color.Empty ? Color.FromArgb(28, 18, 51) : !Enabled ? Theme.Dim : strong ? Color.White : Theme.Fg; if (Icon == null) { Theme.Text(g, Text, Font, new RectangleF(4, 0, Width - 8, Height), tc, Theme.Center); return; }
-            int tw = Math.Min(Width - Icon.Width - 16, TextRenderer.MeasureText(g, Text, Font).Width), x = (Width - Icon.Width - 6 - tw) / 2; g.DrawImage(Icon, x, (Height - Icon.Height) / 2, Icon.Width, Icon.Height); Theme.Text(g, Text, Font, new RectangleF(x + Icon.Width + 6, 0, tw + 2, Height), tc, Theme.Left);
+            Color tc = Own != Color.Empty ? Color.FromArgb(28, 18, 51) : !Enabled ? Theme.Dim : strong ? Color.White : Theme.Fg; if (Icon == null) { Theme.Text(g, Text, Font, new RectangleF(4 * k, 0, Width - 8 * k, Height), tc, Theme.Center); return; }
+            int gap = Theme.Px(6), tw = Math.Min(Width - Icon.Width - Theme.Px(16), TextRenderer.MeasureText(g, Text, Font).Width), x = (Width - Icon.Width - gap - tw) / 2; g.DrawImage(Icon, x, (Height - Icon.Height) / 2, Icon.Width, Icon.Height); Theme.Text(g, Text, Font, new RectangleF(x + Icon.Width + gap, 0, tw + 2 * k, Height), tc, Theme.Left);
         }
     }
 

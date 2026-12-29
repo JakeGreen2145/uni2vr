@@ -25,6 +25,7 @@
 - 32-bit games reach the headset even if Windows has no or a wrong OpenXR runtime set for them: Uni2VR then uses the 32-bit version of the VR software that is set for 64-bit games. Nothing in Windows is changed.
 - An OpenXR add-on of other software that cannot be loaded no longer keeps games out of the headset, which mostly hit 32-bit games. Uni2VR switches it off for that game only.
 - Camera distances go up to 150 m each way. A button beside each sets it back to 0. The sliders stay fine near zero.
+- The Uni2VR window grows evenly with the scaling set in Windows (125 % and more). Before, only the writing grew and was cut off.
 - Settings that differ from the defaults are highlighted, in the window and in the in-game menu.
 - Recentering always leads to the camera and eye position you have set. Corrections no longer add up.
 - Automatic re-centering: brings you back to the middle if you slowly slide or turn away while playing. The Re-Center button and hotkey are gone; the End key and the button of the headset still do it at once.
