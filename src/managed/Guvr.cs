@@ -213,6 +213,12 @@ namespace GUVR
             EyeDepth.Enable();
             if (!Dx11 && D3D12 == null && Native.guvr_was_early() == 0 && Cfg.B("Early9", true)) { Native.guvr_log("Direct3D 9: Uni2VR has to be there from the start"); Native.guvr_status("NEED_EARLY"); return; }
             try { InputTable.Load(); } catch (Exception e) { Native.guvr_log("input table: " + e.Message); }
+#if IL2CPP
+            // The legacy input, cursor and culling hooks call Unity icalls
+            // directly. Only the shared OS input path is available on Win32.
+            if (IntPtr.Size == 8)
+            {
+#endif
             try { Native.guvr_pad_init(Handle(typeof(Input))); } catch (Exception e) { Native.guvr_log("gamepad: " + e.Message); }
 #if UNITY4
             Native.guvr_cursor_init(Handle(typeof(Screen)), 1);
@@ -221,6 +227,7 @@ namespace GUVR
 #endif
             try { Native.guvr_cull_init(Handle(typeof(GeometryUtility))); } catch (Exception e) { Native.guvr_log("culling: " + e.Message); }
 #if IL2CPP
+            }
             new Rig().Wake();
 #else
             GameObject go = new GameObject("GUVR");
