@@ -1,37 +1,75 @@
-# Offline IL2CPP ABI checks
+# IL2CPP checks
 
 Run `tests\il2cpp\run.cmd` from a Windows command prompt with MSVC x86 and
-x64 tools, Roslyn with C# 7.3 support, and .NET Framework 4.8 installed.
-The script uses the current Visual Studio installation or locates one with
-`vswhere`. All fixture binaries stay under `build\abi`. Keep the synthetic
-`GameAssembly.dll` there. It has no place in a game or release package.
+x64 tools, Roslyn with C# 7.3 support and .NET Framework 4.8 installed.
+The script locates Visual Studio with `vswhere`. All fixture binaries stay
+under `build\abi`. Never package the fixture DLLs or copy them into a game.
 
-The test builds the same managed camera wrappers twice. On x86, `Fn` uses
-`X86Method` for a small set of metadata-checked getters and setters.
-`il2cpp_runtime_invoke` accepts value arguments by address and returns boxed
-values. The provider checks the box class before reading or copying its
-contents. Unity's generated method calling conventions and hidden structure
-return arguments never enter this path. A failed call retires that binding.
-On x64 the fixture exercises the existing managed invocation path.
+The suite compiles the same camera wrappers twice. On x86, `Fn` matches
+managed signatures against the runtime metadata and uses
+`il2cpp_runtime_invoke`. Value arguments travel by address, references travel
+directly and boxed returns are checked before copying. A failed invocation
+retires that binding. The x64 tests exercise the existing managed invocation
+path. The tests cover camera selection, transform and projection round trips,
+high-bit texture pointers, bad metadata, invalid arguments and boxed results,
+raw-call refusal, handle collection and AppDomain unload.
 
-The suite checks camera selection, boolean and numeric properties, projection
-matrices, transform position and rotation, reference arrays, null references,
-and high-bit texture pointers. It checks x86 refusal of mismatched metadata,
-arguments, results, raw calls and frame hooks. It also exercises the host's
-cdecl callback types across collection, clears the synchronous fixture
-callbacks, drains wrapper handles and unloads the test AppDomain.
+The Win32 test installs the production MinHook adapter on six local functions
+in the synthetic GameAssembly. It checks duplicate-target rejection, the
+first coroutine wait, the one-byte MoveNext result, force-layout suppression,
+worker-thread isolation, callback order, a nested quit and original calls
+after shutdown. Launcher tests verify the version and protection gates and
+the architecture of both extracted IL2CPP assemblies.
 
-A separate launcher test extracts the x64 IL2CPP assembly and a shared Mono
-marker into a fresh directory. It checks the architecture gates without
-starting the launcher or inspecting running applications.
+## Callback contract
 
-## Release boundary
+The Win32 adapter supports final and patch builds of Unity 2019.4 and 6000.0.
+The generated static void callbacks have a trailing runtime method pointer
+and the default Win32 C calling convention. The preceding arguments are an
+IEnumerator reference and IntPtr for SetupCoroutine.InvokeMoveNext, a Camera
+reference for the two camera events and none for canvas, force and quit.
+These shapes were checked against synthetic IL2CPP output from 2019.4.31f1
+and the generated player sources from 6000.0.64f1. In both versions
+`MethodInfo` starts with `methodPointer`. Check the headers and generated
+sources again before extending the version gates.
 
-32-bit IL2CPP remains unsupported. The launcher and loader still refuse it,
-and only the x64 IL2CPP assembly ships. The fixture has no actual Unity
-runtime, graphics resources, concurrent frame hooks or game shutdown. Before
-enabling a host, validate the remaining startup and rendering methods,
-generated callback signatures per supported Unity version, and a shutdown
-protocol that stops new callbacks and waits for active ones before releasing
-delegates and handles. A successful test AppDomain unload only covers the
-synchronous fixture.
+The startup check requires matching method metadata, distinct executable
+targets inside GameAssembly, a known UI component and a synchronous first
+wait. The owner thread stops admitting callbacks on quit, drains nested
+managed calls, disables the hooks and then releases delegates and IL2CPP
+handles. Native trampolines stay resident for in-flight originals. There is
+no live unloading or reactivation within one process.
+
+## Packaged player check
+
+Use a disposable local Unity project with UGUI and Windows IL2CPP support.
+Build a Win32 Direct3D 11 player named `UniProbe32.exe` with one main camera,
+a lit asymmetric scene with objects at different depths and a MonoBehaviour
+that calls `Application.Quit()` after about 20 seconds. Allow background
+rendering. Disable engine stripping and use minimal managed stripping. For
+this synthetic project, put the following in `Assets/link.xml` before building.
+
+```xml
+<linker>
+  <assembly fullname="UnityEngine.CoreModule" preserve="all"/>
+  <assembly fullname="UnityEngine.UIModule" preserve="all"/>
+  <assembly fullname="UnityEngine.UI" preserve="all"/>
+  <assembly fullname="UnityEngine.InputLegacyModule" preserve="all"/>
+  <assembly fullname="mscorlib" preserve="all"/>
+</linker>
+```
+
+Close existing launcher and test player sessions. From the Uni2VR source root
+after building the launcher, run the following in PowerShell.
+
+```powershell
+.\tests\il2cpp\player.ps1 -Player C:\Fixtures\UniProbe32.exe
+```
+
+The script uses a fresh data folder, runs the normal launcher in simulation
+and checks startup, active cameras, distinct eye captures and normal shutdown.
+Use `-Launcher` to select another local build, or `-Logs` to verify an existing
+test log directory. The native simulation writes eye captures every 300 frames.
+A slow test machine may need a longer scene lifetime within the 40-second
+timeout. This test passed on a synthetic 6000.0.64f1 player. It does not
+exercise physical OpenXR hardware, third-party games or a 2019.4 player.

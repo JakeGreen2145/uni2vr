@@ -20,7 +20,9 @@ API U __cdecl guvr_icall(void* f, const U* a, int n, int floating, int* failed) 
 #endif
 }
 
-#ifdef _WIN64
+#ifndef _WIN64
+#include "il2cpp_x86.h"
+#else
 typedef U(*FAny)(U, U, U, U, U);
 static FAny o_move, o_canvas, o_force, o_cull, o_render; static Moment g_end, g_layout; static OfCamera g_cam; static U g_enum; static bool g_begun, g_inEnd; static int g_forced; static FAny o_quit; static Moment g_quit;
 // Methods of older versions have an unused first argument in front
@@ -37,7 +39,7 @@ static int Hook(void* t, void* h, FAny* o, int bit) { if (!t) return 0; MH_STATU
 #endif
 API int __cdecl guvr_il2cpp_hooks(void* move, void* canvas, void* force, void* cull, void* render, void* en, Moment end, Moment layout, OfCamera cam, void* quit, Moment leave) {
 #ifndef _WIN64
-    // No x86 generated-method signatures or quiescent unhook contract.
+    // The x86 adapter requires validated metadata, never this raw-pointer API.
     return 0;
 #else
     MH_Initialize(); g_enum = (U)(uintptr_t)en; g_end = end; g_layout = layout; g_cam = cam; g_quit = leave; return Hook(move, (void*)h_move, &o_move, 1) | Hook(canvas, (void*)h_canvas, &o_canvas, 2) | Hook(force, (void*)h_force, &o_force, 4) | Hook(cull, (void*)h_cull, &o_cull, 8) | Hook(render, (void*)h_render, &o_render, 16) | Hook(quit, (void*)h_quit, &o_quit, 32);

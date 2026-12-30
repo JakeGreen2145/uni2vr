@@ -15,6 +15,42 @@ public sealed unsafe class AbiTests : MarshalByRefObject
     [DllImport(Fixture, CallingConvention = Cd)] static extern void fixture_register(Host.Moment end, Host.OfCamera camera);
     [DllImport(Fixture, CallingConvention = Cd)] static extern int fixture_frame();
 
+    [DllImport(Fixture, CallingConvention = Cd)] static extern IntPtr fixture_methods([Out] IntPtr[] methods);
+    [DllImport(Fixture, CallingConvention = Cd)] static extern int fixture_step(int quit);
+
+    static void FrameHost(Camera camera)
+    {
+        var methods = new IntPtr[6];
+        IntPtr enumerator = fixture_methods(methods);
+        int frames = 0, layouts = 0, cameras = 0, leaves = 0;
+        bool valid = true, inside = false;
+        Host.Moment end = () =>
+        {
+            inside = true;
+            if (++frames == 64) fixture_step(1); // nested shutdown during a managed callback
+            inside = false;
+        };
+        Host.Moment layout = () => ++layouts;
+        Host.OfCamera on = (c,r) => { valid &= c == camera.ptr && r == (cameras++ & 1); };
+        Host.Moment leave = () => { valid &= !inside; ++leaves; };
+
+        IntPtr[] bad = (IntPtr[])methods.Clone();
+        bad[2] = bad[1];
+        Check(Host.guvr_il2cpp_hooks32(bad, enumerator, end, layout, on, leave) == 0, "aliased targets");
+        Check(Host.guvr_il2cpp_hooks32(methods, enumerator, end, layout, on, leave) == 1, "Win32 hook installation");
+        Check(Host.guvr_il2cpp_started32() == 0 && fixture_step(0) == 15 && Host.guvr_il2cpp_started32() == 1, "first wait");
+        Check(frames == 0 && layouts == 1 && cameras == 2, "first frame and forced layout");
+        var worker = new System.Threading.Thread(() => fixture_step(0));
+        worker.Start();
+        worker.Join();
+        GC.Collect();
+        for (int i = 0; i < 63; ++i) Check(fixture_step(0) == 15, "Win32 dispatch");
+        Check(frames == 63 && layouts == 64 && cameras == 128 && leaves == 0, "owner-thread callbacks only");
+        Check(fixture_step(0) == 31 && fixture_step(0) == 31 && fixture_step(1) == 31, "original methods after stop");
+        Check(Host.guvr_il2cpp_started32() == 0 && valid && frames == 64 && layouts == 64 && cameras == 128 && leaves == 1, "drained shutdown");
+        GC.KeepAlive(end); GC.KeepAlive(layout); GC.KeepAlive(on); GC.KeepAlive(leave);
+    }
+
     static void Check(bool ok, string what)
     {
         if (!ok) throw new Exception(what);
@@ -77,7 +113,7 @@ public sealed unsafe class AbiTests : MarshalByRefObject
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void RoundTrip()
     {
-        if (IntPtr.Size == 4) Check(Boot.Start("") == 1, "unsupported host started");
+        if (IntPtr.Size == 4) Check(Boot.Start("") == 2, "premature startup while engine is loading");
         Check(sizeof(Vector3) == 12 && sizeof(Quaternion) == 16 && sizeof(Matrix4x4) == 64, "managed layout");
         Camera camera = Camera.main;
         Check(camera && camera.ptr != IntPtr.Zero, "camera header");
@@ -127,7 +163,7 @@ public sealed unsafe class AbiTests : MarshalByRefObject
             GC.KeepAlive(end);
             GC.KeepAlive(on);
         }
-        if (IntPtr.Size == 4) Failures(camera);
+        if (IntPtr.Size == 4) { Failures(camera); FrameHost(camera); }
     }
 
     public void Run()

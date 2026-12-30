@@ -82,6 +82,7 @@ namespace GUVR
         // look: not those, but the ones that draw instanced things and ask what the camera sees
         public static IntPtr[] CullCode(bool look)
         {
+            if (IntPtr.Size == 4) return new IntPtr[0];
             List<IntPtr> code = new List<IntPtr>(); string[] marks = look ? new[] { "instancer", "instancing", "indirect", "vegetation" } : new[] { "culling", "culler", "cullable", "frustum", "occludee" }; int said = 0;
             foreach (IntPtr i in Images)
             {
@@ -97,6 +98,7 @@ namespace GUVR
         // the functions of one class, the ones made inside it included
         public static IntPtr[] Code(string full)
         {
+            if (IntPtr.Size == 4) return new IntPtr[0];
             List<IntPtr> code = new List<IntPtr>(); IntPtr k = Class(full), it = IntPtr.Zero, x; if (k == IntPtr.Zero) return code.ToArray();
             while ((x = il2cpp_class_get_methods(k, ref it)) != IntPtr.Zero) { IntPtr f = *(IntPtr*)x; if (f != IntPtr.Zero) code.Add(f); } return code.ToArray();
         }
@@ -137,12 +139,30 @@ namespace GUVR
         public static ulong Raw(IntPtr f, ulong* a, int n, bool floating) { int bad; ulong r = guvr_icall(f, a, n, floating ? 1 : 0, out bad); if (bad != 0) throw new GameException("engine function failed"); return r; }
 
         // handles of collected wrappers: the finalizer runs on a thread the game does not know
+        // Only the loader's Unity thread creates and frees these handles. Late
+        // CLR finalizers may still enqueue after a terminal x86 shutdown.
+        static readonly HashSet<IntPtr> live = new HashSet<IntPtr>();
+        public static IntPtr Hold(IntPtr obj)
+        {
+            IntPtr h = il2cpp_gchandle_new(obj, false);
+            if (IntPtr.Size == 4)
+            {
+                if (h == IntPtr.Zero) throw new GameException("IL2CPP handle allocation failed");
+                live.Add(h);
+            }
+            return h;
+        }
+        public static void ReleaseAll()
+        {
+            foreach (IntPtr h in live) il2cpp_gchandle_free(h);
+            live.Clear();
+        }
         static readonly ConcurrentQueue<IntPtr> dead = new ConcurrentQueue<IntPtr>(); public static void Drop(IntPtr h) { dead.Enqueue(h); }
-        public static void Sweep() { IntPtr h; for (int i = 0; i < 4000 && dead.TryDequeue(out h); i++) il2cpp_gchandle_free(h); }
+        public static void Sweep() { IntPtr h; for (int i = 0; i < 4000 && dead.TryDequeue(out h); i++) if (IntPtr.Size == 8 || live.Remove(h)) il2cpp_gchandle_free(h); }
     }
     class GameException : InvalidOperationException { public GameException(string s) : base(s) { } }
 
-    enum Kind : byte { None, Void, Int, Float, Bool, Pointer, Object, Struct, Vector3, Quaternion, Matrix }
+    enum Kind : byte { None, Void, Int, Float, Bool, Pointer, Object, Struct, Vector3, Quaternion, Matrix, Vector2, Color, Rect, Bounds, Text }
 
     // The x64 call path uses the bits. x86 also checks the wrapper's declared type.
     unsafe struct A
@@ -160,6 +180,10 @@ namespace GUVR
         {
             if (IntPtr.Size == 4)
             {
+                if (typeof(T) == typeof(UnityEngine.Vector2) && sizeof(T) == 8) return Kind.Vector2;
+                if (typeof(T) == typeof(UnityEngine.Color) && sizeof(T) == 16) return Kind.Color;
+                if (typeof(T) == typeof(UnityEngine.Rect) && sizeof(T) == 16) return Kind.Rect;
+                if (typeof(T) == typeof(UnityEngine.Bounds) && sizeof(T) == 24) return Kind.Bounds;
                 if (typeof(T) == typeof(UnityEngine.Vector3) && sizeof(T) == 12) return Kind.Vector3;
                 if (typeof(T) == typeof(UnityEngine.Quaternion) && sizeof(T) == 16) return Kind.Quaternion;
                 if (typeof(T) == typeof(UnityEngine.Matrix4x4) && sizeof(T) == 64) return Kind.Matrix;
@@ -237,9 +261,9 @@ namespace GUVR
         {
             if (IntPtr.Size == 4)
             {
-                if (!Ok) throw new MissingMethodException(type + "." + name);
-                x86 = null;
-                throw new GameException("x86 string results are unsupported");
+                IntPtr p = (IntPtr)(void*)Go(GObj.Live(self), Kind.Text, null, 0, null, null, null, null, null, null);
+                GC.KeepAlive(self);
+                return Il.Str(p);
             }
             if (!Ok || method != IntPtr.Zero || !Il.Direct || !injected) return Il.Str(O(self)); ulong* s = stackalloc ulong[2]; s[0] = s[1] = 0; Go(GObj.Live(self), Kind.Struct, s, 16, null, null, null, null, null, null); GC.KeepAlive(self);
             if (s[0] == 0) return null; string t = new string((char*)s[0], 0, (int)s[1]); if (free == IntPtr.Zero) free = Il.il2cpp_resolve_icall("UnityEngine.Bindings.BindingsAllocator::Free"); if (free != IntPtr.Zero && s[1] != 0) { ulong p = s[0]; Il.Raw(free, &p, 1, false); } return t;
@@ -252,7 +276,7 @@ namespace GUVR
     {
         internal IntPtr ptr, handle;
         internal static IntPtr Live(GObj o) { return o == null ? IntPtr.Zero : o.ptr; }
-        internal void Take(IntPtr p) { ptr = p; if (p != IntPtr.Zero) handle = Il.il2cpp_gchandle_new(p, false); }
+        internal void Take(IntPtr p) { ptr = p; if (p != IntPtr.Zero) handle = Il.Hold(p); }
         ~GObj() { if (handle != IntPtr.Zero) Il.Drop(handle); }
         internal static IntPtr Engine(IntPtr o)   // UnityEngine.Object.m_CachedPtr
         {

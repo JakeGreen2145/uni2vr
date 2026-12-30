@@ -1,4 +1,4 @@
-// Synthetic runtime only. No Unity, code patching, graphics objects or external process.
+// Synthetic runtime only. No Unity, graphics objects or external process.
 #include "../../src/core/il2cpp_callbacks.h"
 #include <stddef.h>
 #include <string.h>
@@ -108,7 +108,7 @@ API bool __cdecl il2cpp_type_is_byref(Class* c) { return fault == 4 && c != &not
 API Class* __cdecl il2cpp_object_get_class(Object* o) { return o->type; }
 API void* __cdecl il2cpp_object_unbox(Box* b) { return b->data; }
 API uint32_t __cdecl il2cpp_array_length(Array* a) { return uint32_t(a->length); }
-API uintptr_t __cdecl il2cpp_gchandle_new(Object* o, bool) { ++handles; return uintptr_t(o); }
+API uintptr_t __cdecl il2cpp_gchandle_new(Object*, bool) { static uintptr_t id; ++handles; return ++id; }
 API void __cdecl il2cpp_gchandle_free(uintptr_t) { --handles; }
 API void __cdecl il2cpp_format_exception(void*, char* b, int n) { strcpy_s(b,n,"synthetic failure"); }
 API void* __cdecl il2cpp_runtime_invoke(Method* m, Object* self, void** args, void** exception) {
@@ -127,6 +127,45 @@ API void* __cdecl il2cpp_runtime_invoke(Method* m, Object* self, void** args, vo
     memcpy(box.data,m->storage,m->value->bytes);
     return fault == 7 ? nullptr : &box;
 }
+
+#ifndef _WIN64
+// These stand in for the six generated methods, including the final metadata
+// argument. The test installs the production Win32 adapter on this DLL alone.
+static volatile int engineEvents;
+static Object coroutine{nullptr,nullptr,nullptr};
+static void* entry[6];
+#define TARGET __declspec(noinline) void __cdecl
+static TARGET Move(void* it, intptr_t output, const void* m) {
+    if (it && output && m == &entry[0]) *reinterpret_cast<uint8_t*>(output) = 1;
+}
+static TARGET Canvas(const void* m) { if (m == &entry[1]) engineEvents |= 1; }
+static TARGET Force(const void* m) { if (m == &entry[2]) { engineEvents |= 2; Canvas(&entry[1]); } }
+static TARGET Cull(void* c, const void* m) { if (m == &entry[3] && c == &cam) engineEvents |= 4; }
+static TARGET Render(void* c, const void* m) { if (m == &entry[4] && c == &cam) engineEvents |= 8; }
+static TARGET Quit(const void* m) { if (m == &entry[5]) engineEvents |= 16; }
+API void* __cdecl fixture_methods(void** out) {
+    entry[0] = (void*)Move; entry[1] = (void*)Canvas; entry[2] = (void*)Force;
+    entry[3] = (void*)Cull; entry[4] = (void*)Render; entry[5] = (void*)Quit;
+    for (int i = 0; i != 6; ++i) out[i] = &entry[i];
+    return &coroutine;
+}
+API int __cdecl fixture_step(int quit) {
+    uint8_t alive[2] = { 0, 0xAA };
+    if (quit) Quit(&entry[5]);
+    else {
+        Move(&cam, (intptr_t)alive, &entry[0]);
+        if (!alive[0]) return -1;
+        alive[0] = 0;
+        Move(&coroutine, (intptr_t)alive, &entry[0]);
+        if (alive[1] != 0xAA) return -2;
+        Canvas(&entry[1]);
+        Force(&entry[2]);
+        Cull(&cam, &entry[3]);
+        Render(&cam, &entry[4]);
+    }
+    return engineEvents;
+}
+#endif
 
 // The fixture dispatches synchronously on the calling thread. Clearing the two
 // callbacks is sufficient here only because there are no worker threads.
