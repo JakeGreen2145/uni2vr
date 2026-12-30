@@ -20,7 +20,7 @@ namespace GUVR
         public static void Submit(IntPtr e, int slot) { Bare.PluginEvent(e, slot); }
 #endif
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_log(string s); [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_mark(string s);
-        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_init(int simulate);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_init(int simulate, int dx12);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_load([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_fps(float fps, float cpu, float gpu); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveate(int w, int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_create_session(IntPtr tex, float scale, out int w, out int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_begin_frame([In, Out] float[] f);
@@ -181,17 +181,27 @@ namespace GUVR
             GrassView.Look(); int want = Cfg.B("KeepObjects", false) ? 1 : 0; if (want == 1) Instanced.Look(); if (want == keep) return; keep = want; if (want == 0) Instanced.Back();
             try { if (want == 1 && !keepReady) { keepReady = true; IntPtr[] c = CullCode(false), l = CullCode(true); int got = Native.guvr_keep_init(Handle(typeof(Renderer)), Handle(typeof(Camera)), c, c.Length, l, l.Length); Native.guvr_log("keep objects visible: hooks " + got); } Native.guvr_keep(want); } catch (Exception e) { Native.guvr_log("keep objects visible: " + e.Message); }
         }
+        internal static Direct12 D3D12;
         public static bool Dx11 = true, RevZ; public static void Init()
         {
             Cfg.Open(Marshal.PtrToStringUni(Native.guvr_root()), Marshal.PtrToStringUni(Native.guvr_game())); Fixes.Look();
-            Native.guvr_init(Native.guvr_simulate());
+            string dx = SystemInfo.graphicsDeviceVersion;
+            if (dx.StartsWith("Direct3D 12") && Cfg.B("Dx12", false)) {
+                try { D3D12 = new Direct12(); }
+                catch (Exception e) {
+                    Native.guvr_log("D3D12 unavailable: " + e);
+                    Native.guvr_status("D3D12 not supported by this player. Disable Direct3D 12 and restart the game.");
+                    return;
+                }
+            }
+            Native.guvr_init(Native.guvr_simulate(), D3D12 != null ? 1 : 0);
             Native.guvr_log("Unity " + Application.unityVersion + ", " + SystemInfo.graphicsDeviceVersion + ", color space " + QualitySettings.activeColorSpace);
             Cfg.Tell(); try { Stripped.Check(); } catch (Exception e) { Native.guvr_log("stripping check: " + e.Message); }
 #if DEV && !UNITY4 && !IL2CPP
             if (Cfg.B("RescueTest", false)) Bare.TestRescue();
 #endif
-            string dx = SystemInfo.graphicsDeviceVersion; Dx11 = dx.StartsWith("Direct3D 11"); { /* Unity 5.5 and later keep depth reversed on Direct3D 11: near planes close to the eye cost no precision there */ string[] ver = Application.unityVersion.Split('.'); int ma = 0, mi = 0; if (ver.Length > 1) { int.TryParse(ver[0], out ma); int.TryParse(ver[1], out mi); } RevZ = Dx11 && (ma > 5 || ma == 5 && mi >= 5); } if (!Dx11 && !dx.StartsWith("Direct3D 9")) { Native.guvr_log("needs Direct3D 11 or 9"); Native.guvr_status("NEED_D3D11"); return; }
-            if (!Dx11 && Native.guvr_was_early() == 0 && Cfg.B("Early9", true)) { Native.guvr_log("Direct3D 9: Uni2VR has to be there from the start"); Native.guvr_status("NEED_EARLY"); return; }
+            Dx11 = dx.StartsWith("Direct3D 11"); { /* Unity 5.5 and later keep depth reversed on Direct3D 11: near planes close to the eye cost no precision there */ string[] ver = Application.unityVersion.Split('.'); int ma = 0, mi = 0; if (ver.Length > 1) { int.TryParse(ver[0], out ma); int.TryParse(ver[1], out mi); } RevZ = D3D12 != null || Dx11 && (ma > 5 || ma == 5 && mi >= 5); } if (!Dx11 && D3D12 == null && !dx.StartsWith("Direct3D 9")) { Native.guvr_log("needs Direct3D 11 or 9"); Native.guvr_status("NEED_D3D11"); return; }
+            if (!Dx11 && D3D12 == null && Native.guvr_was_early() == 0 && Cfg.B("Early9", true)) { Native.guvr_log("Direct3D 9: Uni2VR has to be there from the start"); Native.guvr_status("NEED_EARLY"); return; }
             try { InputTable.Load(); } catch (Exception e) { Native.guvr_log("input table: " + e.Message); }
             try { Native.guvr_pad_init(Handle(typeof(Input))); } catch (Exception e) { Native.guvr_log("gamepad: " + e.Message); }
 #if UNITY4
@@ -355,9 +365,10 @@ namespace GUVR
         static bool KeyHeld(KeyCode k) { try { return Input.GetKey(k); } catch (Exception) { return false; } }   // for the log only; refused by games on the new input system alone
         void Frame()
         {
-            Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); int state = GameVr.Gone() ? Native.guvr_poll() : 0;
+            Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); if (Entry.D3D12 != null && !Entry.D3D12.Finish()) { UiHome(); return; }
+            int state = GameVr.Gone() ? Native.guvr_poll() : 0;
             if (state == 1 && !Setup()) { UiHome(); return; }
-            if (state == 0 || state == 3) { UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); Native.guvr_status("Headset disconnected, waiting"); } return; }
+            if (state == 0 || state == 3) { UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); if (state != 3 || Entry.D3D12 == null) Native.guvr_status("Headset disconnected, waiting"); } return; }
             Effects.FrameLimits();
             int slot = Native.guvr_begin_frame(f); if (slot == -2) { if (lastSlot >= 0) Native.Submit(renderEvent, lastSlot); return; } if (slot >= 0) lastSlot = slot;
             if (slot < 0) { UiHome(); return; } { int ew, eh; Native.guvr_eye_size(out ew, out eh); if (ew > 0 && (ew != baseW || eh != baseH)) { baseW = ew; baseH = eh; MakeEyes(); } }
@@ -381,8 +392,14 @@ namespace GUVR
             finally
             {
                 UiHome(); Body.Show(); RenderTexture.active = null;   // a texture left active crashes the game when it is released later
-                if (l != IntPtr.Zero) AskMirror(); ctl.menu.OnMonitor(mirOk); ShowLoad(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
-                Native.Submit(renderEvent, slot); Gm.Mark("the game");   // always, otherwise the XR frame stays open
+                if (Entry.D3D12 != null) {
+                    Entry.D3D12.Copy(slot, l == IntPtr.Zero || r == IntPtr.Zero ? null : eye);
+                    ctl.menu.OnMonitor(false);
+                } else {
+                    if (l != IntPtr.Zero) AskMirror(); ctl.menu.OnMonitor(mirOk); ShowLoad(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
+                    Native.Submit(renderEvent, slot);
+                }
+                Gm.Mark("the game");   // always, otherwise the XR frame stays open
             }
         }
 
@@ -450,13 +467,16 @@ namespace GUVR
             /* a wall may push the camera into the figure for some seconds: the longer it has been seen from behind, the more proof it takes */ if (otherView == 0) calmView = fresh ? 0 : sameView; sameView = fp == ctl.firstPerson ? sameView + 1 : 0; if (fp == ctl.firstPerson) otherView = 0; else if (!fresh && ++otherView < (ctl.firstPerson ? 4 : Mathf.Min(8, 2 + calmView / 8))) { if (ctl.firstPerson) { bodyRoot = body; who = man; } return; } otherView = 0;
             if (fp != ctl.firstPerson) { ctl.firstPerson = fp; autoScale = 1; tall = 0; heights.Clear(); steps.Clear(); Log("view: " + (fp ? "first person" : "third person" + (whyNot == "" ? "" : ", " + whyNot))); if (!fp) LogTree(main.transform); }
         }
-        void OnApplicationQuit() { Native.guvr_quit(); }
+        void OnApplicationQuit() {
+            try { if (Entry.D3D12 != null && Entry.D3D12.Finish()) Entry.D3D12.Reset(0, 0); }
+            finally { Native.guvr_quit(); }
+        }
 
         // ---- for the core: where the middle of the panel belongs in the world, and how the eyes stand in the world (temporal anti-aliasing) ----
         readonly float[] more = new float[44]; float jx, jy; int jn;
         static float Halton(int i, int b) { float f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
         // the picture shifts by up to half a pixel; mixed, that is as soft as a pixel wide. "Calm, sharper" shifts half as far: less calm on fine lines, clearly sharper
-        bool taaSharp; void Jitter() { if (!taa) { jx = jy = 0; return; } float k = taaSharp ? .5f : 1; jn = jn % 8 + 1; jx = (Halton(jn, 2) - .5f) * k; jy = (Halton(jn, 3) - .5f) * k; }
+        bool taaSharp; void Jitter() { if (!taa || Entry.D3D12 != null) { jx = jy = 0; return; } float k = taaSharp ? .5f : 1; jn = jn % 8 + 1; jx = (Halton(jn, 2) - .5f) * k; jy = (Halton(jn, 3) - .5f) * k; }
         void More(int ms)
         {
             Array.Clear(more, 0, more.Length); if (ms < 0) return; Shot s = world[ms]; Quaternion anchor = Anchor(s), unyaw = Quaternion.Euler(0, -centerYaw, 0); bool icon = aimShot >= 0 && ctl.mode == Controls.Mode.Aim && Fixes.On(Fix.HudCenter); more[0] = icon ? 1 : 0;
@@ -472,8 +492,10 @@ namespace GUVR
 
         bool Setup()
         {
-            if (probe == null) { probe = new RenderTexture(16, 16, 0); probe.Create(); }
+            if (probe == null) probe = new RenderTexture(16, 16, 0);
+            if (!probe.IsCreated()) probe.Create();
             if (Native.guvr_create_session(probe.GetNativeTexturePtr(), 1f, out baseW, out baseH) == 0) return false;
+            if (Entry.D3D12 != null) Entry.D3D12.Reset(baseW, baseH);
             MakeEyes(); haveCenter = false; ready = true; Native.guvr_status("VR active (" + w + " x " + h + " per eye)"); return true;
         }
         // Eye textures and the headset pictures follow the settings, only supersampling is scaled down by the core.
@@ -1435,7 +1457,7 @@ namespace GUVR
         {
             if (film != null) { RenderTexture was = RenderTexture.active; RenderTexture.active = eye[i]; GL.Clear(true, true, Color.black); RenderTexture.active = was; return; }
             RenderTexture to = Between(), old = RenderTexture.active; if (to == null) to = eye[i]; RenderTexture.active = to; GL.Clear(true, true, Color.black); RenderTexture.active = old;
-            Quaternion unyaw = Quaternion.Euler(0, -centerYaw, 0); Vector3 hp = unyaw * (HeadPos(i) - center) * worldScale; Quaternion hr = unyaw * HeadRot(i); HideParked(true); HideArms(true); HoldChildren(); int dome = MainShot(); if (dome >= 0) Domes.On(world[dome].pos + Anchor(world[dome]) * hp - world[dome].real); DrawTwins(i, hp, hr); bool fovea = Cfg.B("Foveated", false) && Bare.CanMark; if (fovea) { Native.guvr_foveate(to.width, to.height); Native.Submit(renderEvent, 128 + i); } DrawHelpers(i, to, hp, hr);
+            Quaternion unyaw = Quaternion.Euler(0, -centerYaw, 0); Vector3 hp = unyaw * (HeadPos(i) - center) * worldScale; Quaternion hr = unyaw * HeadRot(i); HideParked(true); HideArms(true); HoldChildren(); int dome = MainShot(); if (dome >= 0) Domes.On(world[dome].pos + Anchor(world[dome]) * hp - world[dome].real); DrawTwins(i, hp, hr); bool fovea = Entry.D3D12 == null && Cfg.B("Foveated", false) && Bare.CanMark; if (fovea) { Native.guvr_foveate(to.width, to.height); Native.Submit(renderEvent, 128 + i); } DrawHelpers(i, to, hp, hr);
             int msx = MainShot(); for (int n = 0; n < world.Count; n++)
             {
                 Shot s = world[n]; if (s.over) continue; Transform t = s.cam.transform;
@@ -1858,7 +1880,7 @@ namespace GUVR
                 uiCam = go.AddComponent<Camera>(); uiCam.enabled = false; uiCam.renderingPath = RenderingPath.Forward; uiCam.orthographic = true; uiCam.clearFlags = CameraClearFlags.Depth; uiCam.nearClipPlane = 0.1f; uiCam.farClipPlane = 2 * Pixels.Plane; uiCam.depth = 100; uiCam.backgroundColor = new Color(0, 0, 0, 0); /* URP clears with this color, and HDR there has no alpha */ if (hdrProp != null) Allow(hdrProp, uiCam, false); if (allowMsaa != null) Allow(allowMsaa, uiCam, false);
             }
             canvases.RemoveAll(delegate(Canvas c) { return c == null; });
-            if (!askedScreen) { askedScreen = true; OnScreen = Cfg.S("UiFrom", "auto") == "screen" || Cfg.S("UiFrom", "auto") == "auto" && Quality.Homemade; if (OnScreen) Log("the game has a render pipeline of its own, menus are taken from its window"); }
+            if (!askedScreen) { askedScreen = true; OnScreen = Entry.D3D12 == null && (Cfg.S("UiFrom", "auto") == "screen" || Cfg.S("UiFrom", "auto") == "auto" && Quality.Homemade); if (OnScreen) Log("the game has a render pipeline of its own, menus are taken from its window"); }
             Canvas[] every = FindObjectsOfType<Canvas>();
             if (Cfg.B("Debug", false) && Time.unscaledTime > nextTree) { nextTree = Time.unscaledTime + 10; foreach (Canvas v in every) { string path = v.name; for (Transform u = v.transform.parent; u != null; u = u.parent) path = u.name + "/" + path; Log("canvas " + path + " root " + v.isRootCanvas + " on " + v.enabled + " " + v.renderMode + " cam " + (v.worldCamera == null ? "-" : v.worldCamera.name + (v.worldCamera.targetTexture != null ? " (picture)" : "")) + (v.worldCamera == null ? "" : " [on " + v.worldCamera.enabled + " mask " + v.worldCamera.cullingMask.ToString("X") + " depth " + v.worldCamera.depth + " " + v.worldCamera.clearFlags + " ortho " + v.worldCamera.orthographic + (v.worldCamera.targetTexture != null ? " to " + v.worldCamera.targetTexture.name + " " + v.worldCamera.targetTexture.width + " same " + (pictureCam != null && pictureCam.targetTexture == v.worldCamera.targetTexture) : "") + "]") + " layer " + v.gameObject.layer + " plane " + v.planeDistance + " order " + v.sortingOrder + " at " + v.transform.position.Txt("F2") + " scale " + v.transform.lossyScale.x.Txt("F4") + " shows " + v.GetComponentsInChildren<CanvasRenderer>().Length); } }
             FindCanvasCams(every); Pinned.Scan(every, uiCam, canvasCams); foreach (Canvas c in every)

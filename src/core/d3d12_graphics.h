@@ -30,6 +30,21 @@ public:
     D3D12Graphics();
     ~D3D12Graphics() override;
 
+    // No-install host. Only our own simultaneous-access textures can enter this path.
+    Binding BindExternal(IUnknown* probe, uint64_t generation, const LUID* adapter, D3D_FEATURE_LEVEL minimum);
+    bool CreateExternal();
+    // Borrow the pair only after the XR queue has finished reading it.
+    bool Borrow(const Coordinator&, const Ticket&, ID3D12Resource* (&textures)[2], Status&);
+    // The producer must observe Unity's GraphicsFence.passed before returning the pair.
+    bool Complete(const Coordinator&, const Ticket&);
+    bool ConsumeExternal(int token, Coordinator&);
+    bool Drain();
+    // Only simulator-owned destinations may be read back.
+    bool EnableSnapshots();
+    void RequestSnapshot();
+    using Snapshot = void (*)(int eye, const BYTE* rgba, UINT pitch);
+    bool ReadSnapshots(Snapshot save);
+
     // Unity device initialization. Negative means unavailable, keep the D3D11 route.
     int Configure(IUnityInterfaces*);
     // Only from the configured queue-access callback. Pass the OpenXR requirements.
@@ -55,6 +70,7 @@ private:
     std::unique_ptr<State> gpu;
     IUnityGraphicsD3D12v7* unity = nullptr;
     int event = -1;
+    Binding BindQueue(ID3D12Device*, ID3D12CommandQueue*, uint64_t, LUID, D3D_FEATURE_LEVEL);
     bool InEvent(int id) const;
 };
 } // namespace uni2vr

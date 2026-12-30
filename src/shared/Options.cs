@@ -111,6 +111,7 @@ namespace GUVR
             Slider("Camera: X Lateral", "CamX", 0, -150, 150, .01f, 100, "cm", "Moves the view sideways from where the game puts its camera.");
             Slider("Camera: Z Distance", "CamZ", 0, -150, 150, .01f, 100, "cm", "Moves the view forward or back from where the game puts its camera.");
             Choice("D3D Compatibility", "Dx9", "1", "Forces Direct3D 11 in games made before Unity 2018. Try it if the picture stays black. Some games then draw fog, water or colors wrong. Applies at the next start.", "1|Off", "0|On");
+            Toggle("Direct3D 12 (experimental)", "Dx12", "0", "Requests Direct3D 12 at the next launch of newer games. Stereo color only. The headset HUD and menu require Direct3D 11.");
             Toggle("Aim Beam and Dot", "AimShow", "1", "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.");
             cond = delegate { return Cfg.B("AimShow", true); }; Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus."); cond = null;
             Right(); Slider("World Scale", "WorldSize", 1, .1f, 10, .01f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
