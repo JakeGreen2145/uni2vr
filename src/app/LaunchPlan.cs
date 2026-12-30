@@ -13,7 +13,7 @@ namespace GUVR.App
         {
             if (g == null) return Lang.T("This is not a Unity game.");
             if (g.AntiCheat) return Lang.T("The game has anti-cheat protection. Uni2VR stays out so your account does not get banned.");
-            return g.Ok ? null : Lang.T("The game is a 32-bit IL2CPP program. Uni2VR does not support that.");
+            return g.Ok ? null : Lang.T(Game.Unsupported32);
         }
 
         public static Game PrefixGame(string exe)
