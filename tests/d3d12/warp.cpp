@@ -7,6 +7,7 @@
 
 using namespace uni2vr;
 using Microsoft::WRL::ComPtr;
+#include "surfaces12.h"
 constexpr UINT W = 13, H = 11;
 constexpr DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 static unsigned checked;
@@ -42,6 +43,37 @@ int main() {
     assert(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
     assert(SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter))));
     assert(SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))));
+
+    {
+        Surfaces12 transfer;
+        Ticket frame{};
+        frame.id.token = 9;
+        assert(!transfer.Borrow(device.Get(), frame, 0, W, H));
+        frame.prediction.render = true;
+        auto first = transfer.Borrow(device.Get(), frame, 0, W, H);
+        assert(first && !transfer.Borrow(device.Get(), frame, 0, W, H));
+        assert(!transfer.Borrow(device.Get(), frame, -1, W, H));
+        assert(!transfer.Borrow(device.Get(), frame, 1, 0, H));
+        ++frame.id.token;
+        assert(!transfer.Borrow(device.Get(), frame, 1, W, H));
+        --frame.id.token;
+        assert(transfer.Borrow(device.Get(), frame, 1, W, H));
+        assert(transfer.Borrow(device.Get(), frame, 2, 128, 73));
+        assert(transfer.Borrow(device.Get(), frame, 3, 128, 72));
+        transfer.Set(10, 15, true, nullptr);
+        assert(!transfer.ready);
+        transfer.Set(9, 15, true, nullptr);
+        assert(transfer.ready == 3 && transfer.menu);
+        transfer.End(true);
+        ++frame.id.token;
+        assert(transfer.Borrow(device.Get(), frame, 0, W, H) == first);
+        assert(transfer.Borrow(device.Get(), frame, 1, W, H));
+        assert(transfer.Borrow(device.Get(), frame, 2, 128, 72));
+        assert(transfer.Borrow(device.Get(), frame, 3, 128, 72));
+        transfer.Set(10, 15, false, nullptr);
+        assert(transfer.ready == 15 && !transfer.menu);
+        transfer.End(true);
+    }
 
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;

@@ -40,7 +40,26 @@ static XrInstance g_inst; static XrSystemId g_sys; static XrSession g_ses; stati
 static XrEnvironmentBlendMode g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 static ComPtr<ID3D11Device> g_dev; static ComPtr<ID3D11Device1> g_dev1; static ComPtr<ID3D11DeviceContext> g_ctx; static ComPtr<ID3D11DeviceContext1> g_ctx1;
 static ComPtr<ID3DDeviceContextState> g_cs; static ComPtr<ID3D11VertexShader> g_vs; static ComPtr<ID3D11PixelShader> g_ps[4]; static ComPtr<ID3D11SamplerState> g_smp; static ComPtr<ID3D11RasterizerState> g_rs;
-struct Target { uint32_t imageCount12 = 0; XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0, edge = 0, sw = 0, sh = 0; float off = 0; bool fitted = false, used = false; std::vector<ComPtr<ID3D11Texture2D>> img; ComPtr<ID3D11Texture2D> pic; ComPtr<ID3D11RenderTargetView> picV; ComPtr<ID3D11ShaderResourceView> picS; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
+#include "pass12.h"
+#include "surfaces12.h"
+static Pass12 g_pass12;
+static void Reset12();
+static void SaveSnapshots12();
+struct Compositor12 final : uni2vr::Graphics {
+    uint32_t Capabilities() const override;
+    uni2vr::Layers Prepare(const uni2vr::Ticket&, uni2vr::Status&) override;
+    bool Write(const uni2vr::Ticket&, int, uint32_t, uni2vr::Status&) override;
+    void Finish(const uni2vr::Ticket&, uni2vr::Layers&, uni2vr::Status&) override;
+    void Release(const uni2vr::Ticket&) noexcept override;
+};
+static Compositor12 g_compositor12;
+static Surfaces12 g_surfaces12;
+static uni2vr::D3D12Graphics::Binding g_binding12{};
+struct Target {
+    std::vector<ComPtr<ID3D12Resource>> images12;
+    DXGI_FORMAT format12 = DXGI_FORMAT_UNKNOWN;
+    ID3D12Resource* Local12() const { return images12.empty() ? nullptr : images12.front().Get(); }
+     XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0, edge = 0, sw = 0, sh = 0; float off = 0; bool fitted = false, used = false; std::vector<ComPtr<ID3D11Texture2D>> img; ComPtr<ID3D11Texture2D> pic; ComPtr<ID3D11RenderTargetView> picV; ComPtr<ID3D11ShaderResourceView> picS; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
 static int g_recW = 0; static Target g_tgt[4];  // left, right, ui, menu
 // Main-thread source size for the next prediction. A resize during a pair
 // deliberately invalidates mismatched attachments until the next prediction.
@@ -120,15 +139,7 @@ static void ReportFrame() {
 
 #define XRC(x) [&]{ XrResult r_ = (x); if (XR_FAILED(r_)) { char n_[XR_MAX_RESULT_STRING_SIZE] = "?"; if (g_inst) xrResultToString(g_inst, r_, n_); Log("%s -> %s (%d)", #x, n_, r_); } return r_; }()
 
-static const char* kHlsl =
-"Texture2D t:register(t0); SamplerState s:register(s0);"
-"struct V{float4 p:SV_Position;float2 u:TEXCOORD0;};"
-"V vs(uint i:SV_VertexID){V o;float2 q=float2((i<<1)&2,i&2);o.p=float4(q*float2(2,-2)+float2(-1,1),0,1);o.u=float2(q.x,1-q.y);return o;}" // v flipped: Unity stores render textures bottom-up
-"float4 ps0(V i):SV_Target{return t.Sample(s,i.u);}"
-"float3 lin(float3 c){return c<=0.04045?c/12.92:pow(abs(c+0.055)/1.055,2.4);}"
-"float4 ps1(V i):SV_Target{float4 c=t.Sample(s,i.u);return float4(lin(saturate(c.rgb)),c.a);}"
-"float4 ps3(V i):SV_Target{float4 c=t.Sample(s,i.u);return float4(lin(saturate(c.rgb))*c.a,c.a);}"   // the settings menu: half transparent
-"float4 ps2(V i):SV_Target{float m=0,a=1,o=0;[loop]for(int y=0;y<20;y++)[loop]for(int x=0;x<20;x++){float2 q=(floor(i.p.xy)+(float2(x,y)+.5)/20)/float2(32,18);float4 c=t.SampleLevel(s,float2(q.x,1-q.y),0);m=max(m,max(c.r,max(c.g,c.b)));a=min(a,c.a);o=max(o,c.a);}return float4(m>.004?1:0,a<.97?1:0,o>.08?1:0,1);}";   // brightest and most transparent spot of a cell
+#include "post_shared.h"
 
 static bool InitD3D() {
     auto comp = [](const char* e, const char* p) { ComPtr<ID3DBlob> b, err; if (FAILED(D3DCompile(kHlsl, strlen(kHlsl), 0, 0, 0, e, p, 0, 0, &b, &err))) Log("shader %s: %s", e, err ? (char*)err->GetBufferPointer() : "?"); return b; };
@@ -161,7 +172,10 @@ bool D3D11Graphics::Retire(Target& t) {
     return true;
 }
 static XrResult DropChain(Target& t) {
-    bool safe = g_d3d11.Retire(t);
+    // A D3D12 image touched during this ticket may still be on the queue.
+    // Retain that chain for session teardown if release fails mid-frame.
+    bool safe = g_dx12 ? !t.used : g_d3d11.Retire(t);
+    if (g_dx12 && safe) t.images12.clear();
     XrSwapchain sc = t.sc; t.sc = XR_NULL_HANDLE;
     if (!safe) return XR_ERROR_RUNTIME_FAILURE;
     return sc ? xrDestroySwapchain(sc) : XR_SUCCESS;
@@ -173,7 +187,26 @@ bool D3D11Graphics::Bind(Target& t, const std::vector<ID3D11Texture2D*>& tex, DX
 }
 static bool MakeChain(FrameResult& xr, Target& t, int w, int h, bool panel, DXGI_FORMAT& fmt) {
     std::vector<ID3D11Texture2D*> tex; t.rtv.clear(); t.img.clear(); t.sw = w; t.sh = h; fmt = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-    if (g_sim || g_useOpenVR) {
+    if ((g_sim || g_useOpenVR) && g_dx12) {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+        D3D12_RESOURCE_DESC d{};
+        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        d.Width = w;
+        d.Height = h;
+        d.DepthOrArraySize = d.MipLevels = 1;
+        d.SampleDesc.Count = 1;
+        d.Format = fmt;
+        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        ComPtr<ID3D12Resource> resource;
+        auto state = g_useOpenVR ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_RENDER_TARGET;
+        HRESULT hr = g_binding12.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d,
+            state, nullptr, IID_PPV_ARGS(&resource));
+        if (FAILED(hr)) return xr.Issue("D3D12 local target", hr);
+        t.images12 = {resource};
+        t.format12 = fmt;
+    } else if (g_sim || g_useOpenVR) {
         CD3D11_TEXTURE2D_DESC d(fmt, w, h, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE); if (FAILED(g_dev->CreateTexture2D(&d, 0, t.simTex.ReleaseAndGetAddressOf()))) return false; tex.push_back(t.simTex.Get());
     } else {
         uint32_t n = 0; if (!xr.Check("xrEnumerateSwapchainFormats", xrEnumerateSwapchainFormats(g_ses, 0, &n, nullptr)) || !n) return false;
@@ -183,16 +216,28 @@ static bool MakeChain(FrameResult& xr, Target& t, int w, int h, bool panel, DXGI
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO}; ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
         ci.format = fmt; ci.sampleCount = 1; ci.width = w; ci.height = h; ci.faceCount = ci.arraySize = ci.mipCount = 1; if (!xr.Check("xrCreateSwapchain", xrCreateSwapchain(g_ses, &ci, &t.sc))) return false;
         if (!xr.Check("xrEnumerateSwapchainImages", xrEnumerateSwapchainImages(t.sc, 0, &n, nullptr)) || !n) return false;
+        if (g_dx12) {
+            std::vector<XrSwapchainImageD3D12KHR> images(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
+            if (!xr.Check("xrEnumerateSwapchainImages", xrEnumerateSwapchainImages(t.sc, n, &n,
+                    reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())))) return false;
+            t.images12.clear();
+            for (auto& image : images) {
+                if (!image.texture) return false;
+                t.images12.emplace_back(image.texture);
+            }
+            t.format12 = fmt;
+        } else {
         std::vector<XrSwapchainImageD3D11KHR> im(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
         if (!xr.Check("xrEnumerateSwapchainImages", xrEnumerateSwapchainImages(t.sc, n, &n, (XrSwapchainImageBaseHeader*)im.data()))) return false;
         for (auto& i : im) tex.push_back(i.texture);
+        }
     }
-    return g_d3d11.Bind(t, tex, fmt, panel);
+    return g_dx12 ? !t.images12.empty() : g_d3d11.Bind(t, tex, fmt, panel);
 }
 template<class Write>
 static bool WriteTarget(FrameResult& xr, Target& t, int i, Write write) {
     if (g_sim || g_useOpenVR) {
-        if (t.rtv.empty() || !t.simTex) return xr.Issue("missing local target", -1, i);
+        if (g_dx12 ? !t.Local12() : t.rtv.empty() || !t.simTex) return xr.Issue("missing local target", -1, i);
         return write(0) || xr.Issue("local draw", -1, i);
     }
     if (xr.restart) return false;
@@ -200,10 +245,10 @@ static bool WriteTarget(FrameResult& xr, Target& t, int i, Write write) {
         DXGI_FORMAT fmt;
         if (!MakeChain(xr, t, t.sw, t.sh, i >= 2, fmt)) { xr.Retired("retire partial swapchain", DropChain(t), i); return false; }
     }
-    return xr.Image(i, t.sc, t.rtv.size(), [&](uint32_t ix){ t.used = true; return write(ix); }, [&]{ return DropChain(t); });
+    return xr.Image(i, t.sc, g_dx12 ? t.images12.size() : t.rtv.size(), [&](uint32_t ix){ t.used = true; return write(ix); }, [&]{ return DropChain(t); });
 }
 static bool MakeTarget(FrameResult& xr, Target& t, int w, int h, bool panel = false) {
-    t.w = w; t.h = h; t.edge = panel ? PanelEdge : 0; w += 2 * t.edge; h += 2 * t.edge; DXGI_FORMAT fmt; if (!MakeChain(xr, t, w, h, panel, fmt)) return false; if (!panel) return true;
+    t.w = w; t.h = h; t.edge = panel ? PanelEdge : 0; w += 2 * t.edge; h += 2 * t.edge; DXGI_FORMAT fmt; if (!MakeChain(xr, t, w, h, panel, fmt)) return false; if (!panel || g_dx12) return true;
     CD3D11_TEXTURE2D_DESC d(fmt, w, h, 1, 4, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, 1, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS); HRESULT hr = g_dev->CreateTexture2D(&d, 0, t.pic.ReleaseAndGetAddressOf());
     if (FAILED(hr) || FAILED(g_dev->CreateRenderTargetView(t.pic.Get(), nullptr, t.picV.ReleaseAndGetAddressOf())) || FAILED(g_dev->CreateShaderResourceView(t.pic.Get(), nullptr, t.picS.ReleaseAndGetAddressOf()))) { Log("panel picture 0x%08x", hr); return false; }
     return true;
@@ -223,13 +268,18 @@ static bool Blit(ID3D11Texture2D* src, ID3D11RenderTargetView* dst, int w, int h
 }
 // Intros and fades put a black sheet over everything. As a panel in the room that is only in the way: hidden while there is nothing on it.
 static ComPtr<ID3D11Texture2D> g_bkT, g_bkS[3]; static ComPtr<ID3D11RenderTargetView> g_bkV; static unsigned g_bkN; static int g_black; static std::atomic<int> g_allow{-1}; static BYTE g_solid[18][32], g_touch[18][32], g_lit[18][32]; static int g_touched, g_lits; static bool g_solidOk;
+static bool PanelCells(const BYTE* bytes, UINT pitch) {
+    int lit = 0, clear = 0; g_touched = 0; for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) { const BYTE* p = bytes + y * pitch + x * 4; lit += g_lit[y][x] = p[0] > 127; clear += p[1] > 127; g_solid[y][x] = p[1] <= 127; g_touched += g_touch[y][x] = p[2] > 127; } g_lits = lit; g_solidOk = true;
+    bool was = g_black >= 6; g_black = lit <= g_allow && !clear ? g_black + 1 : 0; if (was != (g_black >= 6)) Log(was ? "panel has content again" : "panel is completely black, hidden"); return g_black >= 6;
+}
 static bool PanelBlack(ID3D11Texture2D* src) {
     if (g_allow < 0) { g_black = 0; g_solidOk = false; return false; }
     if (!g_bkT) { CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, 32, 18, 1, 1, D3D11_BIND_RENDER_TARGET); g_dev->CreateTexture2D(&d, 0, &g_bkT); if (g_bkT) g_dev->CreateRenderTargetView(g_bkT.Get(), 0, &g_bkV); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; for (auto& s : g_bkS) g_dev->CreateTexture2D(&d, 0, &s); g_bkN = 0; }
     if (!g_bkV || !g_bkS[2]) return false; Blit(src, g_bkV.Get(), 32, 18, 2); g_ctx->CopyResource(g_bkS[g_bkN % 3].Get(), g_bkT.Get()); if (++g_bkN < 3) return false;
     D3D11_MAPPED_SUBRESOURCE m; auto s = g_bkS[g_bkN % 3].Get(); if (FAILED(g_ctx->Map(s, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) return g_black >= 6;
-    int lit = 0, clear = 0; g_touched = 0; for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) { BYTE* p = (BYTE*)m.pData + y * m.RowPitch + x * 4; lit += g_lit[y][x] = p[0] > 127; clear += p[1] > 127; g_solid[y][x] = p[1] <= 127; g_touched += g_touch[y][x] = p[2] > 127; } g_lits = lit; g_solidOk = true; g_ctx->Unmap(s, 0);
-    bool was = g_black >= 6; g_black = lit <= g_allow && !clear ? g_black + 1 : 0; if (was != (g_black >= 6)) Log(was ? "panel has content again" : "panel is completely black, hidden"); return g_black >= 6;
+    bool black = PanelCells(static_cast<const BYTE*>(m.pData), m.RowPitch);
+    g_ctx->Unmap(s, 0);
+    return black;
 }
 static std::atomic<int> g_hudOff{0}; API void guvr_hud_off(int on) { g_hudOff = on; }   // the panel is measured, but not shown
 API int guvr_panel_count() { return g_solidOk ? g_touched : -1; }
@@ -464,6 +514,8 @@ API int guvr_vram(float* o) {
 }
 static DWORD WINAPI StallWatch(void*);
 static void StallInit();
+static ID3D12Resource* SteamEye12(int i) { return g_tgt[i].Local12(); }
+static ID3D12CommandQueue* SteamQueue12() { return g_binding12.queue; }
 #include "openvr_win.h"
 
 static void ConnectOpenVR() {
@@ -482,7 +534,7 @@ API void guvr_init(int simulate, int dx12) {
     g_dx12 = dx12 != 0;
     wchar_t choice[32] = {};
     DWORD n = GetEnvironmentVariableW(L"UNI2VR_RUNTIME", choice, 32);
-    g_useOpenVR = !g_dx12 && n < 32 && uni2vr::steam::Selected(simulate != 0, choice);
+    g_useOpenVR = n < 32 && uni2vr::steam::Selected(simulate != 0, choice);
     if (g_useOpenVR) Log("OpenVR selected");
     StallInit(); if (HANDLE t = CreateThread(0, 0, StallWatch, 0, 0, 0)) CloseHandle(t); if (HANDLE t = CreateThread(0, 0, MemoryWatch, 0, 0, 0)) CloseHandle(t); g_sim = simulate != 0; g_simMode = simulate; g_done = CreateEventW(0, TRUE, TRUE, 0); Log("core init, simulate=%d, %d bit", simulate, (int)sizeof(void*) * 8); Machine(); if (g_sim) g_state = Connected; }
 API int guvr_poll() {
@@ -513,6 +565,7 @@ static void DropSession() {
             return;
         }
     }
+    if (g_dx12) Reset12();
     memset(g_in, 0, sizeof g_in);
     // Release D3D references first. The session owns any remaining swapchain handles.
     for (auto& t : g_tgt) t = Target();
@@ -563,11 +616,13 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
             return 0;
         }
         if (g_sim) g_w = g_h = int(1400 * scale);
+        else if (g_useOpenVR) {
+            g_openvr.Reset();
+            if (!g_steam.Configure(scale)) { DropSession(); return 0; }
+        }
         else if (!g_openxr.CreateSession(scale, &binding)) { DropSession(); return 0; }
-        if (!CreateEyes12(xr, binding.device)) {
-            Log("D3D12 setup failed at %s (%d)", xr.last.stage ? xr.last.stage : "swapchain", xr.last.result);
-            DropSession(); if (!xr.restart) { g_state = Failed; guvr_status("D3D12 color swapchain unavailable."); }
-            return 0;
+        if (!g_pass12.Init(binding.device, binding.queue)) {
+            DropSession(); g_state = Failed; guvr_status("Direct3D 12 compositor unavailable."); return 0;
         }
     } else {
         PFN_xrGetD3D11GraphicsRequirementsKHR req = nullptr;
@@ -584,6 +639,8 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
             if (!g_steam.Configure(scale)) { DropSession(); return 0; }
         }
         else if (!CreateSession11(scale, gr)) { DropSession(); return 0; }
+    }
+    {
         if (!MakeTarget(xr, g_tgt[0], g_w, g_h) || !MakeTarget(xr, g_tgt[1], g_w, g_h)) {
             if (xr.first.stage) Log("%s %d", xr.first.stage, xr.first.result);
             DropSession(); if (!xr.restart) g_state = Failed; return 0;
@@ -597,7 +654,7 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
     if (g_sim) g_runtime = &g_simulator;
     else if (g_useOpenVR) g_runtime = &g_openvr;
     else g_runtime = &g_openxr;
-    if (!g_frames.Start(*g_runtime, g_dx12 ? static_cast<uni2vr::Graphics&>(g_d3d12) : g_d3d11, g_deviceGeneration)) { DropSession(); return 0; }
+    if (!g_frames.Start(*g_runtime, g_dx12 ? static_cast<uni2vr::Graphics&>(g_compositor12) : g_d3d11, g_deviceGeneration)) { DropSession(); return 0; }
     g_positions = false;
     for (auto& v : g_view) { v = {XR_TYPE_VIEW}; v.pose.orientation.w = 1; }
     g_ew = g_w; g_eh = g_h; g_bkT.Reset(); *w = g_w; *h = g_h; Log("session ready, %dx%d per eye", g_w, g_h); g_state = Ready; return 1;
@@ -648,6 +705,7 @@ static void SetPeriod(float s);
 #include "load.h"
 #include "fps.h"
 #include "fovea.h"
+#include "compositor12.h"
 
 static uni2vr::Pose PoseOf(const XrPosef& p) {
     const auto& q = p.orientation;
@@ -661,13 +719,11 @@ static void PrepareViews(uni2vr::Prediction& prediction, bool fresh) {
     // Both eyes get the same, symmetric field of view. Image effects, fog, shadows and culling of most games assume that; a headset's real eye pictures are lopsided, and everything computed from them differs per eye.
     static float fx = 1, fy = 1; g_symOn = g_sym != 0; if (!g_symOn) fx = fy = 1; else if (fresh) { auto& a = g_view[0].fov; float w0 = tanf(a.angleRight) - tanf(a.angleLeft), h0 = tanf(a.angleUp) - tanf(a.angleDown); if (w0 > .1f && h0 > .1f) { float h = 0, v = 0; for (auto& e : g_view) { h = max(h, max(e.fov.angleRight, -e.fov.angleLeft)); v = max(v, max(e.fov.angleUp, -e.fov.angleDown)); } for (auto& e : g_view) e.fov = {-h, h, v, -v}; fx = 2 * tanf(h) / w0; fy = 2 * tanf(v) / h0; } }
     { int nw = (int)(g_w * fx) & ~3, nh = (int)(g_h * fy) & ~3; if (abs(nw - g_ew) > g_w / 100 || abs(nh - g_eh) > g_h / 100) { g_ew = nw; g_eh = nh; Log("eye pictures %dx%d%s", nw, nh, g_symOn ? ", same field of view for both eyes" : ""); } } { float k = min(g_out.load(), min((float)max(g_maxW, g_ew) / g_ew, (float)max(g_maxH, g_eh) / g_eh)); prediction.outputWidth = (int)(g_ew * k) & ~3; prediction.outputHeight = (int)(g_eh * k) & ~3; } g_beat = GetTickCount64();
-    // The managed D3D12 staging blit resolves, flips and scales to a stable XR extent.
-    if (g_dx12) { prediction.outputWidth = g_w; prediction.outputHeight = g_h; }
     for (int i = 0; i < 2; ++i) {
         auto& eye = prediction.eye[i];
         eye.valid = fresh;
-        const int width = g_dx12 ? g_w : g_sourceW > 0 ? g_sourceW : g_ew;
-        const int height = g_dx12 ? g_h : g_sourceH > 0 ? g_sourceH : g_eh;
+        const int width = g_sourceW > 0 ? g_sourceW : g_ew;
+        const int height = g_sourceH > 0 ? g_sourceH : g_eh;
         eye.image = {width, height, 0, 0, width, height};
         if (!fresh) continue;
         eye.pose = PoseOf(g_view[i].pose);
@@ -742,7 +798,13 @@ API int guvr_begin_frame(float* out) {
     if (g_state != Ready) return -1;
     // The host calls us immediately after submitting the previous pair. Keep
     // Unity running while the XR queue reads it, before opening another ticket.
-    if (g_dx12 && !g_frames.Restart() && !g_d3d12.Drain()) return -1;
+    if (g_dx12 && !g_frames.Restart()) {
+        if (!g_d3d12.Drain()) return -3; // consumer busy, retain tracking and input state
+        SaveSnapshots12();
+        if (!g_pass12.Reset()) { DropSession(); return -1; }
+        for (auto& target : g_tgt) target.used = false;
+        g_fpsT.used = false;
+    }
     ++g_updates; g_mainId = GetCurrentThreadId();
     if (WaitForSingleObject(g_done, 200) != WAIT_OBJECT_0) {
         if (++g_lost >= 5) {
@@ -806,6 +868,7 @@ namespace room {
 API int guvr_portal_state(int token) {
     const auto* ticket = g_frames.PreparingFrame(token);
     if (!ticket || !ticket->prediction.render) return 0;
+    if (g_dx12) return ticket->prediction.tracked;
     int state = g_postState;
     if (state == 3 || (state == 2 && (!v_icon || !g_cb2))) return -1;
     return state == 2 && ticket->prediction.tracked;
@@ -822,8 +885,8 @@ static std::atomic<float> g_period{0}; API float guvr_period() { return g_period
 // quads: UI and menu, each pos xyz, quat xyzw, width, height (metres, OpenXR axes). white: the panel once more on white ground.
 // [43] Stereo Portal reuses [1..24] for the full window, with [0] and history disabled.
 // more: [0] middle of the panel may go into the world, [1..12], [13..24] its centre, x and y axis as clip coordinates per eye, [25..32], [33..40] per eye: valid, rotation, position in the world
-static void* g_gui; API int guvr_gui(void* t) { g_gui = g_dev9 || g_postState != 2 ? nullptr : t; return g_gui != nullptr; }   // the old GUI of the next frame; 0: the panel needs it drawn in
-static void* g_mirror; API int guvr_mirror(void* t) { g_mirror = g_dev9 || g_postState != 2 ? nullptr : t; return g_mirror != nullptr; }   // a texture that gets the picture for the window on the desktop with the next frame; 0: not possible here
+static void* g_gui; API int guvr_gui(void* t) { g_gui = g_dx12 || g_dev9 || g_postState != 2 ? nullptr : t; return g_gui != nullptr; }   // the old GUI of the next frame; 0: the panel needs it drawn in
+static void* g_mirror; API int guvr_mirror(void* t) { g_mirror = g_dx12 || g_dev9 || g_postState != 2 ? nullptr : t; return g_mirror != nullptr; }   // a texture that gets the picture for the window on the desktop with the next frame; 0: not possible here
 void D3D11Graphics::Capture(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* more) {
     auto& f = sources[slot & 3];
     void* t[5] = {l, r, ui, nullptr, white};
@@ -833,29 +896,44 @@ void D3D11Graphics::Capture(int slot, void* l, void* r, void* ui, void* menu, vo
     for (int i = 0; i < 5; i++) if (g_dev9) f.tex9[i] = t[i]; else f.tex[i] = (ID3D11Texture2D*)t[i];
     if (more) memcpy(f.more, more, sizeof f.more);
 }
-API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) {
-    if (!g_frames.PreparingToken(slot)) return;
-    g_d3d11.Capture(slot, l, r, ui, menu, white, more);
+API ID3D12Resource* guvr_surface12(int token, int index, int width, int height) {
+    auto t = g_frames.PreparingFrame(token);
+    if (!g_dx12 || !t || t->id.graphics != g_deviceGeneration) return nullptr;
+    return g_surfaces12.Borrow(g_binding12.device, *t, index, width, height);
+}
+
+static void CapturePanel(int slot, const float* quads) {
     auto& panel = g_panels[slot & 3];
     panel.curve = g_curve; panel.live = g_live != 0;
     if (quads) memcpy(panel.quad, quads, sizeof panel.quad);
+}
+API void guvr_layers12(int token, int mask, int menu, const float* quads, const float* more) {
+    if (!g_dx12 || !g_frames.PreparingToken(token) || g_surfaces12.token != token) return;
+    g_surfaces12.Set(token, mask, menu != 0, more);
+    CapturePanel(token, quads);
+}
+API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) {
+    if (!g_frames.PreparingToken(slot)) return;
+    g_d3d11.Capture(slot, l, r, ui, menu, white, more);
+    CapturePanel(slot, quads);
     g_frames.Publish(slot);
 }
 
 static void SetPeriod(float s) { g_period = s; }
 static int g_scrPhase; static bool g_scrAsked; static ComPtr<ID3D11Texture2D> g_ground[2];
 // two small textures, black and white, the window starts with
-API void guvr_grounds(void* black, void* white) { g_ground[0] = (ID3D11Texture2D*)black; g_ground[1] = (ID3D11Texture2D*)white; }
+API void guvr_grounds(void* black, void* white) { if (g_dx12) return; g_ground[0] = (ID3D11Texture2D*)black; g_ground[1] = (ID3D11Texture2D*)white; }
 // The size a panel has in the headset, in pixels, and a bit more than that, because the headset samples it once more. Changed only when it is clearly off for a while: every change makes a new swapchain.
 static void FitPanel(Target& t, FrameResult& xr, const uni2vr::Ticket& ticket, int i) {
     const auto& prediction = ticket.prediction;
     const auto& f = g_panels[ticket.id.Slot()];
-    if (!p_shrink || g_postState != 2) return; auto& a = prediction.eye[0].fov; float open = tanf(a.right) - tanf(a.left); if (!(open > .2f)) return;
+    if (!g_dx12 && (!p_shrink || g_postState != 2)) return; auto& a = prediction.eye[0].fov; float open = tanf(a.right) - tanf(a.left); if (!(open > .2f)) return;
     const auto& h = prediction.headValid ? prediction.head : prediction.eye[0].pose; const float* p = f.quad + (i - 2) * 9; float x = p[0] - h.x, y = p[1] - h.y, z = p[2] - h.z, dist = sqrtf(x * x + y * y + z * z); if (!(p[7] > 0) || !(dist > .05f)) return;
     int all = t.w + 2 * t.edge, tall = t.h + 2 * t.edge; float want = p[7] / dist * (g_recW ? g_recW : g_w) / open * 1.5f * all / t.w, k = max(.2f, min(1.f, want / all)), now = (float)t.sw / all; if (k > .9f) k = 1;
     if (t.fitted && k < now * 1.18f && k > now * .8f) { t.off = 0; return; } t.off += 1; if (t.fitted && t.off < 45) return; t.off = 0; t.fitted = true; int w = k == 1 ? all : (int)(all * k) & ~3, hh = k == 1 ? tall : (int)(tall * k) & ~3; if (w == t.sw && hh == t.sh) return;
     Target n; DXGI_FORMAT fmt; if (!MakeChain(xr, n, w, hh, true, fmt)) { Log("panel: new size not possible"); xr.Retired("retire partial panel", DropChain(n), i); return; }
     xr.Retired("retire panel", DropChain(t), i);
+    t.images12 = std::move(n.images12); t.format12 = n.format12;
     t.sc = n.sc; t.rtv = std::move(n.rtv); t.img = std::move(n.img); t.simTex = n.simTex; t.sw = w; t.sh = hh; Log("%s: %d x %d pixels for the headset, drawn with %d x %d", i == 2 ? "panel" : "menu", w, hh, all, tall);
 }
 static Tmp g_mid[2]; static int g_midW[2], g_midH[2];   // the shrunk panel and menu, before they are sharpened
@@ -889,13 +967,6 @@ uni2vr::Layers D3D11Graphics::Prepare(const uni2vr::Ticket& ticket, uni2vr::Stat
 
 bool TargetRuntime::Image(const uni2vr::Ticket& ticket, int i, uni2vr::Graphics& graphics) {
     auto write = [&](uint32_t ix) { return graphics.Write(ticket, i, ix, xr); };
-    if (g_dx12) {
-        if (i != uni2vr::Left && i != uni2vr::Right) return false;
-        if (g_sim) return write(0);
-        auto& t = g_tgt[i];
-        // Unresolved image ownership retires the whole pair after queue drain.
-        return xr.Image(i, t.sc, t.imageCount12, write, [&]{ xr.restart = true; return XR_SUCCESS; });
-    }
     if (i == uni2vr::Fps) return FpsReady(xr, write);
     const auto& p = ticket.prediction;
     if (i == uni2vr::Left && p.outputWidth && (g_tgt[0].w != p.outputWidth || g_tgt[0].h != p.outputHeight)) {
@@ -993,7 +1064,7 @@ bool OpenXRRuntime::End(const uni2vr::Ticket& ticket, const uni2vr::Layers& laye
         pv[i].subImage.imageRect = {{0, 0}, {g_tgt[i].w, g_tgt[i].h}};
     }
     XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; pl.space = g_space; pl.viewCount = 2; pl.views = pv;
-    XrCompositionLayerQuad ql[2]; if (!g_dx12) PanelQuads(ticket, ql);
+    XrCompositionLayerQuad ql[2]; PanelQuads(ticket, ql);
     const XrCompositionLayerBaseHeader* ly[16]; uint32_t n = 0; if (eyes) ly[n++] = (XrCompositionLayerBaseHeader*)&pl; XrCompositionLayerCylinderKHR cy{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR}; XrCompositionLayerQuad st[12];
     if (ui && f.curve > .1f) {   // curved panel: a cylinder around a point in front of it, or twelve narrow flat ones
         auto& q = ql[0]; auto& o = q.pose.orientation; float r = f.curve, all = min(q.size.width / r, 5.8f); auto turn = [&](float x, float z) { float y2 = o.y * o.y, x2 = o.x * o.x, z2 = o.z * o.z; return XrVector3f{(1 - 2 * (y2 + z2)) * x + 2 * (o.x * o.z + o.y * o.w) * z, 2 * (o.x * o.y + o.z * o.w) * x + 2 * (o.y * o.z - o.x * o.w) * z, 2 * (o.x * o.z - o.y * o.w) * x + (1 - 2 * (x2 + y2)) * z}; };
@@ -1048,6 +1119,7 @@ static bool HookPresent() {
     Log("Present hook: %s (0x%lx)", ok ? "ok" : "failed", h); return ok;
 }
 API int guvr_screen(void* black, void* white) {
+    if (g_dx12) return 0;
     static int st = 0; if (!st) { InitializeCriticalSection(&g_scrCs); st = !g_dev9 && (o_present || HookPresent()) ? 1 : 2; } if (st != 1) return 0;
     EnterCriticalSection(&g_scrCs); if (g_scrTo[0].Get() != black) g_scrTo[0] = (ID3D11Texture2D*)black; if (g_scrTo[1].Get() != white) g_scrTo[1] = (ID3D11Texture2D*)white; LeaveCriticalSection(&g_scrCs); g_scr = black != nullptr; return 1;
 }

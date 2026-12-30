@@ -373,7 +373,7 @@ namespace GUVR
         {
             // Latch the selection for the whole pair, including changes made
             // by the settings menu while the controllers are being processed.
-            bool want = Entry.D3D12 == null && Cfg.B("StereoPortal", false);
+            bool want = Cfg.B("StereoPortal", false);
             int state = want ? Native.guvr_portal_state(slot) : 0;
             if (state < 0)
             {
@@ -415,6 +415,7 @@ namespace GUVR
 
         void Frame()
         {
+            if (screen12 != null) CaptureScreen12();
             Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); if (Entry.D3D12 != null && !Entry.D3D12.Finish()) { UiHome(); return; }
             int state = GameVr.Gone() ? Native.guvr_poll() : 0;
             if (state == 3) ctl.RestorePhysicalPad();
@@ -422,7 +423,7 @@ namespace GUVR
             if (state == 1 && !Setup()) { UiHome(); return; }
             if (state == 0 || state == 3) { SkipView(); UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); if (state != 3 || Entry.D3D12 == null) Native.guvr_status("Headset disconnected, waiting"); } return; }
             Effects.FrameLimits();
-            int slot = Native.guvr_begin_frame(f); if (slot < 0 || f[22] <= .5f) ResetRoom();
+            int slot = Native.guvr_begin_frame(f); if (slot == -3) { UiHome(); return; } if (slot < 0 || f[22] <= .5f) ResetRoom();
             if (slot == -2) { if (lastSlot >= 0) Native.Submit(renderEvent, lastSlot); return; } if (slot >= 0) lastSlot = slot;
             if (slot < 0) { SkipView(); UiHome(); return; } { int ew, eh; Native.guvr_eye_size(out ew, out eh); if (ew > 0 && (ew != baseW || eh != baseH)) { baseW = ew; baseH = eh; MakeEyes(); } }
             IntPtr l = IntPtr.Zero, r = IntPtr.Zero, u = IntPtr.Zero, mn = IntPtr.Zero, uw = IntPtr.Zero; float[] quad = null;
@@ -470,8 +471,15 @@ namespace GUVR
             {
                 UiHome(); Body.Show(); RenderTexture.active = null;   // a texture left active crashes the game when it is released later
                 if (Entry.D3D12 != null) {
-                    Entry.D3D12.Copy(slot, l == IntPtr.Zero || r == IntPtr.Zero ? null : eye);
-                    ctl.menu.OnMonitor(false);
+                    mirOk = false;
+                    if (l != IntPtr.Zero && !OnScreen && Screen.width >= 64) {
+                        try { Panel(ref mirRT, ref mirPtr); mirOk = Entry.D3D12.ReadMirror(slot, mirRT); }
+                        catch (Exception) { mirOk = false; }
+                    }
+                    ctl.menu.OnMonitor(mirOk);
+                    ShowLoad();
+                    Entry.D3D12.Copy(slot, l == IntPtr.Zero || r == IntPtr.Zero ? null : eye,
+                        u == IntPtr.Zero ? null : uiRT, uw == IntPtr.Zero ? null : uiWT, mn != IntPtr.Zero, quad, more);
                 } else {
                     if (l != IntPtr.Zero) AskMirror(); ctl.menu.OnMonitor(mirOk); ShowLoad(); Native.guvr_set_frame(slot, l, r, u, mn, uw, quad, l == IntPtr.Zero ? null : more);
                     Native.Submit(renderEvent, slot);
@@ -545,7 +553,7 @@ namespace GUVR
             if (fp != ctl.firstPerson) { ctl.firstPerson = fp; autoScale = 1; tall = 0; heights.Clear(); steps.Clear(); Log("view: " + (fp ? "first person" : "third person" + (whyNot == "" ? "" : ", " + whyNot))); if (!fp) LogTree(main.transform); }
         }
         void OnApplicationQuit() {
-            try { ResetRoom(); if (Entry.D3D12 != null && Entry.D3D12.Finish()) Entry.D3D12.Reset(0, 0); }
+            try { ResetRoom(); if (Entry.D3D12 != null && Entry.D3D12.Finish()) Entry.D3D12.Reset(); }
             finally { Native.guvr_quit(); }
         }
 
@@ -553,7 +561,7 @@ namespace GUVR
         readonly float[] more = new float[44]; float jx, jy; int jn;
         static float Halton(int i, int b) { float f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
         // the picture shifts by up to half a pixel; mixed, that is as soft as a pixel wide. "Calm, sharper" shifts half as far: less calm on fine lines, clearly sharper
-        bool taaSharp; void Jitter() { if (InPortal || !taa || Entry.D3D12 != null) { jx = jy = 0; return; } float k = taaSharp ? .5f : 1; jn = jn % 8 + 1; jx = (Halton(jn, 2) - .5f) * k; jy = (Halton(jn, 3) - .5f) * k; }
+        bool taaSharp; void Jitter() { if (InPortal || !taa) { jx = jy = 0; return; } float k = taaSharp ? .5f : 1; jn = jn % 8 + 1; jx = (Halton(jn, 2) - .5f) * k; jy = (Halton(jn, 3) - .5f) * k; }
         void More(int ms)
         {
             Array.Clear(more, 0, more.Length);
@@ -585,7 +593,7 @@ namespace GUVR
             if (probe == null) probe = new RenderTexture(16, 16, 0);
             if (!probe.IsCreated()) probe.Create();
             if (Native.guvr_create_session(probe.GetNativeTexturePtr(), 1f, out baseW, out baseH) == 0) return false;
-            if (Entry.D3D12 != null) Entry.D3D12.Reset(baseW, baseH);
+            if (Entry.D3D12 != null) Entry.D3D12.Reset();
             MakeEyes(); haveCenter = false; ready = true; Native.guvr_status("VR active (" + w + " x " + h + " per eye)"); return true;
         }
         // Eye textures and the headset pictures follow the settings, only supersampling is scaled down by the core.
@@ -2109,7 +2117,16 @@ namespace GUVR
                 uiCam = go.AddComponent<Camera>(); uiCam.enabled = false; uiCam.renderingPath = RenderingPath.Forward; uiCam.orthographic = true; uiCam.clearFlags = CameraClearFlags.Depth; uiCam.nearClipPlane = 0.1f; uiCam.farClipPlane = 2 * Pixels.Plane; uiCam.depth = 100; uiCam.backgroundColor = new Color(0, 0, 0, 0); /* URP clears with this color, and HDR there has no alpha */ if (hdrProp != null) Allow(hdrProp, uiCam, false); if (allowMsaa != null) Allow(allowMsaa, uiCam, false);
             }
             canvases.RemoveAll(delegate(Canvas c) { return c == null; });
-            if (!askedScreen) { askedScreen = true; OnScreen = Entry.D3D12 == null && (Cfg.S("UiFrom", "auto") == "screen" || Cfg.S("UiFrom", "auto") == "auto" && Quality.Homemade); if (OnScreen) Log("the game has a render pipeline of its own, menus are taken from its window"); }
+            if (!askedScreen) {
+                askedScreen = true;
+                string source = Cfg.S("UiFrom", "auto");
+                OnScreen = source == "screen" || source == "auto" && Quality.Homemade;
+                if (OnScreen && Entry.D3D12 != null) {
+                    try { screen12 = new Screen12(); }
+                    catch (Exception e) { StopScreen12(e); }
+                }
+                if (OnScreen) Log("menus are taken from the game window");
+            }
             Canvas[] every = FindObjectsOfType<Canvas>();
             if (Cfg.B("Debug", false) && Time.unscaledTime > nextTree) { nextTree = Time.unscaledTime + 10; foreach (Canvas v in every) { string path = v.name; for (Transform u = v.transform.parent; u != null; u = u.parent) path = u.name + "/" + path; Log("canvas " + path + " root " + v.isRootCanvas + " on " + v.enabled + " " + v.renderMode + " cam " + (v.worldCamera == null ? "-" : v.worldCamera.name + (v.worldCamera.targetTexture != null ? " (picture)" : "")) + (v.worldCamera == null ? "" : " [on " + v.worldCamera.enabled + " mask " + v.worldCamera.cullingMask.ToString("X") + " depth " + v.worldCamera.depth + " " + v.worldCamera.clearFlags + " ortho " + v.worldCamera.orthographic + (v.worldCamera.targetTexture != null ? " to " + v.worldCamera.targetTexture.name + " " + v.worldCamera.targetTexture.width + " same " + (pictureCam != null && pictureCam.targetTexture == v.worldCamera.targetTexture) : "") + "]") + " layer " + v.gameObject.layer + " plane " + v.planeDistance + " order " + v.sortingOrder + " at " + v.transform.position.Txt("F2") + " scale " + v.transform.lossyScale.x.Txt("F4") + " shows " + v.GetComponentsInChildren<CanvasRenderer>().Length); } }
             FindCanvasCams(every); Pinned.Scan(every, uiCam, canvasCams); foreach (Canvas c in every)
@@ -2123,17 +2140,62 @@ namespace GUVR
             int mask = 1 << 5; foreach (Canvas c in every) if (c != null && c.isRootCanvas && c.renderMode == RenderMode.ScreenSpaceCamera && c.worldCamera == uiCam) mask |= 1 << c.gameObject.layer; if (uiCam.cullingMask != mask) uiCam.cullingMask = mask;
         }
         static readonly PropertyInfo hdrProp = typeof(Camera).GetProperty("allowHDR") ?? typeof(Camera).GetProperty("hdr");
-        void RestoreCanvases() { Pixels.Release(); if (OnScreen) Native.guvr_screen(IntPtr.Zero, IntPtr.Zero); foreach (Canvas c in canvases) if (c != null && c.worldCamera == uiCam) { c.worldCamera = null; c.renderMode = RenderMode.ScreenSpaceOverlay; } canvases.Clear(); }
+        void RestoreCanvases()
+        {
+            Pixels.Release();
+            if (screen12 != null) { screen12.Release(); screen12 = null; OnScreen = askedScreen = false; }
+            else if (OnScreen && Entry.D3D12 == null) Native.guvr_screen(IntPtr.Zero, IntPtr.Zero);
+            foreach (Canvas c in canvases) if (c != null && c.worldCamera == uiCam) { c.worldCamera = null; c.renderMode = RenderMode.ScreenSpaceOverlay; }
+            canvases.Clear();
+        }
+        Screen12 screen12;
+        Exception groundError12;
+        void StopScreen12(Exception e)
+        {
+            OnScreen = false;
+            groundError12 = null;
+            if (screen12 != null) {
+                screen12.Release();
+                screen12 = null;
+                Bare.ResetAspect(uiCam);
+                Pixels.Home(uiCam, canvases);
+            }
+            Log("D3D12 window capture unavailable, using camera UI: " + e.GetBaseException().Message);
+        }
+        void CaptureScreen12()
+        {
+            try {
+                if (groundError12 != null) throw groundError12;
+                screen12.Capture();
+            } catch (Exception e) {
+                StopScreen12(e);
+                ScanCanvases();
+            }
+        }
         float nextTree; bool whitePhase; int groundFrame; RenderTexture[] grounds; bool askedScreen; public bool OnScreen; public Camera Overlay { get { return uiCam; } }
         // Canvases that stay on the window measure in its pixels. Our camera stands so that it sees the same numbers, for everything that asks where a button is.
         bool FromScreen()
         {
-            if (!OnScreen) return false; float sw = Screen.width, sh = Screen.height; uiCam.transform.position = new Vector3(sw / 2, sh / 2, -100); uiCam.orthographicSize = sh / 2; uiCam.aspect = sw / sh; uiCam.farClipPlane = 2000;
-            Panel(ref uiRT, ref uiPtr); Panel(ref uiWT, ref uiWPtr); if (Native.guvr_screen(uiPtr, uiWPtr) == 0) { OnScreen = false; Log("no way to the window"); return false; } if (ctl.cursorOn && !cursorInWorld) { DrawCursor(uiRT); DrawCursor(uiWT); } return true;
+            if (!OnScreen) return false;
+            Panel(ref uiRT, ref uiPtr); Panel(ref uiWT, ref uiWPtr);
+            float sw = uiRT.width, sh = uiRT.height; uiCam.transform.position = new Vector3(sw / 2, sh / 2, -100); uiCam.orthographicSize = sh / 2; uiCam.aspect = sw / sh; uiCam.farClipPlane = 2000;
+            if (Entry.D3D12 != null) {
+                try { screen12.Draw(uiRT, uiWT); }
+                catch (Exception e) { StopScreen12(e); ScanCanvases(); Pixels.Away(uiCam, canvases); return false; }
+            } else if (Native.guvr_screen(uiPtr, uiWPtr) == 0) { OnScreen = false; Log("no way to the window"); return false; }
+            if (ctl.cursorOn && !cursorInWorld) { DrawCursor(uiRT); DrawCursor(uiWT); }
+            return true;
         }
         // The ground has to be drawn by Unity itself: with linear colours it collects the window's picture in a texture of its own first, which nobody clears when no camera draws there.
         void Ground()
         {
+            if (Entry.D3D12 != null) {
+                if (screen12 != null && late && !rendering && groundError12 == null) {
+                    try { screen12.Ground(); }
+                    catch (Exception e) { groundError12 = e; } // Change canvas ownership only at end of frame.
+                }
+                return;
+            }
             if (!OnScreen || uiPtr == IntPtr.Zero || groundFrame == Time.frameCount) return; groundFrame = Time.frameCount; whitePhase = !whitePhase; if (grounds == null) { grounds = new RenderTexture[2]; for (int i = 0; i < 2; i++) { RenderTexture t = grounds[i] = new RenderTexture(16, 16, 0, RenderTextureFormat.ARGB32); t.hideFlags = HideFlags.HideAndDontSave; t.Create(); } Native.guvr_grounds(grounds[0].GetNativeTexturePtr(), grounds[1].GetNativeTexturePtr()); } Native.Submit(renderEvent, 66);
             Bare.Blit(grounds[whitePhase ? 1 : 0], (RenderTexture)null); Native.Submit(renderEvent, whitePhase ? 65 : 64);
         }
@@ -2215,6 +2277,7 @@ namespace GUVR
 #if !IL2CPP
         public void BeginGui()
         {
+            if (Entry.D3D12 != null && OnScreen) { guiUsed = guiApart = false; return; }
             if (!ready) return; if (guiRT == null || guiRT.width != Screen.width || guiRT.height != Screen.height) { if (guiRT != null) { RenderTexture.active = null; guiRT.Release(); Destroy(guiRT); } guiRT = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32); guiRT.hideFlags = HideFlags.HideAndDontSave; guiRT.Create(); }
             RenderTexture.active = guiRT; GL.Clear(false, true, new Color(0, 0, 0, 0)); guiUsed = true;
         }

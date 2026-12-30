@@ -6,6 +6,7 @@ if not exist "%UNI2VR_CORE%\lifecycle.h" (
     echo Point UNI2VR_CORE at the shared coordinator headers.
     goto fail
 )
+call "%~dp0screen.cmd" || goto fail
 if /i "%~1"=="warp" goto warp
 if not defined UNITY_PLUGIN_API for /d %%D in ("%ProgramFiles%\Unity\Hub\Editor\6000.*") do if exist "%%~D\Editor\Data\PluginAPI\IUnityGraphicsD3D12.h" set "UNITY_PLUGIN_API=%%~D\Editor\Data\PluginAPI"
 if not defined UNITY_PLUGIN_API (
@@ -25,6 +26,8 @@ for /f "usebackq delims=" %%V in (`"%FINDVS%" -latest -products * -requires Micr
 if not defined VSROOT goto fail
 if /i "%~1"=="warp" (
     call :test x64 warp || goto fail
+    call "%~dp0eyes12.cmd" || goto fail
+    call "%~dp0panels12.cmd" || goto fail
     popd
     exit /b 0
 )
