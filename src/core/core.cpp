@@ -127,7 +127,7 @@ static bool WriteTarget(FrameResult& xr, Target& t, int i, Write write) {
     if (xr.restart) return false;
     if (!t.sc) {   // replace a retired chain on its next use
         DXGI_FORMAT fmt;
-        if (!MakeChain(xr, t, t.sw, t.sh, i >= 2, fmt)) { DropChain(t); return false; }
+        if (!MakeChain(xr, t, t.sw, t.sh, i >= 2, fmt)) { xr.Retired("retire partial swapchain", DropChain(t), i); return false; }
     }
     return xr.Image(i, t.sc, t.rtv.size(), [&](uint32_t ix){ t.used = true; return write(ix); }, [&]{ return DropChain(t); });
 }
@@ -410,8 +410,9 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
         DropSession(); if (!xr.restart) g_state = Failed; return 0;
     }
     for (int i = 2; i < 4; i++) if (!MakeTarget(xr, g_tgt[i], i == 2 ? 1920 : MenuW, i == 2 ? 1080 : MenuH, true)) {
-        Log("panel %d unavailable (%d)", i, xr.last.result); DropChain(g_tgt[i]);
-        if (xr.restart) { DropSession(); return 0; }
+        Log("panel %d unavailable (%d)", i, xr.last.result); xr.Retired("retire partial panel", DropChain(g_tgt[i]), i);
+        g_tgt[i] = Target();
+        if (xr.restart) { Log("%s %d", xr.last.stage, xr.last.result); DropSession(); return 0; }
     }
     g_positions = false;
     for (auto& v : g_view) { v = {XR_TYPE_VIEW}; v.pose.orientation.w = 1; }
@@ -481,10 +482,10 @@ API int guvr_begin_frame(float* out) {
             if (e.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
                 g_sesState = ((XrEventDataSessionStateChanged*)&e)->state; Log("session state %d", g_sesState);
                 if (g_sesState == XR_SESSION_STATE_READY) { XrSessionBeginInfo bi{XR_TYPE_SESSION_BEGIN_INFO}; bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO; g_running = f.xr.Check("xrBeginSession", xrBeginSession(g_ses, &bi)); }
-                else if (g_sesState == XR_SESSION_STATE_STOPPING) { g_running = false; f.xr.Check("xrEndSession", xrEndSession(g_ses)); }
+                else if (g_sesState == XR_SESSION_STATE_STOPPING) { g_running = false; g_positions = false; f.xr.Check("xrEndSession", xrEndSession(g_ses)); }
                 else if (g_sesState == XR_SESSION_STATE_EXITING || g_sesState == XR_SESSION_STATE_LOSS_PENDING) { DropSession(); return -1; }
                 if (g_sesState == XR_SESSION_STATE_FOCUSED) { static bool first = true; if (first) g_recenter = true; first = false; }
-            } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) { Log("runtime recentered"); g_recenter = true;
+            } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) { Log("runtime recentered"); g_positions = false; g_recenter = true;
             } else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) { DropSession(); return -1; }
             if (f.xr.first.stage) { CountFrame(f.xr, false); DropSession(); return -1; }
             e = {XR_TYPE_EVENT_DATA_BUFFER};
@@ -538,8 +539,8 @@ static void FitPanel(Target& t, Frame& f, int i) {
     XrVector3f h = f.headOk ? f.head.position : g_view[0].pose.position; const float* p = f.quad + (i - 2) * 9; float x = p[0] - h.x, y = p[1] - h.y, z = p[2] - h.z, dist = sqrtf(x * x + y * y + z * z); if (!(p[7] > 0) || !(dist > .05f)) return;
     int all = t.w + 2 * t.edge, tall = t.h + 2 * t.edge; float want = p[7] / dist * (g_recW ? g_recW : g_w) / open * 1.5f * all / t.w, k = max(.2f, min(1.f, want / all)), now = (float)t.sw / all; if (k > .9f) k = 1;
     if (t.fitted && k < now * 1.18f && k > now * .8f) { t.off = 0; return; } t.off += 1; if (t.fitted && t.off < 45) return; t.off = 0; t.fitted = true; int w = k == 1 ? all : (int)(all * k) & ~3, hh = k == 1 ? tall : (int)(tall * k) & ~3; if (w == t.sw && hh == t.sh) return;
-    Target n; DXGI_FORMAT fmt; if (!MakeChain(f.xr, n, w, hh, true, fmt)) { Log("panel: new size not possible"); DropChain(n); return; }
-    if (!f.xr.Check("retire panel", DropChain(t), i)) f.xr.restart = true;
+    Target n; DXGI_FORMAT fmt; if (!MakeChain(f.xr, n, w, hh, true, fmt)) { Log("panel: new size not possible"); f.xr.Retired("retire partial panel", DropChain(n), i); return; }
+    f.xr.Retired("retire panel", DropChain(t), i);
     t.sc = n.sc; t.rtv = std::move(n.rtv); t.img = std::move(n.img); t.simTex = n.simTex; t.sw = w; t.sh = hh; Log("%s: %d x %d pixels for the headset, drawn with %d x %d", i == 2 ? "panel" : "menu", w, hh, all, tall);
 }
 static Tmp g_mid[2]; static int g_midW[2], g_midH[2];   // the shrunk panel and menu, before they are sharpened
@@ -556,10 +557,10 @@ static bool RenderFrame(Frame& f, int slot) {
     auto& xr = f.xr;
     if (!g_sim && !xr.Begin(g_ses)) return false;
     if (xr.restart) f.render = false;
-    if (g_dev9 && f.render) Cross9((IDirect3DTexture9* const*)f.tex9, f.tex);
+    if (g_dev9 && f.render) Cross9(xr, (IDirect3DTexture9* const*)f.tex9, f.tex);
     bool haveEyes = f.render && f.tex[0] && f.tex[1];
     if (haveEyes && f.ew && (g_tgt[0].w != f.ew || g_tgt[0].h != f.eh)) {
-        auto drop = [&](Target& t){ if (!xr.Check("retire eye", DropChain(t))) xr.restart = true; };
+        auto drop = [&](Target& t){ xr.Retired("retire eye", DropChain(t)); };
         if (!ResizeEyes(g_tgt, [&](Target& t){ return MakeTarget(xr, t, f.ew, f.eh); }, drop)) {
             Log("eye pictures: new size not possible"); g_out = 1;
         }
