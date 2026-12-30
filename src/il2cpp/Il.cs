@@ -162,7 +162,7 @@ namespace GUVR
     }
     class GameException : InvalidOperationException { public GameException(string s) : base(s) { } }
 
-    enum Kind : byte { None, Void, Int, Float, Bool, Pointer, Object, Struct, Vector3, Quaternion, Matrix, Vector2, Color, Rect, Bounds, Text }
+    enum Kind : byte { None, Void, Int, Float, Bool, Pointer, Object, Struct, Vector3, Quaternion, Matrix, Vector2, Color, Rect, Bounds, Text, ObjectList }
 
     // The x64 call path uses the bits. x86 also checks the wrapper's declared type.
     unsafe struct A
@@ -235,7 +235,7 @@ namespace GUVR
             }
             if (method != IntPtr.Zero)
             {
-                void** p = stackalloc void*[n + 1]; for (int i = 0; i < n; i++) p[i] = a[i].k == Kind.Object || a[i].k == Kind.Struct ? (void*)a[i].v : &a[i].v; IntPtr r = Il.Invoke(method, self, p); if (r == IntPtr.Zero || ret == Kind.Object) return (ulong)r; byte* u = (byte*)Il.il2cpp_object_unbox(r);
+                void** p = stackalloc void*[n + 1]; for (int i = 0; i < n; i++) p[i] = a[i].k == Kind.Object || a[i].k == Kind.Struct ? (void*)a[i].v : &a[i].v; IntPtr r = Il.Invoke(method, self, p); if (r == IntPtr.Zero || ret == Kind.Object || ret == Kind.ObjectList) return (ulong)r; byte* u = (byte*)Il.il2cpp_object_unbox(r);
                 if (ret == Kind.Struct) { Buffer.MemoryCopy(u, to, size, size); return 0; } switch (Il.il2cpp_class_value_size(Il.il2cpp_object_get_class(r), IntPtr.Zero)) { case 1: return *u; case 2: return *(ushort*)u; case 4: return (ulong)*(int*)u; default: return *(ulong*)u; }
             }
             ulong* q = stackalloc ulong[16]; int c = 0; if (self != IntPtr.Zero) q[c++] = Obj((ulong)self); bool span = Il.Direct && injected; ulong* s = stackalloc ulong[2 * n + 2];
@@ -255,6 +255,9 @@ namespace GUVR
         public IntPtr P(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { IntPtr r = (IntPtr)(void*)Go(GObj.Live(self), Kind.Pointer, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return r; }
         public float F(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { uint r = (uint)Go(GObj.Live(self), Kind.Float, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return *(float*)&r; }
         public IntPtr O(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { IntPtr r = (IntPtr)(void*)Go(GObj.Live(self), Kind.Object, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return r; }
+         // Unity 6 injected calls return single objects as handles, but arrays as raw references.
+         // The x86 runtime_invoke path already returns managed references for both.
+         public IntPtr L(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { IntPtr r = (IntPtr)(void*)Go(GObj.Live(self), IntPtr.Size == 4 ? Kind.Object : Kind.ObjectList, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return r; }
         public T S<T>(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) where T : unmanaged { T t = default(T); Go(GObj.Live(self), A.Structure<T>(), &t, sizeof(T), a, b, c, d, e, f); GC.KeepAlive(self); return t; }
         // Unity 2023 and later return strings and objects of engine functions in other ways: only the managed method is safe then
         public string Text(GObj self = null)

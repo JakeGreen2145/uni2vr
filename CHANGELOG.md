@@ -1,6 +1,7 @@
 ## Uni2VR Rudolf (1.32) – changes since Mingo (1.16)
 
 **New**
+- Uni2VR has its own icon.
 - The filter box understands Ctrl + Backspace.
 - The star at the top of the profile list keeps the favorites on top, with every sorting.
 - A Buy me a coffee button at the top of the window.
@@ -109,6 +110,7 @@
 - Games that use Direct3D 12: Uni2VR remembers that they work with Direct3D 11 and starts them with it right away. If such a game crashes at its start, it is tried once more with Direct3D 11.
 - A game can no longer be started or injected twice (cause of double images).
 - Fixed a crash at the start check in games with stripped C# code, and a freeze after a lost frame.
+- Fixed a crash while playing in games made with Unity 6 whose unused engine code was left out (e.g. Bills Must Be Paid).
 
 **Changed**
 - New license: PolyForm Noncommercial 1.0.0 instead of MIT. Free for noncommercial use, videos and streams are allowed. The license texts are in the data folder, see the help.
