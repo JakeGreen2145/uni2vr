@@ -135,6 +135,7 @@ namespace GUVR
             Tab("Weapon");
             Group("Weapon");
             Left(); Toggle("Weapon in Main Hand", "WeaponInHand", "1", "On: the weapon follows the main hand. Off: it stays where the game shows it.");
+            Toggle("Two-Hand Aim", "TwoHandAim", "0", "In hand-aim gameplay, hold the support grip with the controllers apart to steady the aim. Release the grip to return to one hand.");
             Toggle("Auto Size", "HandScaleAuto", "1", "Corrects weapons and arms the game places tiny or huge in front of the camera.");
             Toggle("Hide Right Arm", "HideRightArm", "1", "The right hand too. A model with both arms in one only disappears when both are on.");
             Toggle("Hide Left Arm", "HideLeftArm", "1", "The game's arms keep their own pose on the weapon. Hidden, the controller holds the weapon alone.");
