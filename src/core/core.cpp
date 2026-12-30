@@ -218,6 +218,8 @@ static void InitInput() {
 }
 // per hand 24 floats: valid, aim pos3 quat4, grip pos3 quat4, trigger, squeeze, stick xy, click, b1, b2, menu, touch (1 = thumb rest, +2 = thumb on a button)
 static void ReadInput(XrTime time) {
+    // Consume pulses once, even on focus loss or a failed action sync.
+    const int pulse[2] = {g_pulse[0].exchange(0), g_pulse[1].exchange(0)};
     memset(g_in, 0, sizeof g_in); if (!g_set || g_sesState != XR_SESSION_STATE_FOCUSED) return;
     XrActiveActionSet as{g_set, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO}; si.countActiveActionSets = 1; si.activeActionSets = &as; if (xrSyncActions(g_ses, &si) != XR_SUCCESS) return;
     for (int i = 0; i < 2; i++) {
@@ -232,7 +234,7 @@ static void ReadInput(XrTime time) {
         o[0] = loc(s_aim[i], o + 1) && loc(s_grip[i], o + 8) ? (gripTracked ? 2.f : 1.f) : 0.f; o[15] = fl(a_trig); o[16] = fl(a_sq);
         XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F}; gi.action = a_stick; if (XR_SUCCEEDED(xrGetActionStateVector2f(g_ses, &gi, &v)) && v.isActive) { o[17] = v.currentState.x; o[18] = v.currentState.y; }
         o[19] = bo(a_click); o[20] = bo(a_b1); o[21] = bo(a_b2); o[22] = bo(a_menu); o[23] = bo(a_rest) + 2 * bo(a_touch);
-        { BYTE m = max(g_rumble[i], (BYTE)g_pulse[i].exchange(0)); static bool on[2]; XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO}; hi.action = a_hap; hi.subactionPath = g_hand[i];
+        { BYTE m = o[0] > 1.5f ? max(g_rumble[i], (BYTE)pulse[i]) : g_rumble[i]; static bool on[2]; XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO}; hi.action = a_hap; hi.subactionPath = g_hand[i];
             if (m > 8) { XrHapticVibration hv{XR_TYPE_HAPTIC_VIBRATION}; hv.duration = 60000000; hv.amplitude = m / 255.f; hv.frequency = XR_FREQUENCY_UNSPECIFIED; xrApplyHapticFeedback(g_ses, &hi, (XrHapticBaseHeader*)&hv); on[i] = true; } else if (on[i]) { xrStopHapticFeedback(g_ses, &hi); on[i] = false; } }
     }
 }
