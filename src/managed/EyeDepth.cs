@@ -11,7 +11,7 @@ namespace GUVR
         public bool recentered;
 #if UNITY4
         public static void Enable() { }
-        public void Begin(int slot) { }
+        public void Begin(int slot, bool reticle, bool laser) { }
         public void BeforeRender(Camera c) { }
         public void Render(Camera c, RenderTexture target, IntPtr color, int eye, float[] f, Matrix4x4 projection, float scale) { Bare.Render(c); }
 #else
@@ -73,10 +73,10 @@ namespace GUVR
         Matrix4x4 expected, expectedView;
         int token;
         bool active, witnessed;
-        public void Begin(int slot)
+        public void Begin(int slot, bool reticle, bool laser)
         {
             active = false;
-            if (!enabled) return;
+            if (!enabled || reticle || laser) return;
             try
             {
                 token = slot;

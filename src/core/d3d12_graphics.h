@@ -19,6 +19,8 @@ public:
     struct Chain {
         ID3D12Resource* const* images;
         uint32_t count;
+        // Typed format negotiated at xrCreateSwapchain, even for typeless images.
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     };
     struct Binding {
         ID3D12Device* device;
@@ -37,8 +39,8 @@ public:
     bool RecoverSignal(int eventId);
 
     // Serialized by the host between tickets. Replace both chains or neither.
-    bool Resize(const Chain (&)[2]);
-    // Between Predict and Publish. The host keeps the Unity textures alive.
+    bool Resize(const Chain (&)[2], Status* result = nullptr);
+    // Pass the ticket returned by Predict itself, before Publish. Keep the Unity textures alive.
     bool Capture(const Coordinator&, const Ticket&, const Source (&)[2]);
     // After Invalidate. Keep the adapter and chains alive while this returns false.
     bool Retire();

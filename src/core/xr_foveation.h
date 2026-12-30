@@ -3,7 +3,7 @@
 #include <openxr/openxr.h>
 #include "foveation.h"
 
-// Optional inputs on the existing instance, session and controller action set.
+// Optional inputs on the existing instance and session.
 // The frame owns the normalized values. Meshes remain borrowed until the
 // render completion event, before the next prediction can change them.
 namespace foveation {
@@ -12,8 +12,9 @@ struct VisibilityCache {
     std::vector<XrVector2f> points;
     Frustum real{}, drawn{};
     bool queried = false;
+    unsigned retry = 0, delay = 1;
     uint64_t serial = 0;
-    void Invalidate() { queried = false; mesh.revision = 0; }
+    void Invalidate() { queried = false; mesh.revision = 0; retry = 0; delay = 1; }
 
     void Read(PFN_xrGetVisibilityMaskKHR get, XrSession session, const uni2vr::Identity& id, uint32_t index,
               const uni2vr::View& view, uni2vr::EyeExtras& eye) {
@@ -21,14 +22,25 @@ struct VisibilityCache {
         eye.valid &= ~Visibility;
         eye.visibility = {};
         if (!get || !visible.Valid() || !projection.Valid()) return;
-        if (!queried || !(real == visible) || !(drawn == projection)) {
+        if (!(real == visible) || !(drawn == projection)) {
             Invalidate();
             real = visible;
             drawn = projection;
+        }
+        if (retry) { --retry; return; }
+        if (!queried) {
+            // Cache malformed geometry until a change event or new projection.
+            // A failed count or fill call can recover without either signal.
             queried = true;
             XrVisibilityMaskKHR mask{XR_TYPE_VISIBILITY_MASK_KHR};
-            auto fetch = [&] { return get(session, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
-                index, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask) == XR_SUCCESS; };
+            auto fetch = [&] {
+                if (get(session, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, index,
+                        XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask) == XR_SUCCESS) return true;
+                queried = false;
+                retry = delay;
+                if (delay < 64) delay *= 2;
+                return false;
+            };
             if (!fetch() || mask.vertexCountOutput < 3 || mask.vertexCountOutput > 16384 ||
                 !mask.indexCountOutput || mask.indexCountOutput > 49152 || mask.indexCountOutput % 3) return;
             mask.vertexCapacityInput = mask.vertexCountOutput;
@@ -51,13 +63,14 @@ struct VisibilityCache {
 
 struct OpenXRFoveation {
     uint32_t enabled = 0;
+    XrActionSet gazeSet = XR_NULL_HANDLE;
     XrAction action = XR_NULL_HANDLE;
     XrSpace space = XR_NULL_HANDLE;
     PFN_xrGetVisibilityMaskKHR getMask = nullptr;
     VisibilityCache masks[2];
 
     uint32_t Capabilities() const {
-        return (space ? Gaze : 0u) | (getMask ? Visibility : 0u);
+        return (space ? enabled & Gaze : 0u) | (getMask ? Visibility : 0u);
     }
     void Extensions(uint32_t requested, const std::vector<XrExtensionProperties>& available,
                     const char** names, uint32_t& count) {
@@ -80,7 +93,9 @@ struct OpenXRFoveation {
     void Drop() {
         if (space) xrDestroySpace(space);
         space = XR_NULL_HANDLE;
-        action = XR_NULL_HANDLE; // destroyed with the set and instance
+        if (gazeSet) xrDestroyActionSet(gazeSet);
+        gazeSet = XR_NULL_HANDLE;
+        action = XR_NULL_HANDLE; // destroyed with the set
         getMask = nullptr;
         enabled = 0;
         ResetMasks();
@@ -91,7 +106,7 @@ struct OpenXRFoveation {
         if ((enabled & Visibility) && xrGetInstanceProcAddr(instance, "xrGetVisibilityMaskKHR", &fn) == XR_SUCCESS)
             getMask = reinterpret_cast<PFN_xrGetVisibilityMaskKHR>(fn);
     }
-    void Bind(XrInstance instance, XrSystemId system, XrActionSet set) {
+    void Bind(XrInstance instance, XrSystemId system) {
         if (!(enabled & Gaze)) return;
         XrSystemEyeGazeInteractionPropertiesEXT gaze{XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
         XrSystemProperties properties{XR_TYPE_SYSTEM_PROPERTIES, &gaze};
@@ -100,6 +115,12 @@ struct OpenXRFoveation {
         XrActionSuggestedBinding binding{};
         if (xrStringToPath(instance, "/interaction_profiles/ext/eye_gaze_interaction", &profile.interactionProfile) != XR_SUCCESS ||
             xrStringToPath(instance, "/user/eyes_ext/input/gaze_ext/pose", &binding.binding) != XR_SUCCESS) return;
+        XrActionSetCreateInfo setInfo{XR_TYPE_ACTION_SET_CREATE_INFO};
+        strcpy_s(setInfo.actionSetName, "guvr_gaze");
+        strcpy_s(setInfo.localizedActionSetName, "Uni2VR eye gaze");
+        XrActionSet set = XR_NULL_HANDLE;
+        if (xrCreateActionSet(instance, &setInfo, &set) != XR_SUCCESS) return;
+        gazeSet = set;
         XrActionCreateInfo create{XR_TYPE_ACTION_CREATE_INFO};
         create.actionType = XR_ACTION_TYPE_POSE_INPUT;
         strcpy_s(create.actionName, "eye_gaze");
@@ -109,23 +130,53 @@ struct OpenXRFoveation {
         profile.suggestedBindings = &binding;
         if (xrSuggestInteractionProfileBindings(instance, &profile) == XR_SUCCESS) action = binding.action;
     }
-    void Attached(XrSession session) {
-        if (!action) return;
+    XrResult Attach(XrSession session, XrActionSet controllers) {
+        XrActionSet sets[] = {controllers, gazeSet};
+        XrSessionActionSetsAttachInfo info{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+        info.actionSets = sets;
+        info.countActionSets = action ? 2 : 1;
+        XrResult attached = xrAttachSessionActionSets(session, &info);
+        if (!action) return attached;
+        if (XR_FAILED(attached)) {
+            // No sets were attached. Keep controller input if gaze was rejected.
+            info.countActionSets = 1;
+            return xrAttachSessionActionSets(session, &info);
+        }
+        if (attached != XR_SUCCESS) return attached;
         XrActionSpaceCreateInfo create{XR_TYPE_ACTION_SPACE_CREATE_INFO};
         create.action = action;
         create.poseInActionSpace.orientation.w = 1;
         XrSpace result = XR_NULL_HANDLE;
         if (xrCreateActionSpace(session, &create, &result) == XR_SUCCESS) space = result;
+        return attached;
     }
 
-    // Only called after the existing focused, successful action sync.
-    void Locate(XrSession session, XrSpace base, const uni2vr::Prediction& p, uni2vr::EyeExtras (&eyes)[2]) const {
+    // Activating the gaze set can prompt calibration. Include it in the one
+    // controller sync only when the renderer can use gaze on this prediction.
+    bool Sync(XrSession session, XrActionSet controllers, XrSpace base, uint32_t features,
+              const uni2vr::Prediction& p, uni2vr::EyeExtras (&eyes)[2]) {
         for (auto& e : eyes) {
             e.valid &= ~Gaze;
             e.u = e.v = 0;
             e.sampleTime = e.maxAge = 0;
         }
-        if (!space || !base || !p.render || !p.focused || !p.tracked) return;
+        if (!controllers || !p.focused) return false;
+        const bool useGaze = (features & Capabilities() & Gaze) && base && p.render && p.tracked &&
+            p.eye[0].valid && p.eye[1].valid;
+        XrActiveActionSet sets[] = {{controllers, XR_NULL_PATH}, {gazeSet, XR_NULL_PATH}};
+        XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
+        sync.activeActionSets = sets;
+        sync.countActiveActionSets = useGaze ? 2 : 1;
+        const XrResult result = xrSyncActions(session, &sync);
+        // A rejected combined sync must not starve controllers. Fall back on
+        // subsequent frames without syncing twice or disabling gaze on focus loss.
+        if (useGaze && XR_FAILED(result)) enabled &= ~Gaze;
+        if (result != XR_SUCCESS) return false;
+        if (useGaze) Locate(session, base, p, eyes);
+        return true;
+    }
+private:
+    void Locate(XrSession session, XrSpace base, const uni2vr::Prediction& p, uni2vr::EyeExtras (&eyes)[2]) const {
         XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO};
         info.action = action;
         XrActionStatePose state{XR_TYPE_ACTION_STATE_POSE};

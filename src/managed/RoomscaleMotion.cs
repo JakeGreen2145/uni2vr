@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace GUVR
 {
-    // One physical sample per game frame. Only the displacement during Move belongs to the headset.
+    // End of frame N supplies one request for the game's first matching Move in N+1.
     sealed class RoomscaleMotion
     {
         internal struct Support
@@ -27,20 +27,27 @@ namespace GUVR
             public Vector3 head, body;
             public Quaternion room;
             public Support parent, floor;
+
+            public bool Follows(Sample before)
+            {
+                return frame == before.frame + 1 && dt > 0 && dt <= .1f && motor == before.motor && camera == before.camera &&
+                    scale == before.scale && levelTime >= before.levelTime && levelTime < float.PositiveInfinity &&
+                    parent.Same(before.parent) && floor.Same(before.floor) &&
+                    (body - before.body).magnitude <= scale * Mathf.Min(.5f, .12f + dt * 12);
+            }
         }
 
         Sample last;
-        bool have, pending;
-        float requested;
+        bool have, pending, moving;
+        Vector3 request, start, game;
         public bool Active { get; private set; }
 
-        public void Reset() { have = pending = Active = false; }
+        public void Reset() { have = pending = moving = Active = false; }
 
         static bool Finite(Vector3 v) { return v.sqrMagnitude < float.PositiveInfinity; }
 
-        public bool Begin(Sample now, out Vector3 motion)
+        public bool Begin(Sample now)
         {
-            motion = Vector3.zero;
             if (have && now.frame == last.frame) return false;
             if (!(now.scale > 0 && now.scale < float.PositiveInfinity && now.dt > 0 && now.dt <= .1f &&
                 now.levelTime >= 0 && now.levelTime < float.PositiveInfinity) || !Finite(now.head) || !Finite(now.body))
@@ -50,42 +57,79 @@ namespace GUVR
             }
 
             Sample before = last;
-            bool continuous = have && !pending && now.frame == before.frame + 1 &&
-                now.motor == before.motor && now.camera == before.camera && now.scale == before.scale &&
-                now.levelTime >= before.levelTime && now.parent.Same(before.parent) && now.floor.Same(before.floor);
+            bool continuous = have && !pending && !moving && now.Follows(before);
             last = now;
             have = true;
-            pending = Active = false;
-            if (!continuous) return false;
-
-            // Discard tracking jumps and teleports. A walking stick or gravity can move the body between samples.
+            pending = moving = false;
             Vector3 delta = now.head - before.head;
-            if (delta.magnitude > Mathf.Min(.25f, .02f + now.dt * 5) ||
-                (now.body - before.body).magnitude > now.scale * Mathf.Min(.5f, .12f + now.dt * 12)) return false;
+            if (!continuous || delta.magnitude > Mathf.Min(.25f, .02f + now.dt * 5))
+            {
+                Active = false;
+                return false;
+            }
 
-            Active = true;
             delta.y = 0;
             if (delta.sqrMagnitude < 1e-10f) return false;
-            motion = now.room * delta * now.scale;
-            motion.y = 0;
-            if (!Finite(motion)) { Reset(); return false; }
-            requested = motion.magnitude;
+            request = now.room * delta * now.scale;
+            request.y = 0;
+            if (!Finite(request) || request.sqrMagnitude == 0 || request.magnitude > .25001f * now.scale) { Reset(); return false; }
             pending = true;
             return true;
         }
 
-        // A slide along a wall may differ in direction as well as length. A step up belongs to the game.
-        public Vector3 Finish(Vector3 after)
+        // Only called for the same live object, after checking ownership again. The camera
+        // and support can change between sampling and the game's Update or FixedUpdate.
+        public bool Add(Sample live, ref Vector3 motion)
         {
-            if (!pending) return Vector3.zero;
+            if (!pending || live.motor != last.motor || live.frame == last.frame) return false;
+            if (!live.Follows(last) || !Finite(motion) || !Finite(motion + request))
+            {
+                Reset();
+                return false;
+            }
             pending = false;
-            Vector3 taken = after - last.body;
+            moving = true;
+            start = live.body;
+            game = motion;
+            motion += request;
+            return true;
+        }
+
+        public Vector3 Finish(Vector3 after, bool sides, out Vector3 moved)
+        {
+            moved = Vector3.zero;
+            if (!moving) return Vector3.zero;
+            moving = false;
+            Vector3 taken = after - start;
             last.body = after;
-            if (!Finite(taken) || Mathf.Abs(taken.y) > .6f * last.scale) { Reset(); return Vector3.zero; }
-            taken.y = 0;
-            // Collision callbacks can teleport the player during the sweep.
-            if (taken.magnitude > requested + .005f * last.scale) { Reset(); return Vector3.zero; }
-            return Quaternion.Inverse(last.room) * taken / last.scale;
+            if (!Finite(taken) || Mathf.Abs(taken.y) > .6f * last.scale)
+            {
+                Reset();
+                return Vector3.zero;
+            }
+
+            Active = true;
+            taken.y = game.y = 0;
+            // With horizontal game input a collision can redirect either contribution.
+            // Credit only an unobstructed combined step. Never pay for a blocked step
+            // with the game's motion, even when the two requests oppose one another.
+            if (game.sqrMagnitude > 0)
+            {
+                if (taken.magnitude > game.magnitude + request.magnitude + .005f * last.scale) { Reset(); return Vector3.zero; }
+                if (sides || taken.sqrMagnitude == 0) return Vector3.zero;
+                taken -= game;
+                if ((taken - request).magnitude > Mathf.Min(.001f * last.scale, .05f * request.magnitude))
+                    return Vector3.zero;
+                // Keep even small sideways errors in the game's movement.
+                taken = request * Mathf.Clamp01(Vector3.Dot(taken, request) / request.sqrMagnitude);
+            }
+            // A stationary player can slide along a wall or step up. Ignore vertical
+            // motion and reject teleports, pushback and excess displacement.
+            float length = request.magnitude;
+            if (taken.magnitude > length + .005f * last.scale) { Reset(); return Vector3.zero; }
+            if (Vector3.Dot(taken, request) <= 0) return Vector3.zero;
+            moved = taken.magnitude > length ? taken * (length / taken.magnitude) : taken;
+            return Quaternion.Inverse(last.room) * moved / last.scale;
         }
     }
 }

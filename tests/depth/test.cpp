@@ -13,7 +13,13 @@ using namespace depth;
 namespace vr = uni2vr;
 static XrSwapchain ChainId(int i) { return (XrSwapchain)(uintptr_t)i; }
 static std::string calls;
-static XrResult releaseResult;
+struct Script {
+    XrResult acquire = XR_SUCCESS, wait = XR_SUCCESS, cleanup = XR_SUCCESS, release = XR_SUCCESS;
+    XrResult retire = XR_SUCCESS, end = XR_SUCCESS;
+    bool draw = true, partial = false;
+    XrSwapchain acquired = XR_NULL_HANDLE;
+    uint32_t layers = 0;
+} script;
 static int properties;
 XRAPI_ATTR XrResult XRAPI_CALL xrGetSystemProperties(XrInstance, XrSystemId, XrSystemProperties* p) {
     auto w = (XrSystemSpaceWarpPropertiesFB*)p->next;
@@ -23,21 +29,31 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetSystemProperties(XrInstance, XrSystemId, XrS
     w->recommendedMotionVectorImageRectHeight = 48;
     return XR_SUCCESS;
 }
-XRAPI_ATTR XrResult XRAPI_CALL xrAcquireSwapchainImage(XrSwapchain, const XrSwapchainImageAcquireInfo*, uint32_t* ix) {
-    calls += 'A'; *ix = 0; return XR_SUCCESS;
+// Fail the second eye so the first image is already released.
+XRAPI_ATTR XrResult XRAPI_CALL xrAcquireSwapchainImage(XrSwapchain sc, const XrSwapchainImageAcquireInfo*, uint32_t* ix) {
+    calls += 'A'; *ix = 0; script.acquired = sc;
+    return sc == ChainId(4) ? script.acquire : XR_SUCCESS;
 }
-XRAPI_ATTR XrResult XRAPI_CALL xrWaitSwapchainImage(XrSwapchain, const XrSwapchainImageWaitInfo*) {
-    calls += 'W'; return XR_SUCCESS;
+XRAPI_ATTR XrResult XRAPI_CALL xrWaitSwapchainImage(XrSwapchain sc, const XrSwapchainImageWaitInfo* wi) {
+    CHECK(sc == script.acquired && wi->timeout >= 0 && wi->timeout <= 1000000);
+    const bool cleanup = calls.back() == 'W';
+    calls += 'W';
+    return sc == ChainId(4) ? (cleanup ? script.cleanup : script.wait) : XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrReleaseSwapchainImage(XrSwapchain sc, const XrSwapchainImageReleaseInfo*) {
-    calls += 'R'; return sc == ChainId(4) ? releaseResult : XR_SUCCESS;
+    CHECK(sc == script.acquired);
+    calls += 'R'; return sc == ChainId(4) ? script.release : XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL xrEndFrame(XrSession, const XrFrameEndInfo* info) {
+    calls += 'E'; script.layers = info->layerCount; return script.end;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainFormats(XrSession, uint32_t n, uint32_t* count, int64_t* formats) {
     *count = 2;
     if (n) { formats[0] = DXGI_FORMAT_D24_UNORM_S8_UINT; formats[1] = DXGI_FORMAT_D32_FLOAT; }
     return XR_SUCCESS;
 }
-XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(XrSession, const XrSwapchainCreateInfo*, XrSwapchain*) {
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateSwapchain(XrSession, const XrSwapchainCreateInfo*, XrSwapchain* out) {
+    if (script.partial) { *out = ChainId(5); return XR_SUCCESS; }
     return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSwapchainImages(XrSwapchain, uint32_t, uint32_t*, XrSwapchainImageBaseHeader*) {
@@ -75,8 +91,8 @@ struct Pair {
     FrameResult result;
     Submission submission;
     Pair() {
-        calls.clear(); releaseResult = XR_SUCCESS;
-        result.begun = result.ready[0] = result.ready[1] = true;
+        script = {};
+        Next();
         ticket.id = {id.generation, id.pair, 7, 258};
         ticket.capabilities = vr::Depth;
         ticket.prediction.render = ticket.prediction.tracked = true;
@@ -94,6 +110,27 @@ struct Pair {
                       tanf(v.fov.angleRight), tanf(v.fov.angleUp), tanf(v.fov.angleDown), colors[i], uintptr_t(21+i)};
         }
     }
+    void Next() {
+        calls.clear();
+        result = {};
+        result.begun = result.ready[0] = result.ready[1] = true;
+        views[0].next = views[1].next = this;
+    }
+    XrResult Retire(XrSwapchain& sc, bool& used) {
+        CHECK(sc && submission.chains[sc == ChainId(3) ? 0 : 1].images.empty());
+        calls += sc == ChainId(3) ? 'l' : 'r'; // retire left or right
+        sc = XR_NULL_HANDLE; used = false;
+        return script.retire;
+    }
+    bool End(bool withDepth) {
+        XrCompositionLayerProjection layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        layer.views = views; layer.viewCount = 2;
+        auto header = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer);
+        XrFrameEndInfo frame{XR_TYPE_FRAME_END_INFO};
+        frame.layerCount = 1; frame.layers = &header;
+        return submission.End(result, XR_NULL_HANDLE, frame, withDepth,
+            [&](XrSwapchain& sc, bool& used) { return Retire(sc, used); });
+    }
     bool Submit() {
         LateExtras(ticket, eye, colors, false, ticket.extras);
         vr::Validate(ticket, 0);
@@ -101,12 +138,8 @@ struct Pair {
     }
     bool Submit(const vr::Ticket& published) {
         return submission.Submit(result, XR_NULL_HANDLE, nullptr, published, eye, colors, views, info,
-            [](int, ID3D11DepthStencilView*) { calls += 'D'; return true; },
-            [](XrSwapchain& sc, bool& used) {
-                if (sc) calls += 'X';
-                sc = XR_NULL_HANDLE; used = false;
-                return XR_SUCCESS;
-            });
+            [](int i, ID3D11DepthStencilView*) { calls += 'D'; return !i || script.draw; },
+            [&](XrSwapchain& sc, bool& used) { return Retire(sc, used); });
     }
 };
 template<class Change> static void Reject(Change change) {
@@ -121,14 +154,14 @@ static void Stereo() {
     CHECK(p.info[0].minDepth == 0 && p.info[0].maxDepth == 1 && p.info[0].nearZ == 100 && p.info[0].farZ == .125f);
     Pair normal; normal.eye[0].reversed = normal.eye[1].reversed = 0;
     CHECK(normal.Submit() && normal.info[1].nearZ == .125f && normal.info[1].farZ == 100);
-    Pair failed; releaseResult = XR_ERROR_RUNTIME_FAILURE;
-    CHECK(!failed.Submit() && failed.result.Eyes() && !failed.result.restart && calls == "AWDRAWDRX");
+    Pair failed; script.release = XR_ERROR_RUNTIME_FAILURE;
+    CHECK(!failed.Submit() && failed.result.Eyes() && !failed.result.restart && calls == "AWDRAWDRr");
     CHECK(!failed.submission.chains[1].handle && failed.submission.chains[1].images.empty());
     CHECK(failed.views[0].next == &failed && failed.views[1].next == &failed);
-    Pair lost; releaseResult = XR_ERROR_SESSION_LOST;
+    Pair lost; script.release = XR_ERROR_SESSION_LOST;
     CHECK(!lost.Submit() && lost.result.restart && calls == "AWDRAWDR");
     Pair resize; resize.submission.chains[1].w = 32;
-    CHECK(!resize.Submit() && resize.submission.disabled && resize.result.Eyes() && calls == "AWDRX");
+    CHECK(!resize.Submit() && resize.submission.disabled && resize.result.Eyes() && calls == "AWDRrl");
     CHECK(resize.views[0].next == &resize && resize.views[1].next == &resize);
     Reject([](Eye& e, auto&) { e.size--; });
     Reject([](Eye& e, auto&) { e.version++; });
@@ -149,6 +182,87 @@ static void Stereo() {
     Reject([](Eye&, auto& v) { v.subImage.imageRect.offset.y++; });
     Reject([](Eye&, auto& v) { v.subImage.imageRect.extent.width--; });
     Reject([](Eye&, auto& v) { v.subImage.imageArrayIndex++; });
+}
+
+static void Failures() {
+    Pair timeout;
+    script.wait = XR_TIMEOUT_EXPIRED;
+    CHECK(!timeout.Submit() && calls == "AWDRAWWR" && !timeout.result.restart);
+    CHECK(timeout.views[0].next == &timeout && timeout.views[1].next == &timeout);
+    CHECK(timeout.End(false) && script.layers == 1 && !timeout.submission.disabled);
+    timeout.Next();
+    script.cleanup = XR_TIMEOUT_EXPIRED;
+    CHECK(!timeout.Submit() && calls == "AWDRAWWr" && !timeout.submission.chains[1].handle);
+    CHECK(timeout.End(false) && script.layers == 1);
+
+    // Cleanup can succeed every time while the image is never ready for drawing.
+    Pair slow;
+    script.wait = XR_TIMEOUT_EXPIRED;
+    for (int i = 0; i < 3; ++i) {
+        slow.Next();
+        CHECK(!slow.Submit() && slow.submission.disabled == (i == 2));
+        CHECK(calls == (i == 2 ? "AWDRAWWRlr" : "AWDRAWWR"));
+        CHECK(slow.End(false) && script.layers == 1);
+    }
+
+    Pair repeated;
+    script.draw = false;
+    for (int i = 0; i < 2; ++i) {
+        CHECK(!repeated.Submit() && calls == "AWDRAWDR" && !repeated.submission.disabled);
+        CHECK(repeated.submission.failures == unsigned(i + 1) && repeated.End(false));
+        repeated.Next();
+    }
+    script.draw = true;
+    CHECK(repeated.Submit() && repeated.End(true)); // successful pair resets the streak
+    repeated.Next();
+    script.acquire = XR_ERROR_RUNTIME_FAILURE;
+    CHECK(!repeated.Submit() && !repeated.submission.disabled && repeated.End(false));
+    repeated.Next();
+    script.acquire = XR_SUCCESS; script.wait = XR_TIMEOUT_EXPIRED;
+    CHECK(!repeated.Submit() && !repeated.submission.disabled && repeated.End(false));
+    repeated.Next();
+    ++repeated.eye[1].id.pair; // no attempt, neither count nor reset
+    CHECK(!repeated.Submit() && calls.empty() && !repeated.submission.disabled && repeated.End(false));
+    --repeated.eye[1].id.pair;
+    repeated.Next();
+    script.wait = XR_SUCCESS; script.release = XR_ERROR_RUNTIME_FAILURE;
+    CHECK(!repeated.Submit() && repeated.submission.disabled && calls == "AWDRAWDRrl");
+    CHECK(repeated.End(false) && !repeated.result.restart);
+    for (auto& chain : repeated.submission.chains) CHECK(!chain.handle && chain.images.empty() && !chain.used);
+    repeated.Next();
+    CHECK(!repeated.Submit() && calls.empty() && repeated.End(false));
+
+    Pair partial;
+    partial.submission.chains[1].w = 32; script.partial = true;
+    CHECK(!partial.Submit() && partial.submission.disabled && calls == "AWDRrlr");
+    CHECK(partial.End(false) && !partial.result.restart);
+
+    Pair colorOnly;
+    script.end = XR_ERROR_LAYER_INVALID;
+    CHECK(!colorOnly.End(false) && !colorOnly.submission.disabled && calls == "E");
+
+    Pair rejected;
+    script.end = XR_ERROR_LAYER_INVALID;
+    CHECK(rejected.Submit() && !rejected.End(true) && calls == "AWDRAWDRElr");
+    CHECK(rejected.submission.disabled && !rejected.result.restart && !rejected.result.begun);
+    rejected.Next();
+    script.end = XR_SUCCESS;
+    CHECK(!rejected.Submit() && rejected.End(false) && calls == "E" && script.layers == 1);
+
+    Pair lost;
+    script.wait = XR_TIMEOUT_EXPIRED; script.cleanup = XR_ERROR_INSTANCE_LOST;
+    CHECK(!lost.Submit() && lost.result.restart && !lost.End(false) && calls == "AWDRAWW");
+    Pair pending;
+    script.end = XR_SESSION_LOSS_PENDING;
+    CHECK(pending.Submit() && !pending.End(true) && pending.result.restart && calls == "AWDRAWDRE");
+    Pair busy;
+    script.end = XR_ERROR_LAYER_INVALID; script.retire = XR_ERROR_RUNTIME_FAILURE;
+    CHECK(busy.Submit() && !busy.End(true) && busy.result.restart && calls == "AWDRAWDREl");
+    CHECK(busy.submission.disabled && busy.submission.chains[1].handle);
+    Pair retireFailed;
+    script.release = script.retire = XR_ERROR_RUNTIME_FAILURE;
+    CHECK(!retireFailed.Submit() && retireFailed.result.restart && !retireFailed.End(false));
+    CHECK(calls == "AWDRAWDRrE" && !script.layers);
 }
 
 // Predict unrelated extras first, then use the same late merge and submission as Unity.
@@ -294,6 +408,6 @@ static void History() {
     CHECK(out[0].depthSubImage.swapchain == ChainId(3) && out[0].motionVectorSubImage.swapchain == ChainId(5));
 }
 int main() {
-    Negotiation(); Stereo(); Lifecycle(); Graphics(); History();
-    puts("depth: negotiation, coordinator, paired submission, formats, offline shader compile and SpaceWarp history passed");
+    Negotiation(); Stereo(); Failures(); Lifecycle(); Graphics(); History();
+    puts("depth: negotiation, coordinator, paired submission, failure cleanup, formats, offline shader compile and SpaceWarp history passed");
 }

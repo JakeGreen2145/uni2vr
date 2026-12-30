@@ -52,6 +52,12 @@ struct Chain {
     bool used = false;
     std::vector<ComPtr<ID3D11DepthStencilView>> images;
 
+    template<class Retire>
+    XrResult Drop(Retire retire) {
+        images.clear();
+        return handle ? retire(handle, used) : XR_SUCCESS;
+    }
+
     template<class Result>
     bool Create(Result& xr, XrSession session, ID3D11Device* device, DXGI_FORMAT format, int width, int height) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
@@ -59,7 +65,9 @@ struct Chain {
         ci.format = format;
         ci.width = width; ci.height = height;
         ci.arraySize = ci.mipCount = ci.faceCount = ci.sampleCount = 1;
-        if (!xr.Check("create depth", xrCreateSwapchain(session, &ci, &handle))) return false;
+        XrSwapchain created = XR_NULL_HANDLE;
+        if (!xr.Check("create depth", xrCreateSwapchain(session, &ci, &created))) return false;
+        handle = created;
         uint32_t n = 0;
         if (!xr.Check("depth images", xrEnumerateSwapchainImages(handle, 0, &n, nullptr)) || !n) return false;
         std::vector<XrSwapchainImageD3D11KHR> list(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
@@ -151,6 +159,25 @@ struct Submission {
     Chain chains[2];
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     bool disabled = false, reported = false;
+    unsigned failures = 0;
+
+    // A lost session or failed GPU retirement leaves remaining handles to session teardown.
+    template<class Result, class Retire>
+    void Disable(Result& xr, Retire retire) {
+        disabled = true;
+        for (auto& chain : chains) {
+            if (xr.restart) break;
+            if (!xr.Check("retire depth", chain.Drop(retire))) xr.restart = true;
+        }
+    }
+
+    template<class Result, class Retire>
+    bool End(Result& xr, XrSession session, XrFrameEndInfo& info, bool withDepth, Retire retire) {
+        const bool accepted = xr.End(session, info);
+        // Never retry a rejected frame. Future pairs can still use color.
+        if (withDepth && !accepted) Disable(xr, retire);
+        return accepted;
+    }
 
     template<class Result>
     bool Init(Result& xr, XrSession session) {
@@ -170,28 +197,29 @@ struct Submission {
                 const Eye (&eyes)[2], const uintptr_t (&colors)[2], XrCompositionLayerProjectionView (&views)[2],
                 XrCompositionLayerDepthInfoKHR (&info)[2], Draw draw, Retire retire) {
         if (disabled || xr.restart) return false;
-        return Attach(ticket, eyes, colors, views, info, [&](int i) -> XrSwapchain {
-            if (!format && !Init(xr, session)) { disabled = true; return XR_NULL_HANDLE; }
+        const bool attached = Attach(ticket, eyes, colors, views, info, [&](int i) -> XrSwapchain {
+            if (!format && !Init(xr, session)) { Disable(xr, retire); return XR_NULL_HANDLE; }
             Chain& t = chains[i];
             const auto& e = eyes[i];
-            auto drop = [&] {
-                t.images.clear();
-                return retire(t.handle, t.used);
-            };
+            auto drop = [&] { return t.Drop(retire); };
             if (!t.handle || t.w != e.width || t.h != e.height) {
                 if (!xr.Check("retire depth", drop())) { xr.restart = true; return XR_NULL_HANDLE; }
                 if (!t.Create(xr, session, device, format, e.width, e.height)) {
-                    disabled = true;
-                    if (!xr.restart && !xr.Check("retire depth", drop())) xr.restart = true;
+                    Disable(xr, retire);
                     return XR_NULL_HANDLE;
                 }
             }
             bool ok = xr.Image(i, t.handle, t.images.size(), [&](uint32_t ix) {
                 t.used = true;
                 return draw(i, t.images[ix].Get());
-            }, drop);
+            }, drop, {1000000, 1000000}); // Optional depth gets 1 ms each for readiness and cleanup.
+            // Attach stops on the first failed eye. Count attempted pairs only,
+            // so an ineligible frame or a successful left eye cannot mask a bad right eye.
+            if (!ok && ++failures >= 3) Disable(xr, retire);
             return ok ? t.handle : XR_NULL_HANDLE;
         });
+        if (attached) failures = 0;
+        return attached;
     }
 };
 } // namespace depth

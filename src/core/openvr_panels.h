@@ -29,7 +29,10 @@ void Session::Panels(const Ticket& ticket, const Layers& layers, Status& status)
         auto ok = [&](vr::EVROverlayError error) {
             if (!error) return true;
             status.Issue("OpenVR overlay", error, target);
-            Hide(i);
+            if (error == vr::VROverlayError_InvalidHandle || error == vr::VROverlayError_UnknownOverlay) {
+                handle = 0;
+                shown[i] = false;
+            } else Hide(i);
             return false;
         };
         if (!handle) {

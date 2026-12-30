@@ -65,11 +65,11 @@ namespace GUVR
             if (witness) pass.BeforeRender(c);
             if (change) c.nearClipPlane = 1;
         }
-        static void Run(Camera c, int expected, int token = 267)
+        static void Run(Camera c, int expected, int token = 267, bool reticle = false, bool laser = false)
         {
             float[] f = new float[23]; f[18] = f[21] = -1; f[19] = f[20] = 1;
             int before = renders;
-            pass.Begin(token);
+            pass.Begin(token, reticle, laser);
             pass.Render(c, c.targetTexture, new IntPtr(12), 1, f, new Matrix4x4(), 2);
             if (renders != before + 1 || test_captures() != expected) throw new Exception("depth capture mismatch");
         }
@@ -91,6 +91,9 @@ namespace GUVR
             Quality.OwnPipeline = true; Run(new Camera(), 1); Quality.OwnPipeline = false;
             witness = false; Run(new Camera(), 1); witness = true;
             change = true; Run(new Camera(), 1); change = false;
+            Run(new Camera(), 1, reticle: true);
+            Run(new Camera(), 1, laser: true);
+            Run(new Camera(), 1, reticle: true, laser: true);
             Run(new Camera(), 2);
             Console.WriteLine("depth: managed capture and " + IntPtr.Size * 8 + "-bit ABI passed");
         }

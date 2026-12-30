@@ -8,6 +8,10 @@ using FrameIssue = uni2vr::Issue;
 using FrameCounts = uni2vr::Counts;
 using uni2vr::ClaimFrame;
 
+struct ImageWait {
+    XrDuration ready = 1000000000, cleanup = 10000000;
+};
+
 struct FrameResult : uni2vr::Status, uni2vr::Layers {
     bool dead = false, begun = false;
 
@@ -19,6 +23,11 @@ struct FrameResult : uni2vr::Status, uni2vr::Layers {
         } else if (r == XR_SESSION_LOSS_PENDING) loss = last;
         if (loss.stage) restart = true;
         return false;
+    }
+
+    // A failed retirement leaves the handle to session teardown, even for a partial allocation.
+    void Retired(const char* stage, XrResult r, int target = -1) {
+        if (!Check(stage, r, target)) restart = true;
     }
 
     // A fresh orientation can use the last known eye positions. Never borrow a missing view or orientation.
@@ -54,16 +63,16 @@ struct FrameResult : uni2vr::Status, uni2vr::Layers {
     // A timed-out image is still acquired. One more wait on the same image is for cleanup only.
     // A chain with unresolved ownership must be destroyed before the next acquisition.
     template<class Write, class Retire>
-    bool Image(int target, XrSwapchain chain, size_t count, Write write, Retire retire) {
+    bool Image(int target, XrSwapchain chain, size_t count, Write write, Retire retire, ImageWait wait = {}) {
         if (!begun || restart) return false;
         uint32_t ix = 0;
         if (!Check("xrAcquireSwapchainImage", xrAcquireSwapchainImage(chain, nullptr, &ix), target)) return false;
         XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
-        wi.timeout = 1000000000;
+        wi.timeout = wait.ready;
         XrResult r = xrWaitSwapchainImage(chain, &wi);
         bool draw = Check("xrWaitSwapchainImage", r, target);
         if (r == XR_TIMEOUT_EXPIRED) {
-            wi.timeout = 10000000;
+            wi.timeout = wait.cleanup;
             r = xrWaitSwapchainImage(chain, &wi);
             Check("cleanup wait", r, target);
         }
@@ -75,7 +84,7 @@ struct FrameResult : uni2vr::Status, uni2vr::Layers {
             }
             if (Check("xrReleaseSwapchainImage", xrReleaseSwapchainImage(chain, nullptr), target)) return draw;
         }
-        if (!restart && !Check("retire swapchain", retire(), target)) restart = true;
+        if (!restart) Retired("retire swapchain", retire(), target);
         return false;
     }
 };

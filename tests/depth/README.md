@@ -9,13 +9,18 @@ The camera script exercises the managed capture and passes its packed record to
 a test DLL. It checks the default-off setting and round-trips a full event token.
 The native suite uses the shared coordinator and scripted XR calls to check
 late depth publication alongside gaze and visibility, stale callback rejection,
-portal fallback, paired projection chains, failure cleanup, format selection,
-shader compilation and motion history.
+portal fallback, paired projection chains, format selection, shader compilation
+and motion history. The failure scripts check the 1 ms depth wait and 1 ms
+cleanup wait, retirement after three consecutive failed depth attempts, and
+single submission on runtime rejection. They also verify that session loss
+and failed retirement still require a restart.
 
 ## Live validation still needed
 
-For a controlled test, add `SubmitDepth=1` to the game profile before startup.
-The default is off. Use a D3D11 built-in forward camera with HDR off, one
+Depth defaults to off. For a controlled test, set `SubmitDepth=1`,
+`ReticleShow=never` and `AimBeam=0` in the game profile before startup.
+Pairs with a reticle or laser stay color-only because those draws leave the
+world depth unchanged. Use a D3D11 built-in forward camera with HDR off, one
 non-MSAA world target per eye, no command buffers or image effects, no temporal
 jitter and matching source and output dimensions. Use 100% resolution and
 fully tracked views. A custom portal projection stays color-only. The Unity build must expose
