@@ -99,6 +99,10 @@ namespace GUVR
             Right(); Toggle("Show FPS", "ShowFps", "0", "Small display at the top left of the view: frames per second, and how busy CPU and GPU are. Orange: this one is the limit.\nThe help text of the other options says which of the two they relieve.");
             Toggle("Skip Unseen Edge", "SkipEdge", "0", "Leaves out the part of the picture the headset never shows. Up to a third fewer pixels, no loss of sharpness. Turn it off if light, fog or shadows differ between the eyes.\nGPU: helps. CPU: no help.");
             Toggle("Foveated Rendering", "Foveated", "0", "Draws the outer parts of the view coarser, the middle stays sharp. NVIDIA GTX 16 and RTX only.\nGPU: helps. CPU: no help.");
+            cond = delegate { return Cfg.B("Foveated", false); };
+            Toggle("Eye-Tracked Foveation", "GazeFoveation", "0", "Uses OpenXR eye tracking to keep the area you look at sharp. Falls back to the fixed center if tracking is unavailable. Enabling may require a restart.");
+            Toggle("Visibility Mask", "VisibilityMask", "0", "Uses the headset's hidden areas for coarser shading. Leaves the desktop mirror eye unmasked. Enabling may require a restart.");
+            cond = null;
             Toggle("Occlusion Culling", "OcclusionCulling", "0", "Does not draw what is hidden behind walls, if the game is made for it. Helps most indoors. Turn it off if objects pop in.\nCPU: helps. GPU: helps a little.");
             Choice("Shadows", "Shadows", "game", "Reduced: half the distance and coarser. Relieves CPU and GPU. No effect in some newer games (HDRP).\nCPU: helps. GPU: helps.", "game|Game", "less|Reduced", "off|Off");
             Stats();

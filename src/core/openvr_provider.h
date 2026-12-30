@@ -153,7 +153,7 @@ public:
         io.ClearInput();
     }
 
-    bool Predict(const Identity& id, Prediction& p, EyeExtras (&)[2]) override {
+    bool Predict(const Identity& id, Prediction& p, EyeExtras (&)[2], uint32_t) override {
         Targets::ResetTargets();
         p = {};
         io.ClearInput();

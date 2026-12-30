@@ -18,6 +18,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include "frame.h"
+#include "xr_foveation.h"
 #include "../shared/ipc.h"
 #include "../../third_party/minhook/include/MinHook.h"
 using Microsoft::WRL::ComPtr;
@@ -42,9 +43,17 @@ struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0, edge = 0, sw 
 static int g_recW = 0; static Target g_tgt[4];  // left, right, ui, menu
 static int g_w, g_h, g_ew, g_eh, g_maxW = 8192, g_maxH = 8192; static std::atomic<float> g_out{1}; static std::atomic<int> g_sym{1}; static bool g_symOn;
 static bool g_useOpenVR;
+static std::atomic<bool> g_fovAvailable{false};
+static std::atomic<uint32_t> g_requestedFoveation{0};
+API void guvr_foveation_options(int gaze, int visibility) {
+    g_requestedFoveation = (gaze ? foveation::Gaze : 0) | (visibility ? foveation::Visibility : 0);
+}
 struct PanelData { float quad[18], curve; bool live; };
 static PanelData g_panels[4];
 struct D3D11Graphics final : uni2vr::Graphics {
+    uint32_t Capabilities() const override {
+        return g_fovAvailable ? g_requestedFoveation.load() : 0;
+    }
     bool Attach(void* texture, const LUID* adapter);
     void Capture(int slot, void* left, void* right, void* ui, void* menu, void* white, const float* more);
     bool Retire(Target& target);
@@ -73,15 +82,17 @@ struct TargetRuntime : uni2vr::Runtime {
     void Cancel(const uni2vr::Ticket&) noexcept override {}
 };
 struct OpenXRRuntime final : TargetRuntime {
+    foveation::OpenXRFoveation shading;
+    uint32_t Capabilities() const override { return shading.Capabilities(); }
     bool CreateSession(float scale, const XrGraphicsRequirementsD3D11KHR& gr);
     void CloseSession();
-    bool Predict(const uni2vr::Identity&, uni2vr::Prediction&, uni2vr::EyeExtras (&)[2]) override;
+    bool Predict(const uni2vr::Identity&, uni2vr::Prediction&, uni2vr::EyeExtras (&)[2], uint32_t) override;
     bool Begin(const uni2vr::Ticket&) override { return xr.Begin(g_ses); }
     bool End(const uni2vr::Ticket&, const uni2vr::Layers&) override;
 };
 struct Simulator final : TargetRuntime {
     bool Simulated() const override { return true; }
-    bool Predict(const uni2vr::Identity&, uni2vr::Prediction&, uni2vr::EyeExtras (&)[2]) override;
+    bool Predict(const uni2vr::Identity&, uni2vr::Prediction&, uni2vr::EyeExtras (&)[2], uint32_t) override;
     bool Begin(const uni2vr::Ticket&) override { return true; }
     bool End(const uni2vr::Ticket&, const uni2vr::Layers&) override;
 };
@@ -274,9 +285,16 @@ static void OtherRuntime() {
 static void ConnectOpenXR() {
     LookForRuntimes();
     if (!g_inst) {
-        XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO}; const char* ext[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME}; uint32_t en = 0; xrEnumerateInstanceExtensionProperties(nullptr, 0, &en, nullptr); std::vector<XrExtensionProperties> ep(en, {XR_TYPE_EXTENSION_PROPERTIES}); if (en) xrEnumerateInstanceExtensionProperties(nullptr, en, &en, ep.data()); g_round = false; for (auto& x : ep) if (!strcmp(x.extensionName, ext[1])) g_round = true; ci.enabledExtensionCount = g_round ? 2 : 1; ci.enabledExtensionNames = ext;
+        XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO}; const char* ext[4] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME}; uint32_t en = 0; xrEnumerateInstanceExtensionProperties(nullptr, 0, &en, nullptr); std::vector<XrExtensionProperties> ep(en, {XR_TYPE_EXTENSION_PROPERTIES}); if (en) xrEnumerateInstanceExtensionProperties(nullptr, en, &en, ep.data()); g_round = false; for (auto& x : ep) if (!strcmp(x.extensionName, ext[1])) g_round = true; ci.enabledExtensionCount = g_round ? 2 : 1; ci.enabledExtensionNames = ext;
+        const uint32_t baseCount = ci.enabledExtensionCount;
+        g_openxr.shading.Extensions(g_requestedFoveation, ep, ext, ci.enabledExtensionCount);
         strcpy_s(ci.applicationInfo.applicationName, "Uni2VR"); strcpy_s(ci.applicationInfo.engineName, "Unity"); ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
         XrInstance i = XR_NULL_HANDLE; XrResult r = xrCreateInstance(&ci, &i); static XrResult last = XR_SUCCESS;
+        if (XR_FAILED(r) && ci.enabledExtensionCount != baseCount) {
+            g_openxr.shading.enabled = 0;
+            ci.enabledExtensionCount = baseCount;
+            r = xrCreateInstance(&ci, &i);
+        }
         if (XR_FAILED(r)) { if (r != last) Log("xrCreateInstance -> %d (no runtime/headset yet, retrying)", r); last = r; if (r == XR_ERROR_FILE_ACCESS_ERROR && runtime::SkipBrokenLayers([](const std::wstring& j) { Log("OpenXR add-on that cannot be loaded, off for this game: %ls", j.c_str()); })) { g_nextTry = 0; g_connecting = false; return; } if (g_noRuntime && sizeof(void*) == 4) { g_noRuntime = false; guvr_status("No OpenXR runtime for 32-bit games is set in Windows. Set your VR software as the OpenXR runtime again, or reinstall it."); } bool first = !g_onSecond; OtherRuntime(); if (first && g_onSecond) g_nextTry = 0; g_connecting = false; return; }
         g_inst = i; XrInstanceProperties p{XR_TYPE_INSTANCE_PROPERTIES}; xrGetInstanceProperties(i, &p); Log("OpenXR runtime: %s", p.runtimeName);
     }
@@ -316,14 +334,18 @@ static void InitInput() {
     suggest("/interaction_profiles/valve/index_controller", {{a_aim, H("input/aim/pose")}, {a_aim, R("input/aim/pose")}, {a_grip, H("input/grip/pose")}, {a_grip, R("input/grip/pose")}, {a_stick, H("input/thumbstick")}, {a_stick, R("input/thumbstick")}, {a_trig, H("input/trigger/value")}, {a_trig, R("input/trigger/value")},
         {a_sq, H("input/squeeze/value")}, {a_sq, R("input/squeeze/value")}, {a_click, H("input/thumbstick/click")}, {a_click, R("input/thumbstick/click")}, {a_b1, H("input/a/click")}, {a_b1, R("input/a/click")}, {a_b2, H("input/b/click")}, {a_b2, R("input/b/click")}, {a_menu, H("input/trackpad/force")}, {a_hap, H("output/haptic")}, {a_hap, R("output/haptic")}},
         {{a_rest, H("input/trackpad/touch")}, {a_rest, R("input/trackpad/touch")}, {a_touch, H("input/a/touch")}, {a_touch, H("input/b/touch")}, {a_touch, R("input/a/touch")}, {a_touch, R("input/b/touch")}});
-    XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO}; ai.countActionSets = 1; ai.actionSets = &g_set; XRC(xrAttachSessionActionSets(g_ses, &ai));
+    g_openxr.shading.Bind(g_inst, g_sys, g_set);
+    XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO}; ai.countActionSets = 1; ai.actionSets = &g_set;
+    if (XRC(xrAttachSessionActionSets(g_ses, &ai)) == XR_SUCCESS) g_openxr.shading.Attached(g_ses);
     for (int i = 0; i < 2; i++) { XrActionSpaceCreateInfo c{XR_TYPE_ACTION_SPACE_CREATE_INFO}; c.poseInActionSpace.orientation.w = 1; c.subactionPath = g_hand[i]; c.action = a_aim; XRC(xrCreateActionSpace(g_ses, &c, &s_aim[i])); c.action = a_grip; XRC(xrCreateActionSpace(g_ses, &c, &s_grip[i])); }
     Log("controller actions ready");
 }
 // per hand 24 floats: valid, aim pos3 quat4, grip pos3 quat4, trigger, squeeze, stick xy, click, b1, b2, menu, touch (1 = thumb rest, +2 = thumb on a button)
-static void ReadInput(XrTime time) {
-    memset(g_in, 0, sizeof g_in); if (!g_set || g_sesState != XR_SESSION_STATE_FOCUSED) return;
+static void ReadInput(const uni2vr::Prediction& p, uni2vr::EyeExtras (&extras)[2], uint32_t features) {
+    const XrTime time = p.time;
+    memset(g_in, 0, sizeof g_in); if (!g_set || !p.focused) return;
     XrActiveActionSet as{g_set, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO}; si.countActiveActionSets = 1; si.activeActionSets = &as; if (xrSyncActions(g_ses, &si) != XR_SUCCESS) return;
+    if (features & uni2vr::Gaze) g_openxr.shading.Locate(g_ses, g_space, p, extras);
     for (int i = 0; i < 2; i++) {
         float* o = g_in + i * 24; XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO}; gi.subactionPath = g_hand[i];
         auto loc = [&](XrSpace s, float* p, XrSpaceLocationFlags needed, bool& tracked) { XrSpaceLocation l{XR_TYPE_SPACE_LOCATION}; if (XR_FAILED(xrLocateSpace(s, g_space, time, &l)) || !(l.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) || !(l.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) return false;
@@ -472,6 +494,7 @@ API int guvr_poll() {
 }
 static void FpsDrop();
 void OpenXRRuntime::CloseSession() {
+    shading.Drop();
     g_set = XR_NULL_HANDLE;
     if (g_headSpace) xrDestroySpace(g_headSpace);
     if (g_space) xrDestroySpace(g_space);
@@ -485,6 +508,7 @@ void OpenXRRuntime::CloseSession() {
 static void DropSession() {
     if (!g_frames.Invalidate()) return;
     if (g_useOpenVR) { g_openvr.Reset(); g_steam.Close(); }
+    g_fovAvailable = false;
     memset(g_in, 0, sizeof g_in);
     // Release D3D references first. The session owns any remaining swapchain handles.
     for (auto& t : g_tgt) t = Target();
@@ -512,7 +536,9 @@ bool OpenXRRuntime::CreateSession(float scale, const XrGraphicsRequirementsD3D11
     Log("feature level 0x%x (runtime wants 0x%x)", g_dev->GetFeatureLevel(), gr.minFeatureLevel);
     XrGraphicsBindingD3D11KHR gb{XR_TYPE_GRAPHICS_BINDING_D3D11_KHR}; gb.device = g_dev.Get(); XrSessionCreateInfo ci{XR_TYPE_SESSION_CREATE_INFO, &gb}; ci.systemId = g_sys;
     if (XR_FAILED(XRC(xrCreateSession(g_inst, &ci, &g_ses)))) { if (other) guvr_status("NEED_GPU"); return false; }
-    XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; rs.poseInReferenceSpace.orientation.w = 1; XRC(xrCreateReferenceSpace(g_ses, &rs, &g_space)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (XR_FAILED(xrCreateReferenceSpace(g_ses, &rs, &g_headSpace))) g_headSpace = XR_NULL_HANDLE; InitInput();
+    XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; rs.poseInReferenceSpace.orientation.w = 1; XRC(xrCreateReferenceSpace(g_ses, &rs, &g_space)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (XR_FAILED(xrCreateReferenceSpace(g_ses, &rs, &g_headSpace))) g_headSpace = XR_NULL_HANDLE;
+    shading.InitMasks(g_inst);
+    InitInput();
     uint32_t n = 2; XrViewConfigurationView vc[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}}; XRC(xrEnumerateViewConfigurationViews(g_inst, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &n, vc));
     if (vc[0].maxImageRectWidth > 1000) { g_maxW = min(8192, (int)vc[0].maxImageRectWidth); g_maxH = min(8192, (int)vc[0].maxImageRectHeight); } g_recW = (int)vc[0].recommendedImageRectWidth; g_w = (int)(vc[0].recommendedImageRectWidth * scale) & ~3; g_h = (int)(vc[0].recommendedImageRectHeight * scale) & ~3;
     uint32_t bn = 0; XrEnvironmentBlendMode bm[8]; if (XR_SUCCEEDED(xrEnumerateEnvironmentBlendModes(g_inst, g_sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 8, &bn, bm)) && bn) g_blend = bm[0];
@@ -604,7 +630,10 @@ static uni2vr::Pose PoseOf(const XrPosef& p) {
 static XrPosef XrPoseOf(const uni2vr::Pose& p) { return {{p.qx, p.qy, p.qz, p.qw}, {p.x, p.y, p.z}}; }
 
 static void PrepareViews(uni2vr::Prediction& prediction, bool fresh) {
-    if (fresh) for (int i = 0; i < 2; i++) { auto& a = g_view[i].fov; float t[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; memcpy(g_fovReal[i], t, sizeof t); }   // what the headset really shows
+    if (fresh) for (int i = 0; i < 2; ++i) {
+        const auto& a = g_view[i].fov;
+        prediction.eye[i].realFov = {a.angleLeft, a.angleRight, a.angleUp, a.angleDown};
+    }
     // Both eyes get the same, symmetric field of view. Image effects, fog, shadows and culling of most games assume that; a headset's real eye pictures are lopsided, and everything computed from them differs per eye.
     static float fx = 1, fy = 1; g_symOn = g_sym != 0; if (!g_symOn) fx = fy = 1; else if (fresh) { auto& a = g_view[0].fov; float w0 = tanf(a.angleRight) - tanf(a.angleLeft), h0 = tanf(a.angleUp) - tanf(a.angleDown); if (w0 > .1f && h0 > .1f) { float h = 0, v = 0; for (auto& e : g_view) { h = max(h, max(e.fov.angleRight, -e.fov.angleLeft)); v = max(v, max(e.fov.angleUp, -e.fov.angleDown)); } for (auto& e : g_view) e.fov = {-h, h, v, -v}; fx = 2 * tanf(h) / w0; fy = 2 * tanf(v) / h0; } }
     { int nw = (int)(g_w * fx) & ~3, nh = (int)(g_h * fy) & ~3; if (abs(nw - g_ew) > g_w / 100 || abs(nh - g_eh) > g_h / 100) { g_ew = nw; g_eh = nh; Log("eye pictures %dx%d%s", nw, nh, g_symOn ? ", same field of view for both eyes" : ""); } } { float k = min(g_out.load(), min((float)max(g_maxW, g_ew) / g_ew, (float)max(g_maxH, g_eh) / g_eh)); prediction.outputWidth = (int)(g_ew * k) & ~3; prediction.outputHeight = (int)(g_eh * k) & ~3; } g_beat = GetTickCount64();
@@ -629,7 +658,7 @@ void uni2vr::steam::Session::Views(const Identity&, Prediction& p, bool center) 
     PrepareViews(p, p.render);
 }
 
-bool Simulator::Predict(const uni2vr::Identity& id, uni2vr::Prediction& f, uni2vr::EyeExtras (&)[2]) {
+bool Simulator::Predict(const uni2vr::Identity& id, uni2vr::Prediction& f, uni2vr::EyeExtras (&)[2], uint32_t) {
     xr = {};
     f.render = true; for (int i = 0; i < 2; i++) { XrView v{XR_TYPE_VIEW}; v.pose.orientation.w = 1; v.pose.position.x = i ? .032f : -.032f; float a = .82f, b = .70f; v.fov = {i ? -b : -a, i ? a : b, .78f, -.78f};
         if (g_simMode == 2 && g_simFrames % 300 >= 290) { // head turned 30 deg left and raised 0.4 m: checks the axis conversion
@@ -642,16 +671,20 @@ bool Simulator::Predict(const uni2vr::Identity& id, uni2vr::Prediction& f, uni2v
     return true;
 }
 
-bool OpenXRRuntime::Predict(const uni2vr::Identity&, uni2vr::Prediction& f, uni2vr::EyeExtras (&)[2]) {
+bool OpenXRRuntime::Predict(const uni2vr::Identity& id, uni2vr::Prediction& f, uni2vr::EyeExtras (&extras)[2], uint32_t features) {
     xr = {};
     XrEventDataBuffer e{XR_TYPE_EVENT_DATA_BUFFER}; XrResult event;
     while ((event = xrPollEvent(g_inst, &e)) == XR_SUCCESS) {
         if (e.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             g_sesState = ((XrEventDataSessionStateChanged*)&e)->state; Log("session state %d", g_sesState);
             if (g_sesState == XR_SESSION_STATE_READY) { XrSessionBeginInfo bi{XR_TYPE_SESSION_BEGIN_INFO}; bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO; g_running = xr.Check("xrBeginSession", xrBeginSession(g_ses, &bi)); }
-            else if (g_sesState == XR_SESSION_STATE_STOPPING) { g_running = false; g_positions = false; f.discontinuity = true; xr.Check("xrEndSession", xrEndSession(g_ses)); }
+            else if (g_sesState == XR_SESSION_STATE_STOPPING) { g_running = false; g_positions = false; f.discontinuity = true; shading.ResetMasks(); xr.Check("xrEndSession", xrEndSession(g_ses)); }
             else if (g_sesState == XR_SESSION_STATE_EXITING || g_sesState == XR_SESSION_STATE_LOSS_PENDING) { xr.restart = true; return false; }
             if (g_sesState == XR_SESSION_STATE_FOCUSED) { static bool first = true; if (first) g_recenter |= 1; first = false; }
+        } else if (e.type == XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR) {
+            shading.Changed(g_ses, *(const XrEventDataVisibilityMaskChangedKHR*)&e);
+        } else if (e.type == XR_TYPE_EVENT_DATA_EVENTS_LOST) {
+            shading.ResetMasks();
         } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) { Log("runtime recentered"); g_positions = false; f.discontinuity = true; g_recenter |= 2;
         } else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) { xr.restart = true; return false; }
         if (xr.first.stage) { xr.restart = true; return false; }
@@ -675,7 +708,10 @@ bool OpenXRRuntime::Predict(const uni2vr::Identity&, uni2vr::Prediction& f, uni2
     }
     if (xr.restart) return false;
     PrepareViews(f, fresh);
-    ReadInput(f.time);
+    if (f.render && (features & uni2vr::Visibility))
+        for (uint32_t i = 0; i < 2; ++i)
+            shading.masks[i].Read(shading.getMask, g_ses, id, i, f.eye[i], extras[i]);
+    ReadInput(f, extras, features);
     return true;
 }
 
@@ -714,7 +750,6 @@ API int guvr_begin_frame(float* out) {
     for (int i = 0; i < 2; ++i) {
         const auto& a = f.eye[i].fov;
         *out++ = tanf(a.left); *out++ = tanf(a.right); *out++ = tanf(a.up); *out++ = tanf(a.down);
-        memcpy(g_fovDrawn[i], out - 4, 16);
     }
     *out = f.render ? 1.f : 0.f;
     return g_lastToken;
@@ -794,7 +829,7 @@ static void HandPanel(Target& t, ID3D11RenderTargetView* to, ID3D11Texture2D* im
 static void FillGrounds() { for (int i = 0; i < 2; i++) if (g_ground[i]) { D3D11_TEXTURE2D_DESC d; g_ground[i]->GetDesc(&d); CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, d.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS ? DXGI_FORMAT_B8G8R8A8_UNORM : d.Format); ComPtr<ID3D11RenderTargetView> v; if (FAILED(g_dev->CreateRenderTargetView(g_ground[i].Get(), &rd, &v))) continue; float c[4] = {(float)i, (float)i, (float)i, 0}; g_ctx->ClearRenderTargetView(v.Get(), c); } }
 
 void D3D11Graphics::Enter(const uni2vr::Ticket& ticket) {
-    g_rendId = GetCurrentThreadId(); FovMark(2); RMark("starting the picture");
+    g_rendId = GetCurrentThreadId(); FovMark(2, ticket); RMark("starting the picture");
     g_ctx1->SwapDeviceContextState(g_cs.Get(), &old);
     entered = true;
     if (!ticket.prediction.render) { g_uiOk = false; g_hole = 0; }
@@ -918,7 +953,6 @@ bool OpenXRRuntime::End(const uni2vr::Ticket& ticket, const uni2vr::Layers& laye
     return xr.End(g_ses, ei);
 }
 static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
-    if (slot >= 128 && slot <= 130) { FovMark(slot - 128); return; }
     if (slot >= 64 && slot <= 66) { if (slot & 2) { FillGrounds(); return; } g_scrPhase = slot & 1; g_scrAsked = true; return; }   // the window was given its ground for this frame
     if (!g_frames.Consume(slot)) return;
     ReportFrame();
@@ -963,4 +997,8 @@ API int guvr_screen(void* black, void* white) {
     static int st = 0; if (!st) { InitializeCriticalSection(&g_scrCs); st = !g_dev9 && (o_present || HookPresent()) ? 1 : 2; } if (st != 1) return 0;
     EnterCriticalSection(&g_scrCs); if (g_scrTo[0].Get() != black) g_scrTo[0] = (ID3D11Texture2D*)black; if (g_scrTo[1].Get() != white) g_scrTo[1] = (ID3D11Texture2D*)white; LeaveCriticalSection(&g_scrCs); g_scr = black != nullptr; return 1;
 }
-API void guvr_queue_event(int slot) { static int st = 0; if (!st) st = HookPresent() ? 1 : 2; if (st == 1) g_pending = slot; else OnRenderEvent(slot); }
+API void guvr_queue_event(int slot) {
+    // Older Unity fallback has no callback address. Only queue submission after
+    // publication, never an early eye mark that shares the submission token.
+    if (slot >= 256 && !g_frames.Pending()) return;
+    static int st = 0; if (!st) st = HookPresent() ? 1 : 2; if (st == 1) g_pending = slot; else OnRenderEvent(slot); }

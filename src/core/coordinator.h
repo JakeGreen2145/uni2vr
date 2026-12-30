@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 
-// Included by lifecycle.h. All reads of the ticket on the render thread follow the claim.
+// Included by lifecycle.h. Early eye draws borrow the ticket before the final submission claim.
 namespace uni2vr {
 inline bool ClaimFrame(std::atomic<int>& state, int token, int claimed = -1) {
     return token >= 0 && state.compare_exchange_strong(token, claimed);
@@ -49,7 +49,7 @@ inline const Ticket* Coordinator::Predict() {
     if (state != Idle || !runtime || restart) return nullptr;
     // Preserve 64..130 for Unity's other events. Never recycle a token across a session reset.
     if (pair >= INT32_MAX - 256) { restart = true; return nullptr; }
-    state = Preparing;
+    state = Predicting;
     ticket = {};
     ++pair;
     ticket.id = {generation, pair, device, int32_t(pair + 256)};
@@ -57,7 +57,7 @@ inline const Ticket* Coordinator::Predict() {
     bool predicted = false;
     try {
         ticket.capabilities = runtime->Capabilities() & graphics->Capabilities() & (Gaze | Visibility | Depth | Motion);
-        predicted = runtime->Predict(ticket.id, p, ticket.extras);
+        predicted = runtime->Predict(ticket.id, p, ticket.extras, ticket.capabilities);
     }
     catch (...) { runtime->Result().Issue("prediction exception", -1); runtime->Result().restart = true; }
     auto& result = runtime->Result();
@@ -72,17 +72,22 @@ inline const Ticket* Coordinator::Predict() {
     if (p.discontinuity) previous = 0;
     p.render = p.render && p.eye[0].valid && p.eye[1].valid;
     Validate(ticket, previous);
+    state = Preparing;
     return &ticket;
 }
 
 inline bool Coordinator::Publish(int token, const EyeExtras* extras) {
+    // Texture-only publication can overlap a read-only eye callback. An
+    // attachment update must also exclude cancellation until publication.
+    std::unique_lock<std::mutex> lock(early, std::defer_lock);
+    if (extras) lock.lock();
     if (!PreparingToken(token)) return false;
     if (extras) {
         for (int i = 0; i < 2; ++i) ticket.extras[i] = extras[i];
         Validate(ticket, previous);
     }
-    state = token; // release the prediction and captured textures together
-    return true;
+    int expected = Preparing;
+    return state.compare_exchange_strong(expected, token);
 }
 
 inline void Coordinator::Complete(bool accepted) {
@@ -96,7 +101,10 @@ inline void Coordinator::Complete(bool accepted) {
 }
 
 inline bool Coordinator::Consume(int token) {
-    if (!ClaimFrame(state, token, Drawing)) return false;
+    {
+        std::lock_guard<std::mutex> lock(early);
+        if (!ClaimFrame(state, token, Drawing)) return false;
+    }
     auto& result = runtime->Result();
     bool begun = false, accepted = false;
     Layers layers;
@@ -128,8 +136,13 @@ inline bool Coordinator::Consume(int token) {
 }
 
 inline bool Coordinator::Invalidate() {
-    int s = state.load();
-    if (s == Drawing || (s >= 0 && !ClaimFrame(state, s, Drawing))) return false;
+    int s;
+    {
+        std::lock_guard<std::mutex> lock(early);
+        s = state.load();
+        if (s == Drawing || s == Predicting) return false;
+        if (s != Idle) state = Drawing;
+    }
     if (s != Idle) {
         runtime->Cancel(ticket);
         Complete(false);

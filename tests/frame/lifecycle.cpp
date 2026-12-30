@@ -39,7 +39,7 @@ struct Headset : Runtime {
     std::atomic<bool> hold{false}, drawing{false};
     uint32_t Capabilities() const override { return features; }
     Status& Result() override { return result; }
-    bool Predict(const Identity& id, Prediction& p, EyeExtras (&extras)[2]) override {
+    bool Predict(const Identity& id, Prediction& p, EyeExtras (&extras)[2], uint32_t) override {
         ++predictions;
         result = {};
         if (waiting) return false;
@@ -131,6 +131,33 @@ static void InFlight() {
     CHECK(c.Invalidate() && g.releases == 1 && h.ends == 1 && !h.cancellations);
 }
 
+static void EarlyBorrow() {
+    Coordinator c;
+    Headset h;
+    Renderer g;
+    CHECK(c.Start(h, g, 1));
+    const auto* frame = c.Predict();
+    CHECK(frame);
+    const int token = frame->id.token;
+    std::atomic<bool> reading{false}, cancelling{false};
+    std::thread callback([&] {
+        CHECK(c.WithFrame(token, [&](const Ticket& t) {
+            CHECK(&t == frame && t.extras[0].valid == (all & ~Motion));
+            reading = true;
+            while (!cancelling) std::this_thread::yield();
+            CHECK(!g.releases && !h.cancellations);
+        }));
+    });
+    while (!reading) std::this_thread::yield();
+    CHECK(c.Publish(token));
+    cancelling = true;
+    CHECK(c.Invalidate());
+    callback.join();
+    CHECK(g.releases == 1 && h.cancellations == 1);
+    CHECK(!c.WithFrame(token, [](const Ticket&) { CHECK(false); }));
+    CHECK(!c.Publish(token) && !c.Consume(token));
+}
+
 static void Failures() {
     Coordinator c;
     Headset h;
@@ -215,7 +242,7 @@ struct LocalDisplay final : Runtime {
     Status status;
     bool Simulated() const override { return true; }
     Status& Result() override { return status; }
-    bool Predict(const Identity&, Prediction& p, EyeExtras (&)[2]) override {
+    bool Predict(const Identity&, Prediction& p, EyeExtras (&)[2], uint32_t) override {
         status = {};
         p.eye[0].valid = p.eye[1].valid = p.render = true;
         return true;
@@ -233,7 +260,7 @@ struct LocalGraphics final : Graphics {
     void Release(const Ticket&) noexcept override { CHECK(eyes == 2); }
 };
 int main() {
-    Ownership(); InFlight(); Failures(); Metadata();
+    Ownership(); InFlight(); EarlyBorrow(); Failures(); Metadata();
     Coordinator c;
     LocalDisplay r;
     LocalGraphics g;

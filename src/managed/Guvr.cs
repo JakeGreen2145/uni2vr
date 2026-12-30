@@ -21,6 +21,8 @@ namespace GUVR
 #endif
         [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_log(string s); [DllImport(D, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] public static extern void guvr_mark(string s);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_init(int simulate);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr guvr_fovea_event(int mark);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveation_options(int gaze, int visibility);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_load([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_fps(float fps, float cpu, float gpu); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveate(int w, int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_create_session(IntPtr tex, float scale, out int w, out int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_begin_frame([In, Out] float[] f);
@@ -182,6 +184,11 @@ namespace GUVR
             GrassView.Look(); int want = Cfg.B("KeepObjects", false) ? 1 : 0; if (want == 1) Instanced.Look(); if (want == keep) return; keep = want; if (want == 0) Instanced.Back();
             try { if (want == 1 && !keepReady) { keepReady = true; IntPtr[] c = CullCode(false), l = CullCode(true); int got = Native.guvr_keep_init(Handle(typeof(Renderer)), Handle(typeof(Camera)), c, c.Length, l, l.Length); Native.guvr_log("keep objects visible: hooks " + got); } Native.guvr_keep(want); } catch (Exception e) { Native.guvr_log("keep objects visible: " + e.Message); }
         }
+        public static void FoveationOptions()
+        {
+            bool on = Dx11 && Bare.CanMark && Cfg.B("Foveated", false);
+            Native.guvr_foveation_options(on && Cfg.B("GazeFoveation", false) ? 1 : 0, on && Cfg.B("VisibilityMask", false) ? 1 : 0);
+        }
         public static bool Dx11 = true, RevZ; public static void Init()
         {
             Cfg.Open(Marshal.PtrToStringUni(Native.guvr_root()), Marshal.PtrToStringUni(Native.guvr_game())); Fixes.Look();
@@ -234,7 +241,7 @@ namespace GUVR
     {
         const int UiLayerMask = 1 << 5;
         RenderTexture probe, uiRT, uiWT; IntPtr uiWPtr; readonly RenderTexture[] eye = new RenderTexture[2]; readonly IntPtr[] eyePtr = new IntPtr[2]; IntPtr uiPtr;
-        bool ready; int w, h; readonly float[] f = new float[23]; IntPtr renderEvent;
+        bool ready; int w, h; readonly float[] f = new float[23]; IntPtr renderEvent; readonly IntPtr[] foveaEvent = new IntPtr[3];
         bool haveCenter; Vector3 center; float centerYaw;
         float close = 1, closeWant = 1, closeAt; public float userScale = 1, autoScale = 1, uiHeight, uiScale = 1; public float worldScale { get { return userScale * autoScale * close; } } public bool lockHorizon; public static Rig I; Controls ctl; bool rendering; Vector3 uiCenter; float nextDebug; Camera main;
         Camera uiCam; readonly List<Canvas> canvases = new List<Canvas>(); string lastCams = ""; int errors;
@@ -255,6 +262,7 @@ namespace GUVR
             ListenUnity();
 #endif
             renderEvent = Native.guvr_render_event();
+            for (int i = 0; i < foveaEvent.Length; ++i) foveaEvent[i] = Native.guvr_fovea_event(i);
 #if IL2CPP
             Host.Start(this);
 #else
@@ -267,6 +275,7 @@ namespace GUVR
         public void Apply()
         {
             userScale = Cfg.F("WorldSize", 1f); lockHorizon = Cfg.B("LockHorizon", true); uiHeight = Cfg.F("UiHeight", 0); uiScale = Cfg.F("UiScale", 1f); string k = Cfg.S("KeepEffects", ""); if (k != keepFx) { keepFx = k; Effects.ReadCfg(); }
+            Entry.FoveationOptions();
             string a = Cfg.S("AntiAliasing", "smaa").ToLower(); if (a == "taa" || a.StartsWith("msaa")) a = "calm"; if (a == "ssaa") a = "smaa";   /* no longer offered, still in old profiles */ taa = a == "calm" || a == "calmsharp"; taaSharp = a == "calmsharp"; smooth = a != "none"; baseRes = Cfg.F("ResolutionScale", 1f); if (!Cfg.B("ResolutionAuto", false)) autoRes = 1; resScale = Mathf.Clamp(baseRes * autoRes * memRes, .3f, 2.5f); if (Cfg.S("Reticle", "auto") == "0") { Cfg.Set("Reticle", "auto"); Cfg.Set("ReticleShow", "never"); } Native.guvr_symmetric(Fixes.On(Fix.SameEyes) && !Cfg.B("SkipEdge", false) ? 1 : 0); Native.guvr_front(Cfg.B("KeepFront", false) ? 1 : 0); calmShake = Array.IndexOf(Cfg.List("KeepEffects"), "camerashake") < 0; ResetHandContact(); Native.guvr_lefty(Cfg.S("MainHand", "right") == "left" ? 1 : 0); Lang.Use(Cfg.S("Language", "en")); Native.guvr_menu_font(Lang.Font); Quality.Changed(); Native.guvr_post(a == "fxaa" ? 1 : a == "none" ? 0 : a == "calm" ? 4 : a == "calmsharp" ? 5 : 2, Cfg.F("Sharpness", .5f)); Native.guvr_tone((1 - Mathf.Clamp(Cfg.F("Contrast", 1), .5f, 1.5f)) * .25f);
         }
         bool smooth, calmShake = true; // games drawn the simple way may smooth their edges in hardware: the eyes get what the game has chosen
@@ -1574,7 +1583,7 @@ namespace GUVR
                     if (!InPortal && Cfg.B("Foveated", false) && Bare.CanMark)
                     {
                         Native.guvr_foveate(to.width, to.height);
-                        Native.Submit(renderEvent, 128 + i);
+                        Native.Submit(foveaEvent[i], lastSlot);
                         fovea = true;
                     }
                     DrawHelpers(i, to, hp, hr);
@@ -1598,7 +1607,7 @@ namespace GUVR
                 }
                 finally
                 {
-                    try { if (fovea) Native.Submit(renderEvent, 130); }
+                    try { if (fovea) Native.Submit(foveaEvent[2], lastSlot); }
                     finally { Domes.Off(); HideParked(false); HideArms(false); }
                 }
                 if (to != eye[i]) Bare.Blit(to, eye[i]);

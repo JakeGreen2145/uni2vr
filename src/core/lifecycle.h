@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 // Internal C++17 contract. No runtime handles, graphics objects or Unity pointers cross it.
 namespace uni2vr {
@@ -12,7 +13,7 @@ struct Identity {
 struct Pose { float x, y, z, qx, qy, qz, qw = 1; };
 struct Fov { float left, right, up, down; }; // radians, as drawn
 struct ImageRect { int32_t width, height, x, y, w, h; }; // texture extent and pixel crop
-struct View { Pose pose; Fov fov; ImageRect image; bool valid; };
+struct View { Pose pose; Fov fov; ImageRect image; bool valid; Fov realFov; }; // before any symmetric expansion
 struct Prediction {
     int64_t time; // runtime's predicted display time, ns
     View eye[2];
@@ -86,7 +87,7 @@ struct Runtime {
     virtual uint32_t Capabilities() const { return 0; }
     virtual bool Simulated() const { return false; }
     virtual Status& Result() = 0; // per-attempt diagnostics, reset by Predict
-    virtual bool Predict(const Identity&, Prediction&, EyeExtras (&)[2]) = 0; // events, wait, views, input once
+    virtual bool Predict(const Identity&, Prediction&, EyeExtras (&)[2], uint32_t capabilities) = 0; // events, wait, views, input once
     virtual bool Begin(const Ticket&) = 0;
     // Own acquisition, call Graphics::Write on a usable image and release or retire it.
     virtual bool Image(const Ticket&, int target, Graphics&) = 0;
@@ -104,6 +105,15 @@ public:
     bool PreparingToken(int token) const { return state.load() == Preparing && token == ticket.id.token; }
     // Producer only. A late view or movement policy must refer to this exact prediction.
     const Ticket* PreparingFrame(int token) const { return PreparingToken(token) ? &ticket : nullptr; }
+    // Unity may start drawing either eye before textures are published. Borrow
+    // this validated ticket only for the callback, never across release or reuse.
+    template<class Read> bool WithFrame(int token, Read read) const {
+        std::lock_guard<std::mutex> lock(early);
+        const int s = state.load();
+        if (token < 0 || (s != Preparing && s != token) || ticket.id.token != token) return false;
+        read(ticket);
+        return true;
+    }
     bool Publish(int token, const EyeExtras* extras = nullptr); // optional two late eye records
     bool Pending() const { return state.load() >= 0; }
     bool Consume(int token);
@@ -112,7 +122,8 @@ public:
     bool Submitted() const { return submitted; }
     bool Restart() const { return restart; }
 private:
-    enum { Idle = -1, Preparing = -2, Drawing = -3 };
+    enum { Idle = -1, Preparing = -2, Drawing = -3, Predicting = -4 };
+    mutable std::mutex early;
     std::atomic<int> state{Idle};
     Runtime* runtime = nullptr;
     Graphics* graphics = nullptr;

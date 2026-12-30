@@ -40,7 +40,7 @@ struct RuntimeScript : Runtime {
     int width = 100;
     uint32_t index = 0;
     Status& Result() override { return result; }
-    bool Predict(const Identity&, Prediction& p, EyeExtras (&)[2]) override {
+    bool Predict(const Identity&, Prediction& p, EyeExtras (&)[2], uint32_t) override {
         result = {};
         p.render = true;
         p.outputWidth = width;
