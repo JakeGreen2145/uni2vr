@@ -113,7 +113,8 @@ namespace GUVR
             Choice("D3D Compatibility", "Dx9", "1", "Forces Direct3D 11 in games made before Unity 2018. Try it if the picture stays black. Some games then draw fog, water or colors wrong. Applies at the next start.", "1|Off", "0|On");
             Toggle("Aim Beam and Dot", "AimShow", "1", "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.");
             cond = delegate { return Cfg.B("AimShow", true); }; Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus."); cond = null;
-            Right(); Slider("World Scale", "WorldSize", 1, .1f, 10, .01f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
+            Right(); Toggle("Stereo Portal", "StereoPortal", "0", "Play through a fixed 1.8 m window two metres ahead. Lean to look around, use the game's controls to aim. Press End to place it again. The HUD stays on the window.");
+            Slider("World Scale", "WorldSize", 1, .1f, 10, .01f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
             Toggle("Physical Roomscale", "Roomscale", "0", "Single-player only. Walk in your room to move in first person. Requires one Player-tagged CharacterController with the main camera under it. Unsupported games keep normal leaning.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");

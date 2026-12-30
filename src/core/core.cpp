@@ -200,7 +200,7 @@ static bool MakeTarget(FrameResult& xr, Target& t, int w, int h, bool panel = fa
     if (FAILED(hr) || FAILED(g_dev->CreateRenderTargetView(t.pic.Get(), nullptr, t.picV.ReleaseAndGetAddressOf())) || FAILED(g_dev->CreateShaderResourceView(t.pic.Get(), nullptr, t.picS.ReleaseAndGetAddressOf()))) { Log("panel picture 0x%08x", hr); return false; }
     return true;
 }
-static bool Blit(ID3D11Texture2D* src, ID3D11RenderTargetView* dst, int w, int h, int force = -1) {
+static bool Blit(ID3D11Texture2D* src, ID3D11RenderTargetView* dst, int w, int h, int force = -1, ID3D11VertexShader* quad = nullptr) {
     float c[4] = {}; g_ctx->ClearRenderTargetView(dst, c); if (!src) return false;
     D3D11_TEXTURE2D_DESC d; src->GetDesc(&d); DXGI_FORMAT f = d.Format; int ps = 0;
     if (f == DXGI_FORMAT_R8G8B8A8_TYPELESS) f = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; else if (f == DXGI_FORMAT_B8G8R8A8_TYPELESS) f = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
@@ -210,7 +210,7 @@ static bool Blit(ID3D11Texture2D* src, ID3D11RenderTargetView* dst, int w, int h
     D3D11_VIEWPORT vp = {(float)g_off, (float)g_off, (float)w, (float)h, 0, 1};
     g_ctx->OMSetRenderTargets(1, &dst, nullptr); g_ctx->OMSetBlendState(nullptr, nullptr, ~0u); g_ctx->OMSetDepthStencilState(nullptr, 0); g_ctx->RSSetState(g_rs.Get()); g_ctx->RSSetViewports(1, &vp);
     g_ctx->IASetInputLayout(nullptr); g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g_ctx->VSSetShader(g_vs.Get(), 0, 0); g_ctx->PSSetShader(g_ps[ps].Get(), 0, 0); g_ctx->PSSetSamplers(0, 1, g_smp.GetAddressOf()); g_ctx->PSSetShaderResources(0, 1, srv.GetAddressOf()); g_ctx->Draw(3, 0);
+    g_ctx->VSSetShader(quad ? quad : g_vs.Get(), 0, 0); g_ctx->PSSetShader(g_ps[ps].Get(), 0, 0); g_ctx->PSSetSamplers(0, 1, g_smp.GetAddressOf()); g_ctx->PSSetShaderResources(0, 1, srv.GetAddressOf()); g_ctx->Draw(quad ? 6 : 3, 0);
     ID3D11ShaderResourceView* nul = nullptr; g_ctx->PSSetShaderResources(0, 1, &nul); ID3D11RenderTargetView* nrt = nullptr; g_ctx->OMSetRenderTargets(1, &nrt, nullptr); return true;
 }
 // Intros and fades put a black sheet over everything. As a panel in the room that is only in the way: hidden while there is nothing on it.
@@ -296,7 +296,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID ending) {
     return TRUE;
 }
 // ---- controllers ----
-static XrActionSet g_set; static XrAction a_aim, a_grip, a_stick, a_trig, a_sq, a_click, a_b1, a_b2, a_menu, a_hap, a_rest, a_touch; static std::atomic<int> g_pulse[2]; static XrPath g_hand[2]; static XrSpace s_aim[2], s_grip[2]; static float g_in[48]; static bool g_recenter;
+static XrActionSet g_set; static XrAction a_aim, a_grip, a_stick, a_trig, a_sq, a_click, a_b1, a_b2, a_menu, a_hap, a_rest, a_touch; static std::atomic<int> g_pulse[2]; static XrPath g_hand[2]; static XrSpace s_aim[2], s_grip[2]; static float g_in[48]; static int g_recenter;
 static XrPath Pth(const std::string& s) { XrPath p = 0; xrStringToPath(g_inst, s.c_str(), &p); return p; }
 static void MakeAction(XrAction& a, XrActionType t, const char* n) { XrActionCreateInfo c{XR_TYPE_ACTION_CREATE_INFO}; c.actionType = t; strcpy_s(c.actionName, n); strcpy_s(c.localizedActionName, n); c.countSubactionPaths = 2; c.subactionPaths = g_hand; XRC(xrCreateAction(g_set, &c, &a)); }
 static void InitInput() {
@@ -365,8 +365,8 @@ API void guvr_pulse(int hand, float amp) {
 // left main hand: the two controllers trade places completely, the Menu button stays where it is (the right controller has none)
 API void guvr_lefty(int on) { g_lefty = on != 0; }
 API void guvr_input(float* o) { if (!g_lefty) { memcpy(o, g_in, sizeof g_in); return; } memcpy(o, g_in + 24, 24 * sizeof(float)); memcpy(o + 24, g_in, 24 * sizeof(float)); o[22] = g_in[22]; o[46] = g_in[46]; }
-// 1 = headset runtime moved its origin (Oculus button held): recenter; also after the session got the focus
-API int guvr_take_recenter() { bool r = g_recenter; g_recenter = false; return r; }
+// 1 = initial focus, 2 = runtime moved its origin. A fixed portal ignores initial focus.
+API int guvr_take_recenter() { int r = g_recenter; g_recenter = 0; return r; }
 API const wchar_t* guvr_root() { return g_shm ? g_shm->root : L""; }
 API const wchar_t* guvr_game() { return GameKey(); }
 // The profile of this game: games\\<exe name>.ini. Until early 1.32 each had a folder of its own: the newest one counts, wherever it lies. Same order as Profiles.Find in src/app/Profiles.cs.
@@ -620,7 +620,7 @@ static void PrepareViews(uni2vr::Prediction& prediction, bool fresh) {
 }
 
 void uni2vr::steam::Session::Views(const Identity&, Prediction& p, bool center) {
-    if (center) g_recenter = true;
+    if (center) g_recenter |= 2;
     if (p.render) for (int i = 0; i < 2; ++i) {
         const auto& view = p.eye[i];
         g_view[i].pose = XrPoseOf(view.pose);
@@ -651,8 +651,8 @@ bool OpenXRRuntime::Predict(const uni2vr::Identity&, uni2vr::Prediction& f, uni2
             if (g_sesState == XR_SESSION_STATE_READY) { XrSessionBeginInfo bi{XR_TYPE_SESSION_BEGIN_INFO}; bi.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO; g_running = xr.Check("xrBeginSession", xrBeginSession(g_ses, &bi)); }
             else if (g_sesState == XR_SESSION_STATE_STOPPING) { g_running = false; g_positions = false; f.discontinuity = true; xr.Check("xrEndSession", xrEndSession(g_ses)); }
             else if (g_sesState == XR_SESSION_STATE_EXITING || g_sesState == XR_SESSION_STATE_LOSS_PENDING) { xr.restart = true; return false; }
-            if (g_sesState == XR_SESSION_STATE_FOCUSED) { static bool first = true; if (first) g_recenter = true; first = false; }
-        } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) { Log("runtime recentered"); g_positions = false; f.discontinuity = true; g_recenter = true;
+            if (g_sesState == XR_SESSION_STATE_FOCUSED) { static bool first = true; if (first) g_recenter |= 1; first = false; }
+        } else if (e.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) { Log("runtime recentered"); g_positions = false; f.discontinuity = true; g_recenter |= 2;
         } else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) { xr.restart = true; return false; }
         if (xr.first.stage) { xr.restart = true; return false; }
         e = {XR_TYPE_EVENT_DATA_BUFFER};
@@ -726,6 +726,14 @@ API int guvr_room_tracking(int token) {
     const auto& p = t->prediction;
     return p.render && p.tracked && p.focused && !p.discontinuity;
 }
+// Producer only. -1: unavailable, 0: wait for tracking or shaders, 1: usable pair.
+API int guvr_portal_state(int token) {
+    const auto* ticket = g_frames.PreparingFrame(token);
+    if (!ticket || !ticket->prediction.render) return 0;
+    int state = g_postState;
+    if (state == 3 || (state == 2 && (!v_icon || !g_cb2))) return -1;
+    return state == 2 && ticket->prediction.tracked;
+}
 API void guvr_eye_size(int* w, int* h) { *w = g_ew; *h = g_eh; }
 // size of the pictures the headset gets, 1 = what it asks for
 API void guvr_out_scale(float s) { g_out = s < .3f ? .3f : s > 2 ? 2 : s; }
@@ -736,6 +744,7 @@ static std::atomic<float> g_curve{0}; API void guvr_curve(float r) { g_curve = r
 // time between two pictures of the headset in seconds, 0: unknown
 static std::atomic<float> g_period{0}; API float guvr_period() { return g_period; }
 // quads: UI and menu, each pos xyz, quat xyzw, width, height (metres, OpenXR axes). white: the panel once more on white ground.
+// [43] Stereo Portal reuses [1..24] for the full window, with [0] and history disabled.
 // more: [0] middle of the panel may go into the world, [1..12], [13..24] its centre, x and y axis as clip coordinates per eye, [25..32], [33..40] per eye: valid, rotation, position in the world
 static void* g_gui; API int guvr_gui(void* t) { g_gui = g_dev9 || g_postState != 2 ? nullptr : t; return g_gui != nullptr; }   // the old GUI of the next frame; 0: the panel needs it drawn in
 static void* g_mirror; API int guvr_mirror(void* t) { g_mirror = g_dev9 || g_postState != 2 ? nullptr : t; return g_mirror != nullptr; }   // a texture that gets the picture for the window on the desktop with the next frame; 0: not possible here
@@ -823,8 +832,10 @@ bool D3D11Graphics::Write(const uni2vr::Ticket& ticket, int i, uint32_t ix, uni2
     Target& t = g_tgt[i];
     if (i < 2) {
         auto& a = ticket.prediction.eye[i].fov; float tn[4] = {tanf(a.left), tanf(a.right), tanf(a.up), tanf(a.down)};
-        if (!BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn)) return false;
-        DrawIcon(t.rtv[ix].Get(), t.w, t.h, f.more + 1 + i * 12);
+        const bool portal = f.more[43] > .5f;
+        const float* quad = f.more + 1 + i * 12;
+        if (!BlitEye(f.tex[i].Get(), t.rtv[ix].Get(), t.w, t.h, i, f.more + 25 + i * 8, tn, portal ? quad : nullptr)) return false;
+        if (!portal) DrawIcon(t.rtv[ix].Get(), t.w, t.h, quad);
     } else {
         g_off = t.edge; bool ok = true;
         if (i == 2 && g_uiOk) DrawPanel(t.picV.Get(), t.w, t.h);
@@ -842,7 +853,7 @@ void D3D11Graphics::Finish(const uni2vr::Ticket& ticket, uni2vr::Layers& layers,
     auto& f = sources[ticket.id.Slot()];
     bool eyes = layers.Eyes(), menu = layers.ready[uni2vr::Menu];
     bool& ui = layers.ready[uni2vr::Hud];
-    if (eyes && f.mirror) DrawMirror(f.mirror.Get(), f.tex[0].Get(), ui, menu && d_on != 1 ? f.tex[3].Get() : nullptr);
+    if (eyes && f.mirror) DrawMirror(f.mirror.Get(), f.tex[0].Get(), ui, menu && d_on != 1 ? f.tex[3].Get() : nullptr, f.more[43] > .5f);
     if (ui && (PanelBlack(g_uiOk ? g_ui.t.Get() : f.tex[2].Get()) || g_hudOff)) ui = false;
 }
 

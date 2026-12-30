@@ -32,6 +32,28 @@ namespace GUVR
         static Vector3 Pos(float[] a, int o) { return new Vector3(a[o], a[o + 1], -a[o + 2]); }
         static Quaternion Rot(float[] a, int o) { return new Quaternion(-a[o], -a[o + 1], a[o + 2], a[o + 3]); }
 
+        public void Suspend()
+        {
+            Release();
+            Native.guvr_pad(unplugged ? 0 : 1, 0, 0, 0, 0, 0, 0, 0);
+            pressing = aClick = cursorOn0 = rayOn = false;
+            Aiming = Walking = padBusy = menuLong = false;
+            startPulse = lsPulse = 0;
+            shiftSince = -1;
+            heldAt = -1;
+        }
+
+        public void ChangeView()
+        {
+            Suspend();
+            Reset();
+            away = steady = false;
+            backTill = steadyWait = slip = 0;
+            mode = last = Mode.Pad;
+            newMode = true;
+            if (!Mouse.Desk) Mouse.Restore();
+        }
+
         public void Reset() { ResetTwoHand(); hasView = false; sx.Again(); sy.Again(); deadProof = 0; ResetLoop(); }
         public void UnlearnTurns() { cx.Forget(); cy.Forget(); sx.Forget(); sy.Forget(); }   // measured while the wrong direction was taken for up
         public void RemeasureAim() { cx.Forget(); cy.Forget(); sx.Forget(); sy.Forget(); stickAgain = false; Cfg.Set("StickDead", "0"); }
@@ -217,6 +239,19 @@ namespace GUVR
             return v[offset] > 1.5f;
         }
 
+        internal static Mode SelectMode(bool portal, int forced, bool menuOpen, bool aim)
+        {
+            if (forced == 1) return Mode.Menu;
+            if (forced == 2) return Mode.Pad;
+            if (menuOpen) return Mode.Menu;
+            return aim && !portal ? Mode.Aim : Mode.Pad;
+        }
+
+        internal static bool SuspendGameplay(bool portal, Mode mode)
+        {
+            return portal && mode != Mode.Menu;
+        }
+
         public void Update(bool haveWorld, Vector3 camPos, Quaternion camRot, float headYaw, float dt)
         {
             Native.guvr_input(v); RealPad(); if (!menu.open) WhoPlays(); bool seen = R(0) > .5f; if (seen) { handSeen = Time.unscaledTime; aimPos = Pos(v, 25); aimRot = Rot(v, 28); } handValid = seen || Time.unscaledTime - handSeen < 1; /* a hand out of sight for a moment is still there */
@@ -227,12 +262,21 @@ namespace GUVR
             if (!wasKeys && (padBusy || Mathf.Abs(L(17)) + Mathf.Abs(L(18)) > .35f)) UiProbe.padAt = Time.unscaledTime; WalksInMenu(haveWorld, Rig.Untilt * Feet(camPos), dt); if (mode == Mode.Menu) TurnsInMenu(haveWorld, camRot); AutoCursor(haveWorld, camRot, dt);
             string ptr = Cfg.S("Pointer", "auto").ToLower(); bool real = !haveWorld || Time.timeScale == 0f || ((Mouse.Visible || cursorGame) && !Mouse.Locked) || UiProbe.menu || rig.GameCursor; bool menuOpen = ptr == "always" || (ptr != "off" && MenuNow(real, haveWorld));
             string view = Cfg.S("View", "auto").ToLower(); bool fp = view == "first" || (view != "third" && firstPerson);
-            headAim = Cfg.S("Aim", "hand").ToLower() == "head"; Body.Ride(L(17) * L(17) + L(18) * L(18) < .02f, dt); bool eyes = rig.InBody && !Body.Riding; if (menuOpen && ptr != "always" && Talk(real, haveWorld, fp || eyes, dt)) menuOpen = false; steady = !fp && !eyes && !menuOpen && forced != 2 && SteadyNow(haveWorld, camRot, dt);
+            headAim = Cfg.S("Aim", "hand").ToLower() == "head"; Body.Ride(L(17) * L(17) + L(18) * L(18) < .02f, dt); bool eyes = rig.InBody && !Body.Riding; if (menuOpen && ptr != "always" && Talk(real, haveWorld, fp || eyes, dt)) menuOpen = false; steady = !rig.InPortal && !fp && !eyes && !menuOpen && forced != 2 && SteadyNow(haveWorld, camRot, dt);
             if (menuOpen && ptr == "auto" && PadPlays(haveWorld, !fp && !eyes)) menuOpen = false;
-            mode = forced == 1 ? Mode.Menu : forced == 2 ? Mode.Pad : menuOpen ? Mode.Menu : (fp || eyes || steady) && (handValid || headAim) ? Mode.Aim : Mode.Pad;
+            mode = SelectMode(rig.InPortal, forced, menuOpen, (fp || eyes || steady) && (handValid || headAim));
             if (mode != last && mode != Mode.Menu && !Mouse.Desk) Mouse.Restore(); /* back in the game: the mouse is locked again if the game wants that, else its own cursor would show while playing */
             if (mode != last) { if (last == Mode.Aim) { leftView = aimView; leftCamYaw = aimCamYaw; leftAt = camBefore; away = true; } if (mode == Mode.Aim) cy.Doubt(); if (mode == Mode.Aim && away) { away = false; backTill = Time.unscaledTime + 1.5f; } }
             if (mode != last) { Native.guvr_log("controls: " + mode + (forced > 0 ? " (forced)" : mode == Mode.Menu ? " (" + (ptr == "always" ? "always" : !haveWorld ? "no 3D camera" : Time.timeScale == 0 ? "paused" : UiProbe.menu ? UiProbe.flat + " + " + UiProbe.world.Count + " buttons" : rig.GameCursor ? "the game's own cursor" : "mouse free" + (Mouse.Visible ? " and visible" : "")) + ")" : steady ? " (third person)" : eyes ? " (eyes of the figure)" : "")); last = mode; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); ReleaseKeys(); ResetLoop(); Mouse.Restore(); newMode = true; startPulse = 0; if (plugState == 1 || plugState == 2) Plug(0, false, "gamepad is back, next try later"); }
+
+            // In the portal the game reads its own controls. Keep the raw
+            // tracked pointer for menus, but release simulated gameplay input.
+            if (SuspendGameplay(rig.InPortal, mode))
+            {
+                Suspend();
+                FollowGame(camRot);
+                return;
+            }
 
             // Native input already applies the main-hand swap. Grip positions are in tracking meters.
             bool twoHandReady = mode == Mode.Aim && haveWorld && !headAim && !steady && Time.timeScale > 0 && Cfg.B("TwoHandAim", false);
@@ -253,7 +297,7 @@ namespace GUVR
             cursorOn = false; yawOf = Rig.Yaw(camRot); PadUsed();
             if (mode == Mode.Menu)
             {
-                if (firstPerson && hasView && haveWorld) FollowTurns(camPos, camRot); else Follow(camRot, haveWorld); if (Mathf.Abs(lx) < .35f && Mathf.Abs(ly) < .35f) lx = ly = 0; /* stick drift would throw the game back into its gamepad menu */ else if (haveWorld && (firstPerson || rig.InBody) && Time.timeScale > 0) { Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y; } /* some games show their cursor while walking */
+                if (firstPerson && hasView && haveWorld) FollowTurns(camPos, camRot); else Follow(camRot, haveWorld); if (Mathf.Abs(lx) < .35f && Mathf.Abs(ly) < .35f) lx = ly = 0; /* stick drift would throw the game back into its gamepad menu */ else if (!rig.InPortal && haveWorld && (firstPerson || rig.InBody) && Time.timeScale > 0) { Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y; } /* some games show their cursor while walking */
                 rayOn = handValid; bool hit = handValid && rig.PointMouse(aimPos, aimRot, (click > .3f || aClick) && cursorOn0, out cursor); cursorOn = hit; cursorOn0 = hit; bool stays = PadStays(hit, cursor, click); bool down = false; if (hit) down = Press(click, ref cursor); else { pressing = aClick = false; heldAt = -1; aWas = R(20) > .5f; } Component over = hit && !rig.cursorInWorld ? UiProbe.At(cursor) : null; bool sure = UiProbe.Reads(over); if (sure && menuPad == 2 && !keys) try { UiProbe.Pick(over); } catch (Exception) { menuPad = -1; } /* this menu marks its choice only for the gamepad */ bool picked = hit && !sure && !keys && !rig.cursorInWorld && PadMenu(down, how);
                 if (picked) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (padClick) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); rx = ry = 0; }
                 else if (hit && !keys && how == "auto" && Native.guvr_pad_known() == 1 && !mouseGame && Mathf.Abs(L(17)) < .35f && Mathf.Abs(L(18)) < .35f && ownCursor.Steer(cursor, dt, out lx, out ly, out atCursor)) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (down && atCursor) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); }
@@ -268,7 +312,13 @@ namespace GUVR
                 Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y;   // always where the player looks
                 bool push = byStick && (raw ? Mathf.Abs(R(17)) + Mathf.Abs(R(18)) > .2f : Mathf.Abs(R(18)) > .8f); /* exercises like "look up" want the real stick, held */ if (aimHold || push) ResetLoop(); else AimLoop(camPos, camRot, dt, byStick, headYaw, lt, rt); if (push) { rx = raw ? R(17) : 0; ry = R(18); } else if (byStick) { rx = stickX; ry = stickY; } else if (how == "auto" && !steady) CheckPlug();
             }
-            else { if (haveWorld && !steady && !menuOpen && view == "auto") InPlace(camPos, camRot, rx, lx * lx + ly * ly < .03f, dt); if (!steady) { if (haveWorld) Slip(camRot, lx, ly, rx, headYaw, dt); Follow(camRot, haveWorld); } if (haveWorld) Figure(ref lx, ref ly, rx, Rig.Yaw(camRot), headYaw, dt); if ((keys || (haveWorld && how == "auto" && Deaf(Rig.Yaw(camRot), rx, dt))) && !km) { Native.guvr_mouse_move((int)(rx * Mathf.Abs(rx) * 1400 * dt), (int)(-ry * Mathf.Abs(ry) * 1000 * dt), 0); } }
+            else
+            {
+                if (haveWorld && !steady && !menuOpen && view == "auto") InPlace(camPos, camRot, rx, lx * lx + ly * ly < .03f, dt);
+                if (!steady) { if (haveWorld) Slip(camRot, lx, ly, rx, headYaw, dt); Follow(camRot, haveWorld); }
+                if (haveWorld) Figure(ref lx, ref ly, rx, Rig.Yaw(camRot), headYaw, dt);
+                if ((keys || (haveWorld && how == "auto" && Deaf(Rig.Yaw(camRot), rx, dt))) && !km) { Native.guvr_mouse_move((int)(rx * Mathf.Abs(rx) * 1400 * dt), (int)(-ry * Mathf.Abs(ry) * 1000 * dt), 0); }
+            }
 
             if (km) { if (!mapped) ReleaseKeys(); Mapped(onPointer, lx, ly, rx, ry, dt); padBusy = false; Native.guvr_pad(KeepPad ? 1 : 0, 0, 0, 0, 0, 0, 0, 0); return; }
             // The mouse cursor stays visible in the middle of the game and nothing looks like a menu: a game for mouse and keyboard (point and click, 2.5D). It would miss the stick of a gamepad, so walking goes as keys as well.

@@ -62,7 +62,7 @@ namespace GUVR
 
         void WalkRoom(int ms, int slot)
         {
-            if (roomscaleFailed || !Cfg.B("Roomscale", false) || Cfg.B("StereoPortal", false) || ms < 0 || !haveCenter || centerAt > 0 ||
+            if (roomscaleFailed || !Cfg.B("Roomscale", false) || InPortal || ms < 0 || !haveCenter || centerAt > 0 ||
                 ctl.menu.open || ctl.menu.frame == Time.frameCount || ctl.mode == Controls.Mode.Menu ||
                 UiProbe.menu || Time.timeScale <= 0 || !ctl.hasView || (!lockHorizon && ctl.mode != Controls.Mode.Aim))
             {
