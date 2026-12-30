@@ -38,7 +38,7 @@ static DXGI_FORMAT g_fpsFormat;
 template<class Write>
 static bool FpsReady(FrameResult& xr, Write write) {
     auto& v = g_fpsPending; for (int i = 0; i < 3; i++) { float x = g_fpsNow[i] - (i ? 0 : 1); v[i] = x < 0 ? -1 : (int)(x + .5f); } if (v[0] < 0) return false;
-    if (g_fpsBad || !g_sim && !g_headSpace) return false; Target& t = g_fpsT; auto& fmt = g_fpsFormat;
+    if (g_fpsBad || !g_sim && !g_useOpenVR && !g_headSpace) return false; Target& t = g_fpsT; auto& fmt = g_fpsFormat;
     if (t.img.empty()) { if (!MakeChain(xr, t, FpsPicW, FpsPicH, true, fmt)) { Log("fps display: not possible here"); DropChain(t); t = Target(); g_fpsBad = true; return false; } t.w = FpsPicW; t.h = FpsPicH; g_fpsWas[0] = -2; }
     if (!memcmp(v, g_fpsWas, sizeof v)) return true;
     // Even a cleanup release changes which image the compositor would use.
