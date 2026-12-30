@@ -16,7 +16,7 @@
 
 ## Features
 
-- **Flat Unity games**: Mono games from Unity 4.3 on, 64-bit IL2CPP games and [selected 32-bit IL2CPP games](#32-bit-il2cpp). Direct3D 11 and Direct3D 9. Direct3D 12 games are switched to Direct3D 11. Not every game works; rate how a game runs and note its problems under Diagnosis.
+- **Flat Unity games**: Mono games from Unity 4.3 on and 64-bit IL2CPP games, Direct3D 11 and Direct3D 9. Direct3D 12 games are switched to Direct3D 11. Not every game works; rate how a game runs and note its problems under Diagnosis.
 - **Stereo rendering through OpenXR**, with dynamic resolution, SMAA / SMAA Temporal and sharpening. For more FPS: foveated rendering (NVIDIA GTX 16 and RTX), occlusion culling, reduced shadows, skipping the unseen edge. The FPS display shows whether CPU or GPU is the limit.
 - **First person view** for third-person games, world scale (measured automatically), lock horizon, head bobbing off, automatic re-centering while you play.
 - **Motion controls**: aim with the hand or the head, the weapon follows the main hand, a crosshair where the shot lands, walk in head direction, snap or smooth turning.
@@ -33,6 +33,14 @@ In-game menu:
 ![In-game menu: weapon and crosshair](images/menu-weapon.png)
 ![In-game menu: controls](images/menu-controls.png)
 
+## 32-bit IL2CPP
+
+Use **Choose EXE** or **Start in VR** as usual. Uni2VR automatically selects the 32-bit runtime for Windows players built with Unity 2019.4 or 6000.0 (final and patch releases). Use Direct3D 11 and an OpenXR runtime with 32-bit support.
+
+The game must expose the IL2CPP runtime API and retain the required camera, rendering, UI and coroutine methods. If startup fails, the per-game log under `%LOCALAPPDATA%\Uni2VR\logs` identifies the missing method or failed check. Games that strip these methods cannot use this path. Direct Unity input, cursor and culling hooks are unavailable on 32-bit IL2CPP. Windows input and XInput remain available.
+
+The [player test](tests/il2cpp/README.md) covers a Unity 6000.0 Win32 player in headset simulation. Physical headset operation and the Unity 2019.4 player path still need testing.
+
 ## Use
 
 1. Download `Uni2VR.exe` from the [latest release](https://github.com/eiseneuter/uni2vr/releases/latest). No installation.
@@ -42,14 +50,6 @@ In-game menu:
 Settings, profiles and logs live in `%LOCALAPPDATA%\Uni2VR`. The `bin` folder there is only the unpacked runtime and is recreated on every start.
 
 Uni2VR stays out of games with anti-cheat protection and of games with their own VR support.
-
-### 32-bit IL2CPP
-
-Use **Choose EXE** or **Start in VR** as usual. Uni2VR automatically selects the 32-bit runtime for Windows players built with Unity 2019.4 or 6000.0 (final and patch releases). Use Direct3D 11 and an OpenXR runtime with 32-bit support.
-
-The game must expose the IL2CPP runtime API and retain the required camera, rendering, UI and coroutine methods. If startup fails, the per-game log under `%LOCALAPPDATA%\Uni2VR\logs` identifies the missing method or failed check. Games that strip these methods cannot use this path. Direct Unity input, cursor and culling hooks are unavailable on 32-bit IL2CPP. Windows input and XInput remain available.
-
-The [player test](tests/il2cpp/README.md) covers a Unity 6000.0 Win32 player in headset simulation. Physical headset operation and the Unity 2019.4 player path still need testing.
 
 ## Build
 
