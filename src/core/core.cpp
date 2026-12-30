@@ -19,6 +19,8 @@
 #include <openxr/openxr_platform.h>
 #include "frame.h"
 #include "xr_foveation.h"
+#include "depth_d3d11.h"
+#include "spacewarp.h"
 #include "../shared/ipc.h"
 #include "../../third_party/minhook/include/MinHook.h"
 using Microsoft::WRL::ComPtr;
@@ -48,19 +50,24 @@ static std::atomic<uint32_t> g_requestedFoveation{0};
 API void guvr_foveation_options(int gaze, int visibility) {
     g_requestedFoveation = (gaze ? foveation::Gaze : 0) | (visibility ? foveation::Visibility : 0);
 }
+static std::atomic<bool> g_depthRequested{false};
+API void guvr_depth_enable() { g_depthRequested = true; } // before the first poll
 struct PanelData { float quad[18], curve; bool live; };
 static PanelData g_panels[4];
 struct D3D11Graphics final : uni2vr::Graphics {
-    uint32_t Capabilities() const override {
-        return g_fovAvailable ? g_requestedFoveation.load() : 0;
-    }
     bool Attach(void* texture, const LUID* adapter);
     void Capture(int slot, void* left, void* right, void* ui, void* menu, void* white, const float* more);
-    bool Retire(Target& target);
+    uint32_t Capabilities() const override;
+    depth::Adapter depthPass;
+    depth::Capture& Depth(const uni2vr::Ticket& ticket) { return sources[ticket.id.Slot()].depth; }
+    bool SubmitDepth(const uni2vr::Ticket&, FrameResult&, depth::Submission&,
+                     XrCompositionLayerProjectionView (&)[2], XrCompositionLayerDepthInfoKHR (&)[2]);
+    bool Retire(bool& used);
     bool Bind(Target& target, const std::vector<ID3D11Texture2D*>& images, DXGI_FORMAT format, bool panel);
 private:
     struct Sources {
         ComPtr<ID3D11Texture2D> tex[5], gui, mirror;
+        depth::Capture depth;
         void* tex9[5];
         bool menu;
         float more[44];
@@ -83,9 +90,17 @@ struct TargetRuntime : uni2vr::Runtime {
 };
 struct OpenXRRuntime final : TargetRuntime {
     foveation::OpenXRFoveation shading;
-    uint32_t Capabilities() const override { return shading.Capabilities(); }
     bool CreateSession(float scale, const XrGraphicsRequirementsD3D11KHR& gr);
     void CloseSession();
+    depth::Extensions extensions;
+    depth::Submission submission;
+    depth::SpaceWarp warp;
+    depth::Motion motion{}; // empty unless a tested producer provides both released motion images
+    uint32_t Capabilities() const override {
+        if (!extensions.depth || submission.disabled) return shading.Capabilities();
+        return shading.Capabilities() | uni2vr::Depth | (extensions.warp && warp.width && warp.height ? uni2vr::Motion : 0);
+    }
+    void Cancel(const uni2vr::Ticket&) noexcept override { warp.previous = {}; motion = {}; }
     bool Predict(const uni2vr::Identity&, uni2vr::Prediction&, uni2vr::EyeExtras (&)[2], uint32_t) override;
     bool Begin(const uni2vr::Ticket&) override { return xr.Begin(g_ses); }
     bool End(const uni2vr::Ticket&, const uni2vr::Layers&) override;
@@ -150,11 +165,10 @@ static bool InitD3D() {
 // and every line crawls. So they are drawn in full size into a picture of our own (pic) and shrunk by us, with a good filter, to about the size they have in the headset (see FitPanel).
 // A clear edge all around, because nobody smooths the outline of such a panel. w, h: the drawn part without that edge; sw, sh: what the headset gets, with it.
 static const int PanelEdge = 12; static int g_off = 0;   // where in its target the picture starts while a panel is drawn
-bool D3D11Graphics::Retire(Target& t) {
-    t.rtv.clear(); t.img.clear(); t.simTex.Reset();
+bool D3D11Graphics::Retire(bool& used) {
     // The GPU may still be using the previous image, even after a release. On a stalled device
     // leave the handle to session teardown instead of destroying it under outstanding draws.
-    if (std::exchange(t.used, false)) {
+    if (std::exchange(used, false)) {
         D3D11_QUERY_DESC desc = {D3D11_QUERY_EVENT}; ComPtr<ID3D11Query> done;
         if (FAILED(g_dev->CreateQuery(&desc, &done))) { Log("could not check GPU completion"); return false; }
         g_ctx->End(done.Get()); g_ctx->Flush(); ULONGLONG start = GetTickCount64(); HRESULT hr;
@@ -163,11 +177,16 @@ bool D3D11Graphics::Retire(Target& t) {
     }
     return true;
 }
-static XrResult DropChain(Target& t) {
-    bool safe = g_d3d11.Retire(t);
-    XrSwapchain sc = t.sc; t.sc = XR_NULL_HANDLE;
+static XrResult DropSwapchain(XrSwapchain& handle, bool& used) {
+    bool safe = g_d3d11.Retire(used);
+    XrSwapchain sc = handle; handle = XR_NULL_HANDLE;
     if (!safe) return XR_ERROR_RUNTIME_FAILURE;
     return sc ? xrDestroySwapchain(sc) : XR_SUCCESS;
+}
+
+static XrResult DropChain(Target& t) {
+    t.rtv.clear(); t.img.clear(); t.simTex.Reset();
+    return DropSwapchain(t.sc, t.used);
 }
 
 bool D3D11Graphics::Bind(Target& t, const std::vector<ID3D11Texture2D*>& tex, DXGI_FORMAT fmt, bool panel) {
@@ -285,15 +304,28 @@ static void OtherRuntime() {
 static void ConnectOpenXR() {
     LookForRuntimes();
     if (!g_inst) {
-        XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO}; const char* ext[4] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME}; uint32_t en = 0; xrEnumerateInstanceExtensionProperties(nullptr, 0, &en, nullptr); std::vector<XrExtensionProperties> ep(en, {XR_TYPE_EXTENSION_PROPERTIES}); if (en) xrEnumerateInstanceExtensionProperties(nullptr, en, &en, ep.data()); g_round = false; for (auto& x : ep) if (!strcmp(x.extensionName, ext[1])) g_round = true; ci.enabledExtensionCount = g_round ? 2 : 1; ci.enabledExtensionNames = ext;
+        XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
+        const char* ext[6] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME};
+        uint32_t en = 0;
+        if (xrEnumerateInstanceExtensionProperties(nullptr, 0, &en, nullptr) != XR_SUCCESS) en = 0;
+        std::vector<XrExtensionProperties> ep(en, {XR_TYPE_EXTENSION_PROPERTIES});
+        if (en && xrEnumerateInstanceExtensionProperties(nullptr, en, &en, ep.data()) != XR_SUCCESS) ep.clear();
+        g_round = false;
+        for (auto& x : ep) if (!strcmp(x.extensionName, ext[1])) g_round = true;
+        ci.enabledExtensionCount = g_round ? 2 : 1; ci.enabledExtensionNames = ext;
         const uint32_t baseCount = ci.enabledExtensionCount;
         g_openxr.shading.Extensions(g_requestedFoveation, ep, ext, ci.enabledExtensionCount);
         strcpy_s(ci.applicationInfo.applicationName, "Uni2VR"); strcpy_s(ci.applicationInfo.engineName, "Unity"); ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-        XrInstance i = XR_NULL_HANDLE; XrResult r = xrCreateInstance(&ci, &i); static XrResult last = XR_SUCCESS;
+        // No tested Unity producer of per-eye RGB NDC motion and previous transforms.
+        g_openxr.extensions.Select(ep, g_depthRequested, false);
+        XrInstance i = XR_NULL_HANDLE;
+        XrResult r = g_openxr.extensions.CreateInstance(ext, ci.enabledExtensionCount, [&]{ return xrCreateInstance(&ci, &i); });
+        static XrResult last = XR_SUCCESS;
         if (XR_FAILED(r) && ci.enabledExtensionCount != baseCount) {
             g_openxr.shading.enabled = 0;
             ci.enabledExtensionCount = baseCount;
-            r = xrCreateInstance(&ci, &i);
+            g_openxr.extensions.Select(ep, g_depthRequested, false);
+            r = g_openxr.extensions.CreateInstance(ext, ci.enabledExtensionCount, [&]{ return xrCreateInstance(&ci, &i); });
         }
         if (XR_FAILED(r)) { if (r != last) Log("xrCreateInstance -> %d (no runtime/headset yet, retrying)", r); last = r; if (r == XR_ERROR_FILE_ACCESS_ERROR && runtime::SkipBrokenLayers([](const std::wstring& j) { Log("OpenXR add-on that cannot be loaded, off for this game: %ls", j.c_str()); })) { g_nextTry = 0; g_connecting = false; return; } if (g_noRuntime && sizeof(void*) == 4) { g_noRuntime = false; guvr_status("No OpenXR runtime for 32-bit games is set in Windows. Set your VR software as the OpenXR runtime again, or reinstall it."); } bool first = !g_onSecond; OtherRuntime(); if (first && g_onSecond) g_nextTry = 0; g_connecting = false; return; }
         g_inst = i; XrInstanceProperties p{XR_TYPE_INSTANCE_PROPERTIES}; xrGetInstanceProperties(i, &p); Log("OpenXR runtime: %s", p.runtimeName);
@@ -495,6 +527,7 @@ API int guvr_poll() {
 static void FpsDrop();
 void OpenXRRuntime::CloseSession() {
     shading.Drop();
+    submission = {}; extensions = {}; warp = {}; motion = {};
     g_set = XR_NULL_HANDLE;
     if (g_headSpace) xrDestroySpace(g_headSpace);
     if (g_space) xrDestroySpace(g_space);
@@ -513,11 +546,17 @@ static void DropSession() {
     // Release D3D references first. The session owns any remaining swapchain handles.
     for (auto& t : g_tgt) t = Target();
     FpsDrop();
+    g_d3d11.depthPass = {};
     if (!g_sim && !g_useOpenVR) g_openxr.CloseSession();
     g_nextTry = GetTickCount64() + 3000;
     g_state = g_steam.quitting ? Failed : g_sim ? Connected : Waiting;
 }
 
+uint32_t D3D11Graphics::Capabilities() const {
+    // Direct Unity depth only. There is no validated XYZ motion source.
+    const uint32_t shading = g_fovAvailable ? g_requestedFoveation.load() : 0;
+    return shading | (g_depthRequested && !g_dev9 && g_dev && g_vs && g_rs ? uni2vr::Depth : 0);
+}
 bool D3D11Graphics::Attach(void* tex, const LUID* adapter) {
     ID3D11Resource* res = nullptr; if (!tex) { Log("no texture"); return false; }
     if (FAILED(((IUnknown*)tex)->QueryInterface(IID_PPV_ARGS(&res)))) {
@@ -536,6 +575,7 @@ bool OpenXRRuntime::CreateSession(float scale, const XrGraphicsRequirementsD3D11
     Log("feature level 0x%x (runtime wants 0x%x)", g_dev->GetFeatureLevel(), gr.minFeatureLevel);
     XrGraphicsBindingD3D11KHR gb{XR_TYPE_GRAPHICS_BINDING_D3D11_KHR}; gb.device = g_dev.Get(); XrSessionCreateInfo ci{XR_TYPE_SESSION_CREATE_INFO, &gb}; ci.systemId = g_sys;
     if (XR_FAILED(XRC(xrCreateSession(g_inst, &ci, &g_ses)))) { if (other) guvr_status("NEED_GPU"); return false; }
+    warp.Start(extensions.warp, g_inst, g_sys);
     XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; rs.poseInReferenceSpace.orientation.w = 1; XRC(xrCreateReferenceSpace(g_ses, &rs, &g_space)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (XR_FAILED(xrCreateReferenceSpace(g_ses, &rs, &g_headSpace))) g_headSpace = XR_NULL_HANDLE;
     shading.InitMasks(g_inst);
     InitInput();
@@ -769,6 +809,17 @@ API int guvr_portal_state(int token) {
     if (state == 3 || (state == 2 && (!v_icon || !g_cb2))) return -1;
     return state == 2 && ticket->prediction.tracked;
 }
+API int guvr_depth_ticket(int token, depth::Id* id, int recentered) {
+    const auto* ticket = g_frames.PreparingFrame(token);
+    if (!ticket || !id || !depth::Eligible(*ticket)) return 0;
+    if (recentered) g_openxr.warp.previous = {};
+    *id = depth::IdOf(*ticket);
+    return 1;
+}
+API void guvr_depth_eye(int token, const depth::Eye* e) {
+    const auto* ticket = g_frames.PreparingFrame(token);
+    if (ticket && e && e->size == sizeof(*e) && e->version == 1) g_d3d11.Depth(*ticket).Set(*ticket, *e);
+}
 API void guvr_eye_size(int* w, int* h) { *w = g_ew; *h = g_eh; }
 // size of the pictures the headset gets, 1 = what it asks for
 API void guvr_out_scale(float s) { g_out = s < .3f ? .3f : s > 2 ? 2 : s; }
@@ -793,12 +844,19 @@ void D3D11Graphics::Capture(int slot, void* l, void* r, void* ui, void* menu, vo
     if (more) memcpy(f.more, more, sizeof f.more);
 }
 API void guvr_set_frame(int slot, void* l, void* r, void* ui, void* menu, void* white, const float* quads, const float* more) {
-    if (!g_frames.PreparingToken(slot)) return;
+    const auto* ticket = g_frames.PreparingFrame(slot);
+    if (!ticket) return;
     g_d3d11.Capture(slot, l, r, ui, menu, white, more);
     auto& panel = g_panels[slot & 3];
     panel.curve = g_curve; panel.live = g_live != 0;
     if (quads) memcpy(panel.quad, quads, sizeof panel.quad);
-    g_frames.Publish(slot);
+    if (ticket->capabilities & uni2vr::Depth) {
+        uni2vr::EyeExtras extras[2];
+        const uintptr_t colors[] = {uintptr_t(l), uintptr_t(r)};
+        // The portal composites a different frustum into the predicted eye.
+        depth::LateExtras(*ticket, g_d3d11.Depth(*ticket).eyes, colors, more && more[43] > .5f, extras);
+        g_frames.Publish(slot, extras);
+    } else g_frames.Publish(slot);
 }
 
 static void SetPeriod(float s) { g_period = s; }
@@ -911,6 +969,20 @@ bool Simulator::End(const uni2vr::Ticket& ticket, const uni2vr::Layers& layers) 
     return eyes;
 }
 
+bool D3D11Graphics::SubmitDepth(const uni2vr::Ticket& ticket, FrameResult& xr, depth::Submission& submission,
+                                XrCompositionLayerProjectionView (&views)[2], XrCompositionLayerDepthInfoKHR (&info)[2]) {
+    const auto& f = sources[ticket.id.Slot()];
+    if (!(ticket.extras[0].valid & ticket.extras[1].valid & uni2vr::Depth) || g_hole || g_aa >= 3 ||
+        !depthPass.Supports(g_dev.Get(), f.depth, f.tex[0].Get(), f.tex[1].Get())) return false;
+    if (!depthPass.always && !depthPass.Init(xr, g_dev.Get())) { submission.disabled = true; return false; }
+    const uintptr_t colors[] = {uintptr_t(f.tex[0].Get()), uintptr_t(f.tex[1].Get())};
+    return submission.Submit(xr, g_ses, g_dev.Get(), ticket, f.depth.eyes, colors, views, info,
+        [&](int i, ID3D11DepthStencilView* dst) {
+            return depthPass.Draw(g_dev.Get(), g_ctx.Get(), g_vs.Get(), g_rs.Get(),
+                                  f.depth.eyes[i], f.depth.source[i].Get(), dst);
+        }, DropSwapchain);
+}
+
 static void PanelQuads(const uni2vr::Ticket& ticket, XrCompositionLayerQuad* ql) {
     const auto& f = g_panels[ticket.id.Slot()];
     const auto& p = ticket.prediction;
@@ -940,6 +1012,17 @@ bool OpenXRRuntime::End(const uni2vr::Ticket& ticket, const uni2vr::Layers& laye
         pv[i].subImage.swapchain = g_tgt[i].sc;
         pv[i].subImage.imageRect = {{0, 0}, {g_tgt[i].w, g_tgt[i].h}};
     }
+    XrCompositionLayerDepthInfoKHR depthInfo[2]{};
+    bool withDepth = false;
+    if (eyes && (ticket.capabilities & uni2vr::Depth)) {
+        // Allocation of an optional swapchain can fail after the color images were released.
+        // Still close this begun frame once, with the original projection.
+        try { withDepth = g_d3d11.SubmitDepth(ticket, xr, submission, pv, depthInfo); }
+        catch (...) { xr.Issue("depth setup exception", -1); submission.disabled = true; }
+    }
+    XrCompositionLayerSpaceWarpInfoFB warpInfo[2]{};
+    if (withDepth && extensions.warp)
+        warp.Attach(ticket, motion, g_d3d11.Depth(ticket).eyes, pv, depthInfo, warpInfo);
     XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; pl.space = g_space; pl.viewCount = 2; pl.views = pv;
     XrCompositionLayerQuad ql[2]; PanelQuads(ticket, ql);
     const XrCompositionLayerBaseHeader* ly[16]; uint32_t n = 0; if (eyes) ly[n++] = (XrCompositionLayerBaseHeader*)&pl; XrCompositionLayerCylinderKHR cy{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR}; XrCompositionLayerQuad st[12];
@@ -950,7 +1033,17 @@ bool OpenXRRuntime::End(const uni2vr::Ticket& ticket, const uni2vr::Layers& laye
         else for (int k = 0; k < 12; k++) { auto& s = st[k] = q; float half = all / 24, a = (k + .5f) * 2 * half - all / 2, d = r * cosf(half); XrVector3f p = turn(d * sinf(a), -d * cosf(a)); s.pose.position = {c.x + p.x, c.y + p.y, c.z + p.z}; float sn = sinf(-a / 2), cs = cosf(a / 2); s.pose.orientation = {o.x * cs - o.z * sn, o.y * cs + o.w * sn, o.z * cs + o.x * sn, o.w * cs - o.y * sn}; s.size.width = 2 * r * sinf(half); int w = q.subImage.imageRect.extent.width / 12; s.subImage.imageRect = {{k * w, 0}, {w, q.subImage.imageRect.extent.height}}; ly[n++] = (XrCompositionLayerBaseHeader*)&s; }
     } else if (ui) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[0]; if (menu) ly[n++] = (XrCompositionLayerBaseHeader*)&ql[1]; XrCompositionLayerQuad fq; if (fps) { FpsLayer(fq); ly[n++] = (XrCompositionLayerBaseHeader*)&fq; }
     XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO}; ei.displayTime = p.time; ei.environmentBlendMode = g_blend; ei.layerCount = n; ei.layers = ly; RMark("handing over to the headset");
-    return xr.End(g_ses, ei);
+    bool accepted = xr.End(g_ses, ei);
+    if (extensions.warp) {
+        warp.Complete(accepted && withDepth, depth::IdOf(ticket), motion, g_d3d11.Depth(ticket).eyes);
+        motion = {};
+    }
+    if (withDepth && !accepted) submission.disabled = true; // no second end
+    if (withDepth && accepted && !submission.reported) {
+        submission.reported = true;
+        Log("first stereo frame accepted with depth, %dx%d", g_tgt[0].w, g_tgt[0].h);
+    }
+    return accepted;
 }
 static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
     if (slot >= 64 && slot <= 66) { if (slot & 2) { FillGrounds(); return; } g_scrPhase = slot & 1; g_scrAsked = true; return; }   // the window was given its ground for this frame

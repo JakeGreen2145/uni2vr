@@ -103,7 +103,7 @@ namespace GUVR
     {
         Camera c; void Awake() { c = GetComponent<Camera>(); }
         void OnPreCull() { if (Rig.I == null) return; Rig.I.KeepProjection(c); Rig.I.SeenRendering(c); Effects.KeepDepth(c); }
-        void OnPreRender() { if (Rig.I != null) Rig.I.KeepProjection(c); }
+        void OnPreRender() { if (Rig.I != null) Rig.I.KeepProjection(c, true); }
     }
 #endif
     static class Cfg
@@ -199,6 +199,7 @@ namespace GUVR
             if (Cfg.B("RescueTest", false)) Bare.TestRescue();
 #endif
             string dx = SystemInfo.graphicsDeviceVersion; Dx11 = dx.StartsWith("Direct3D 11"); { /* Unity 5.5 and later keep depth reversed on Direct3D 11: near planes close to the eye cost no precision there */ string[] ver = Application.unityVersion.Split('.'); int ma = 0, mi = 0; if (ver.Length > 1) { int.TryParse(ver[0], out ma); int.TryParse(ver[1], out mi); } RevZ = Dx11 && (ma > 5 || ma == 5 && mi >= 5); } if (!Dx11 && !dx.StartsWith("Direct3D 9")) { Native.guvr_log("needs Direct3D 11 or 9"); Native.guvr_status("NEED_D3D11"); return; }
+            EyeDepth.Enable();
             if (!Dx11 && Native.guvr_was_early() == 0 && Cfg.B("Early9", true)) { Native.guvr_log("Direct3D 9: Uni2VR has to be there from the start"); Native.guvr_status("NEED_EARLY"); return; }
             try { InputTable.Load(); } catch (Exception e) { Native.guvr_log("input table: " + e.Message); }
             try { Native.guvr_pad_init(Handle(typeof(Input))); } catch (Exception e) { Native.guvr_log("gamepad: " + e.Message); }
@@ -449,6 +450,7 @@ namespace GUVR
                     string dbg = Cfg.S("Debug", "0"); if (dbg != "0" && Bare.AnyKeyDown) foreach (KeyCode k in new KeyCode[] { KeyCode.Return, KeyCode.Space, KeyCode.Escape, KeyCode.E, KeyCode.Mouse0, KeyCode.Mouse1, KeyCode.JoystickButton0, KeyCode.JoystickButton7 }) if (Input.GetKeyDown(k)) Log("game sees " + k + (k == KeyCode.Mouse0 ? " at " + Input.mousePosition : "")); if (dbg != "0" && (dbg == "2" || Time.unscaledTime > nextDebug)) { nextDebug = Time.unscaledTime + .5f; Log(ctl.Debug() + (w3 ? " pos " + world[ms].pos.Txt("F2") + " cam " + world[ms].real.Txt("F2") : "") + " W=" + KeyHeld(KeyCode.W) + " Up=" + KeyHeld(KeyCode.UpArrow) + (Mouse.Locked ? " locked" : " free")); }
                     if (!InPortal) UpdateHandContact(ms);
                     Gm.Mark("us: aim, ui"); Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
+                    depthPass.Begin(slot);
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); LookForFilm(); if (!OnScreen) Pixels.Away(uiCam, canvases); bool uiLast = w3 && Quality.Hd && byHand.Count == 0 && Fixes.On(Fix.UiLast); Gm.Mark("us: render ui"); if (!uiLast) RenderUi(); Gm.Mark("us: before eyes");
                     Native.guvr_panel(ctl.cursorOn && !cursorInWorld ? 8 : 0); Native.guvr_curve(PanelRadius()); Native.guvr_hud_live(folLive && folOn && !HudInWorld ? 1 : 0);
                     Native.guvr_cull(0, null, 0, 0, null, 0); CullingOff(); Effects.BeforeEyes(); if (w3) { Twins.Look(world[ms].cam, world[ms].real, world[ms].rot, world[ms].fov); Domes.Look(world[ms].real); } Pinned.Begin(); foreach (Shot q in world) if (!q.over) Pinned.Set(q.cam, q.real, q.rot, q.pos, Anchor(q), q.fov, ctl.mode == Controls.Mode.Menu, worldScale); ByHand(uiRT); bool noHud = HudOff(w3, w3 ? world[ms].real : Vector3.zero); Native.guvr_hud_off(noHud ? 1 : 0); HudHide.Look(noHud, world, w3 ? world[ms].cam : null, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, worldScale); drawnBy.Clear(); foreach (Shot q in world) if (q.cam != null) drawnBy.Add(q.cam); try { TwoSizes.Before(drawnBy); Pinned.On(); HudHide.On(); if (w3 && !InPortal && !Tilted) Billboards.On(ToWorld(Head()), mainYaw); FarOut(ms); Gm.Mark("drawing the left eye"); RenderEye(0); ByHand(uiWT); Gm.Mark("drawing the right eye"); if (Quality.Hd) Hdrp.Again(); RenderEye(1); if (uiLast) { Gm.Mark("panel"); Pinned.Off(); RenderUi(); } /* in HDRP the first camera of a frame decides about the light of the sky, and the panel has no sky */ Gm.Mark("Uni2VR"); } finally { TwoSizes.After(); Effects.AfterEyes(); FarBack(); ByHand(null); HudHide.Off(); Pinned.Off(); Billboards.Off(); Domes.Off(); } Body.Show(); if (!InPortal) { FovWide(ms); WideCulling(ms); } Entry.Keep();
@@ -617,6 +619,7 @@ namespace GUVR
         {
             ResetHandContact();
             ctl.ResetTwoHand();
+            depthPass.recentered = true;
             roomscale.Reset();
             ctl.NoSlip();
             if (InPortal)
@@ -1048,7 +1051,13 @@ namespace GUVR
 #else
         static void Hook(Camera c) { MonoBehaviour[] m = c.GetComponents<MonoBehaviour>(); if (m.Length > 0 && m[m.Length - 1] is CamHook) return; CamHook h = c.GetComponent<CamHook>(); if (h != null) Destroy(h); c.gameObject.AddComponent<CamHook>(); }
 #endif
-        Camera eyeCam; Matrix4x4 eyeProj; public void KeepProjection(Camera c) { if (rendering && c == eyeCam) Project(c, eyeProj); }
+        Camera eyeCam; Matrix4x4 eyeProj; readonly EyeDepth depthPass = new EyeDepth();
+        public void KeepProjection(Camera c, bool beforeRender = false)
+        {
+            if (!rendering || c != eyeCam) return;
+            Project(c, eyeProj);
+            if (beforeRender) depthPass.BeforeRender(c);
+        }
         // A camera the game draws by hand while the eye is drawn (outlines of things to use, masks, the sky into a picture), standing where the game's camera stands: its picture is laid over
         // the eye's picture, so it has to be taken from the eye, with the eye's lens. Otherwise outlines sit beside the things. Right after the eye it is back where it was.
         struct Fit { public Camera c; public Vector3 lp; public Quaternion lr; } readonly List<Fit> fits = new List<Fit>(); readonly List<Camera> fitSaid = new List<Camera>(); int eyeNow; Vector3 shotReal; Quaternion shotRot;
@@ -1599,7 +1608,11 @@ namespace GUVR
                             if (flatParent) { t.SetParent(null, false); t.localScale = Vector3.one; }
                             /* uneven scale would shear the weapon as the head turns */ if ((Mathf.Abs(ls.x - ls.y) > 0.001f || Mathf.Abs(ls.x - ls.z) > 0.001f) && Fixes.On(Fix.EvenCameraScale)) t.localScale = new Vector3(ls.x, ls.x, ls.x);
                             t.position = s.pos + anchor * hp * (msx >= 0 ? Follows(s, world[msx]) : 1); t.rotation = anchor * hr; StackedOn(i, hp, hr); PlaceChildren(t); s.cam.rect = new Rect(0, 0, 1, 1);
-                            s.cam.targetTexture = to; Lens(s.cam, i); s.cam.nearClipPlane = Near(near, s.cam.farClipPlane); Bare.Occlusion(s.cam, occ && Cfg.B("OcclusionCulling", false)); eyeProj = Projection(i, s.cam.nearClipPlane, s.cam.farClipPlane); eyeCam = s.cam; eyeNow = i; shotReal = s.real; shotRot = s.rot; Project(s.cam, eyeProj); OldGui.Pause(s.cam); Bare.Render(s.cam); if (trace && i == 1) Trace(s.cam);
+                            s.cam.targetTexture = to; Lens(s.cam, i); s.cam.nearClipPlane = Near(near, s.cam.farClipPlane); Bare.Occlusion(s.cam, occ && Cfg.B("OcclusionCulling", false)); eyeProj = Projection(i, s.cam.nearClipPlane, s.cam.farClipPlane); eyeCam = s.cam; eyeNow = i; shotReal = s.real; shotRot = s.rot; Project(s.cam, eyeProj); OldGui.Pause(s.cam);
+                            if (!InPortal && msx == 0 && world.Count == 1 && to == eye[i] && !taa && jx == 0 && jy == 0)
+                                depthPass.Render(s.cam, to, eyePtr[i], i, f, eyeProj, worldScale);
+                            else Bare.Render(s.cam);
+                            if (trace && i == 1) Trace(s.cam);
                         }
                         finally { rendering = false; FitsBack(); OldGui.Resume(); s.cam.targetTexture = s.rt; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.nearClipPlane = near; Bare.Occlusion(s.cam, occ); s.cam.rect = s.rect; if (flatParent) { t.SetParent(up, false); t.SetSiblingIndex(place); } t.localScale = ls; ReleaseChildren(); StackedOff(); t.localPosition = s.lp; t.localRotation = s.lr; }
                         if (n == aimShot) { aimEyePos = s.pos + anchor * hp; aimEyeRot = anchor * hr; }
