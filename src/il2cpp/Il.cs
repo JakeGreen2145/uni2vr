@@ -174,13 +174,13 @@ namespace GUVR
             if (o == IntPtr.Zero) return false; IntPtr k = Il.il2cpp_object_get_class(o); if (k == Il.Class("System.String")) { s[0] = (ulong)Il.il2cpp_string_chars(o); s[1] = (ulong)Il.il2cpp_string_length(o); return true; }
             if (Il.il2cpp_class_get_rank(k) == 0 || !Il.il2cpp_class_is_valuetype(Il.il2cpp_class_get_element_class(k))) return false; s[0] = (ulong)o + Il.ArrayData; s[1] = Il.il2cpp_array_length(o); return true;
         }
-        // ret: 0 nothing or number, 1 floating, 2 object, 3 structure written to 'to'
+        // ret: 0 nothing or number, 1 floating, 2 object, 3 structure written to 'to', 4 list of objects. The engine of Unity 6 hands over an object as a handle, but a list as it is: a list taken for a handle reads foreign memory
         ulong Call(IntPtr self, int ret, void* to, int size, A* a, int n)
         {
             if (!Ok) throw new MissingMethodException(type + "." + name);
             if (method != IntPtr.Zero)
             {
-                void** p = stackalloc void*[n + 1]; for (int i = 0; i < n; i++) p[i] = a[i].k == 0 ? &a[i].v : (void*)a[i].v; IntPtr r = Il.Invoke(method, self, p); if (r == IntPtr.Zero || ret == 2) return (ulong)r; byte* u = (byte*)Il.il2cpp_object_unbox(r);
+                void** p = stackalloc void*[n + 1]; for (int i = 0; i < n; i++) p[i] = a[i].k == 0 ? &a[i].v : (void*)a[i].v; IntPtr r = Il.Invoke(method, self, p); if (r == IntPtr.Zero || ret == 2 || ret == 4) return (ulong)r; byte* u = (byte*)Il.il2cpp_object_unbox(r);
                 if (ret == 3) { Buffer.MemoryCopy(u, to, size, size); return 0; } switch (Il.il2cpp_class_value_size(Il.il2cpp_object_get_class(r), IntPtr.Zero)) { case 1: return *u; case 2: return *(ushort*)u; case 4: return (ulong)*(int*)u; default: return *(ulong*)u; }
             }
             ulong* q = stackalloc ulong[16]; int c = 0; if (self != IntPtr.Zero) q[c++] = Obj((ulong)self); bool span = Il.Direct && injected; ulong* s = stackalloc ulong[2 * n + 2];
@@ -196,6 +196,7 @@ namespace GUVR
         public IntPtr P(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { IntPtr r = (IntPtr)(long)Go(GObj.Live(self), 0, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return r; }
         public float F(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { uint r = (uint)Go(GObj.Live(self), 1, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return *(float*)&r; }
         public IntPtr O(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { IntPtr r = (IntPtr)(long)Go(GObj.Live(self), 2, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return r; }
+        public IntPtr L(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { IntPtr r = (IntPtr)(long)Go(GObj.Live(self), 4, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); return r; }
         public T S<T>(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) where T : unmanaged { T t = default(T); Go(GObj.Live(self), 3, &t, sizeof(T), a, b, c, d, e, f); GC.KeepAlive(self); return t; }
         // Unity 2023 and later return strings and objects of engine functions in other ways: only the managed method is safe then
         public string Text(GObj self = null)
