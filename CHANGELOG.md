@@ -1,6 +1,7 @@
 ## Uni2VR Rudolf (1.32) – changes since Mingo (1.16)
 
 **New**
+- Uni2VR has its own icon.
 - The filter box understands Ctrl + Backspace.
 - The star at the top of the profile list keeps the favorites on top, with every sorting.
 - A Buy me a coffee button at the top of the window.
