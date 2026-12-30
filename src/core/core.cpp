@@ -676,6 +676,13 @@ API int guvr_begin_frame(float* out) {
     *out = f.render ? 1.f : 0.f;
     return g_lastToken;
 }
+// Cached poses may be drawn. Locomotion needs fresh tracking and focus on this prediction.
+API int guvr_room_tracking(int token) {
+    const auto* t = g_frames.PreparingFrame(token);
+    if (!t) return 0;
+    const auto& p = t->prediction;
+    return p.render && p.tracked && p.focused && !p.discontinuity;
+}
 API void guvr_eye_size(int* w, int* h) { *w = g_ew; *h = g_eh; }
 // size of the pictures the headset gets, 1 = what it asks for
 API void guvr_out_scale(float s) { g_out = s < .3f ? .3f : s > 2 ? 2 : s; }

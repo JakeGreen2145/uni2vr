@@ -24,6 +24,7 @@ namespace GUVR
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_poll(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_load([In, Out] float[] o); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_fps(float fps, float cpu, float gpu); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_foveate(int w, int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_create_session(IntPtr tex, float scale, out int w, out int h);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_begin_frame([In, Out] float[] f);
+        [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_room_tracking(int slot);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_set_frame(int slot, IntPtr l, IntPtr r, IntPtr ui, IntPtr menu, IntPtr white, float[] quads, float[] more);
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern void guvr_quit();
         [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern float guvr_memory(); [DllImport(D, CallingConvention = CallingConvention.Cdecl)] public static extern int guvr_tiny9();
@@ -355,10 +356,12 @@ namespace GUVR
         void Frame()
         {
             Hitches(); late = false; ResumeFlat(); SkinBack(); FovBack(); int state = GameVr.Gone() ? Native.guvr_poll() : 0;
+            if (state != 2) roomscale.Reset();
             if (state == 1 && !Setup()) { UiHome(); return; }
             if (state == 0 || state == 3) { ResetHandContact(); ctl.ResetTwoHand(); UiHome(); if (ready) { ready = false; RestoreCanvases(); Veil.Restore(); Native.guvr_status("Headset disconnected, waiting"); } return; }
             Effects.FrameLimits();
-            int slot = Native.guvr_begin_frame(f); if (slot == -2) { if (lastSlot >= 0) Native.Submit(renderEvent, lastSlot); return; } if (slot >= 0) lastSlot = slot;
+            int slot = Native.guvr_begin_frame(f); if (slot < 0 || f[22] <= .5f) roomscale.Reset();
+            if (slot == -2) { if (lastSlot >= 0) Native.Submit(renderEvent, lastSlot); return; } if (slot >= 0) lastSlot = slot;
             if (slot < 0) { ResetHandContact(); ctl.ResetTwoHand(); UiHome(); return; } { int ew, eh; Native.guvr_eye_size(out ew, out eh); if (ew > 0 && (ew != baseW || eh != baseH)) { baseW = ew; baseH = eh; MakeEyes(); } }
             IntPtr l = IntPtr.Zero, r = IntPtr.Zero, u = IntPtr.Zero, mn = IntPtr.Zero, uw = IntPtr.Zero; float[] quad = null;
             try
@@ -368,7 +371,9 @@ namespace GUVR
                     if (Native.guvr_take_recenter() != 0) { ctl.ResetTwoHand(); centerAt = Time.unscaledTime + 0.7f; }   // headset put on, or recentered with the Oculus button
                     Count(); if (centerAt > 0 && Time.unscaledTime > centerAt) { centerAt = 0; haveCenter = false; } if (!haveCenter) { Recenter(); if (ctl.menu.open) ctl.menu.Place(); } CheckEyes(); Settle(); Cfg.FlushLater(); RunJobs();
                     Gm.Mark("us: collect"); Collect(); int ms = MainShot(); bool w3 = ms >= 0; if (w3 && main != world[ms].cam) { main = world[ms].cam; ResetHandContact(); ctl.Reset(); sameView = 0; foreach (Job j in jobs) j.next = 0; burst = true; Slow.Forget(); crossAll = null; Person(); }
-                    Level(w3); mainYaw = w3 ? Yaw(world[ms].rot) : 0; AutoMid(ms, Time.unscaledDeltaTime); if (!ctl.firstPerson && ms >= 0) Body.Watch(ctl.Walking, world[ms].real, Time.unscaledDeltaTime); Gm.Mark("us: controls"); ctl.Update(w3, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, ctl.viewYaw + Mathf.DeltaAngle(centerYaw, RoomYaw(HeadRot(0))), Time.unscaledDeltaTime); Lean(w3, w3 ? world[ms].rot : Quaternion.identity, Time.unscaledDeltaTime); NewInput.Frame(); NewInput.Watch(); NewInput.List(); Rewired.Frame(); FollowHud(); Ears.Place(ms < 0 ? Vector3.zero : bodyOn ? world[ms].pos : world[ms].real, Room() * (Head() - center) * worldScale, ToWorld(HeadRot(0)), bodyOn);
+                    Level(w3); mainYaw = w3 ? Yaw(world[ms].rot) : 0; AutoMid(ms, Time.unscaledDeltaTime); if (!ctl.firstPerson && ms >= 0) Body.Watch(ctl.Walking, world[ms].real, Time.unscaledDeltaTime); Gm.Mark("us: controls"); ctl.Update(w3, w3 ? world[ms].real : Vector3.zero, w3 ? world[ms].rot : Quaternion.identity, ctl.viewYaw + Mathf.DeltaAngle(centerYaw, RoomYaw(HeadRot(0))), Time.unscaledDeltaTime); Lean(w3, w3 ? world[ms].rot : Quaternion.identity, Time.unscaledDeltaTime);
+                    WalkRoom(ms, slot);
+                    NewInput.Frame(); NewInput.Watch(); NewInput.List(); Rewired.Frame(); FollowHud(); Ears.Place(ms < 0 ? Vector3.zero : bodyOn ? world[ms].pos : world[ms].real, Room() * (Head() - center) * worldScale, ToWorld(HeadRot(0)), bodyOn);
                     string dbg = Cfg.S("Debug", "0"); if (dbg != "0" && Bare.AnyKeyDown) foreach (KeyCode k in new KeyCode[] { KeyCode.Return, KeyCode.Space, KeyCode.Escape, KeyCode.E, KeyCode.Mouse0, KeyCode.Mouse1, KeyCode.JoystickButton0, KeyCode.JoystickButton7 }) if (Input.GetKeyDown(k)) Log("game sees " + k + (k == KeyCode.Mouse0 ? " at " + Input.mousePosition : "")); if (dbg != "0" && (dbg == "2" || Time.unscaledTime > nextDebug)) { nextDebug = Time.unscaledTime + .5f; Log(ctl.Debug() + (w3 ? " pos " + world[ms].pos.Txt("F2") + " cam " + world[ms].real.Txt("F2") : "") + " W=" + KeyHeld(KeyCode.W) + " Up=" + KeyHeld(KeyCode.UpArrow) + (Mouse.Locked ? " locked" : " free")); }
                     UpdateHandContact(ms);
                     Gm.Mark("us: aim, ui"); Aim(); HideUi(); NoScreen(); Alive(eye[0], ref eyePtr[0]); Alive(eye[1], ref eyePtr[1]); Alive(uiRT, ref uiPtr); Alive(uiWT, ref uiWPtr); Jitter();
@@ -516,7 +521,7 @@ namespace GUVR
         }
         float centerAt, mainYaw;
         public Vector3 Head() { return (HeadPos(0) + HeadPos(1)) * .5f; } public float LookYaw { get { return Yaw(ToWorld(HeadRot(0))); } } public Camera Main { get { return main; } } public float HeadYaw() { return RoomYaw(HeadRot(0)); } public Quaternion HeadTurn() { return HeadRot(0); } public Quaternion EyeTurn() { return ToWorld(HeadRot(0)); }
-        public void Recenter() { ResetHandContact(); ctl.ResetTwoHand(); ctl.NoSlip(); center = Straight(); centerYaw = RoomYaw(HeadRot(0)); uiCenter = center; haveCenter = true; }
+        public void Recenter() { ResetHandContact(); ctl.ResetTwoHand(); roomscale.Reset(); ctl.NoSlip(); center = Straight(); centerYaw = RoomYaw(HeadRot(0)); uiCenter = center; haveCenter = true; }
         // Where the eyes are once the player looks straight ahead: looking down carries them forward and down about the neck. Centring on that would leave them beside the place set for the camera as soon as the
         // player looks up again. Whoever lies on their back and looks up has no straight ahead, there the eyes count as they are.
         Vector3 Straight()
@@ -540,7 +545,7 @@ namespace GUVR
         }
         readonly AutoCenter mid = new AutoCenter(); float midGone, midYaw, midLog; Vector3 midAt; void AutoMid(int ms, float dt)
         {
-            if (!haveCenter || !Fixes.On(Fix.AutoCenter)) { mid.Reset(); midGone = 0; return; } if (ms < 0) midGone += dt;
+            if (roomscale.Active || !haveCenter || !Fixes.On(Fix.AutoCenter)) { mid.Reset(); midGone = 0; return; } if (ms < 0) midGone += dt;
             bool aim = ctl.mode == Controls.Mode.Aim, free = aim && ctl.firstPerson && ctl.hasView && lean == 0; float y = free ? ctl.viewYaw : mainYaw, d = Mathf.DeltaAngle(midYaw, y); Vector3 at = ms < 0 ? midAt : world[ms].real; float way = (at - midAt).magnitude / Mathf.Max(worldScale, .01f); midYaw = y; midAt = at;
             Vector3 h = Straight(); float hy = RoomYaw(HeadRot(0)); if (ms >= 0 && midGone > 1 && !ctl.menu.open && mid.Off(h, hy, center, centerYaw)) { Log("auto re-center: new scene, " + (h - center).Txt("F2") + " m, " + Mathf.DeltaAngle(centerYaw, hy).Txt("F0") + " degrees"); Recenter(); mid.Reset(); } if (ms >= 0) midGone = 0;
             bool play = ms >= 0 && !ctl.menu.open && ctl.mode != Controls.Mode.Menu && Time.timeScale > 0, moving = play && (way > .3f * dt && way < 1 || Mathf.Abs(d) > 15 * dt && Mathf.Abs(d) < 25);

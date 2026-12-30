@@ -111,6 +111,8 @@ namespace UnityEngine
     public class GameObject : Object
     {
         static readonly Fn fCtor = new Fn("GameObject", ".ctor", 1, "Internal_CreateGameObject"), fTag = new Fn("GameObject", "get_tag", 0), fLayer = new Fn("GameObject", "get_layer", 0), fSelf = new Fn("GameObject", "get_activeSelf", 0), fIn = new Fn("GameObject", "get_activeInHierarchy", 0), fTr = new Fn("GameObject", "get_transform", 0), fGet = new Fn("GameObject", "GetComponent(Type)", 1), fAll = new Fn("GameObject", "GetComponentsInternal", 6), fAdd = new Fn("GameObject", "AddComponent(Type)", 1, "Internal_AddComponentWithType");
+        static readonly Fn tagged = new Fn("GameObject", "FindGameObjectsWithTag(String)", 1, "-");
+        public static GameObject[] FindGameObjectsWithTag(string tag) { return tagged.Managed ? Wrap.List<GameObject>(tagged.O(null, A.O(Il.New(tag)))) : new GameObject[0]; }
         GameObject() { } public GameObject(string n) { Take(Il.il2cpp_object_new(Il.Class("UnityEngine.GameObject"))); fCtor.V(this, A.O(Il.New(n))); }
         public string tag { get { return fTag.Text(this) ?? ""; } } public int layer { get { return fLayer.I(this); } } public bool activeSelf { get { return fSelf.B(this); } } public bool activeInHierarchy { get { return fIn.B(this); } } public Transform transform { get { return Wrap.As<Transform>(fTr.O(this)); } }
         public Component GetComponent(Type t) { IntPtr k = Il.TypeObject(Ty.Klass(t)); return k == IntPtr.Zero ? null : Wrap.As<Component>(fGet.O(this, A.O(k))); } internal T[] Get<T>(Type t, bool deep, bool inactive, bool up) where T : Component { IntPtr k = Il.TypeObject(Ty.Klass(t)); return k == IntPtr.Zero ? new T[0] : Wrap.List<T>(fAll.O(this, A.O(k), A.B(false), A.B(deep), A.B(inactive), A.B(up), A.O(IntPtr.Zero))); }
@@ -157,7 +159,19 @@ namespace UnityEngine
     public class CanvasGroup : Behaviour { static Fn N(string n) { return new Fn("CanvasGroup", n, 0); } static readonly Fn b = N("get_blocksRaycasts"), i = N("get_ignoreParentGroups"), n = N("get_interactable"), a = N("get_alpha"); public bool blocksRaycasts { get { return b.B(this); } } public bool ignoreParentGroups { get { return i.B(this); } } public bool interactable { get { return n.B(this); } } public float alpha { get { return a.F(this); } } }
     public unsafe class CanvasRenderer : Component { static readonly Fn g = new Fn("CanvasRenderer", "GetColor", 0), s = new Fn("CanvasRenderer", "SetColor", 1); public float GetAlpha() { return g.S<Color>(this).a; } public void SetAlpha(float a) { Color c = g.S<Color>(this); c.a = a; s.V(this, A.S(&c)); } }
     public class Collider : Component { static Fn N(string n) { return new Fn("Collider", n, 0); } static readonly Fn e = N("get_enabled"), t = N("get_isTrigger"), b = N("get_bounds"), body = N("get_attachedRigidbody"); public Rigidbody attachedRigidbody { get { return Wrap.As<Rigidbody>(body.O(this)); } } public bool enabled { get { return e.B(this); } } public bool isTrigger { get { return t.B(this); } } public Bounds bounds { get { return b.S<Bounds>(this); } } }
-    public class CapsuleCollider : Collider { } public class TerrainCollider : Collider { } public class CharacterController : Collider { static readonly Fn g = new Fn("CharacterController", "get_isGrounded", 0); public bool isGrounded { get { return g.B(this); } } } public unsafe class Rigidbody : Component { static readonly Fn u = new Fn("Rigidbody", "get_useGravity", 0); public bool useGravity { get { return !u.Ok || u.B(this); } } static readonly Fn s = new Fn("Rigidbody", "set_rotation", 1), k = new Fn("Rigidbody", "get_isKinematic", 0); public bool isKinematic { get { return k.B(this); } } static readonly Fn ip = new Fn("Rigidbody", "get_interpolation", 0); public int interpolation { get { return ip.I(this); } } public Quaternion rotation { set { s.V(this, A.S(&value)); } } }
+    public class CapsuleCollider : Collider { } public class TerrainCollider : Collider { }
+    public unsafe class CharacterController : Collider
+    {
+        static readonly Fn g = new Fn("CharacterController", "get_isGrounded", 0);
+        public bool isGrounded { get { return g.B(this); } }
+
+        // Only invoke the exact managed method. Never guess a native movement signature in a stripped game.
+        static readonly Fn move = new Fn("CharacterController", "Move(Vector3)", 1, "-");
+        static readonly Fn collisions = new Fn("CharacterController", "get_detectCollisions", 0, "-");
+        public bool detectCollisions { get { return move.Managed && collisions.Managed && collisions.B(this); } }
+        public int Move(Vector3 delta) { return move.I(this, A.S(&delta)); }
+    }
+    public unsafe class Rigidbody : Component { static readonly Fn u = new Fn("Rigidbody", "get_useGravity", 0); public bool useGravity { get { return !u.Ok || u.B(this); } } static readonly Fn s = new Fn("Rigidbody", "set_rotation", 1), k = new Fn("Rigidbody", "get_isKinematic", 0); public bool isKinematic { get { return k.B(this); } } static readonly Fn ip = new Fn("Rigidbody", "get_interpolation", 0); public int interpolation { get { return ip.I(this); } } public Quaternion rotation { set { s.V(this, A.S(&value)); } } }
     public class Renderer : Component
     {
         static Fn N(string n, int c, params string[] i) { return new Fn("Renderer", n, c, i); } static readonly Fn g = N("get_enabled", 0), s = N("set_enabled", 1), v = N("get_isVisible", 0), b = N("get_bounds", 0), m = N("get_sharedMaterial", 0, "GetSharedMaterial"), ms = N("get_sharedMaterials", 0, "GetSharedMaterialArray"), sms = N("set_sharedMaterials", 1, "SetMaterialArray", "SetSharedMaterialArray");
@@ -249,6 +263,8 @@ namespace UnityEngine
     public static class Time
     {
         static Fn G(string n) { return new Fn("Time", "get_" + n, 0); } static readonly Fn c = G("captureFramerate"), sc = new Fn("Time", "set_captureFramerate", 1), f = G("frameCount"), r = G("realtimeSinceStartup"), t = G("time"), s = G("timeScale"), ss = new Fn("Time", "set_timeScale", 1), ud = G("unscaledDeltaTime"), ut = G("unscaledTime"), ft = G("fixedTime"), fd = G("fixedDeltaTime"), dl = G("deltaTime");
+        static readonly Fn levelTime = G("timeSinceLevelLoad");
+        public static float timeSinceLevelLoad { get { return levelTime.F(); } }
         public static float deltaTime { get { return dl.F(); } } public static float fixedTime { get { return ft.F(); } } public static float fixedDeltaTime { get { return fd.F(); } }
         public static int captureFramerate { get { return c.Ok ? c.I() : 0; } set { sc.V(null, A.I(value)); } } public static int frameCount { get { return f.I(); } } public static float realtimeSinceStartup { get { return r.F(); } } public static float time { get { return t.F(); } } public static float timeScale { get { return s.F(); } set { ss.V(null, A.F(value)); } } public static float unscaledDeltaTime { get { return ud.F(); } } public static float unscaledTime { get { return ut.F(); } }
     }
