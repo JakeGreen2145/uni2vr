@@ -21,7 +21,7 @@ static void Cross9(IDirect3DTexture9* const* in, ComPtr<ID3D11Texture2D>* out) {
         if (!in[i]) continue; D3DSURFACE_DESC d; ComPtr<IDirect3DSurface9> s; if (FAILED(in[i]->GetLevelDesc(0, &d)) || FAILED(in[i]->GetSurfaceLevel(0, &s))) continue; Over9& o = g_over[i]; if (o.w != (int)d.Width || o.h != (int)d.Height || !o.t) if (!Make9(o, d.Width, d.Height)) continue; HRESULT r;
         if (o.surf) { r = g_dev9->StretchRect(s.Get(), nullptr, o.surf.Get(), nullptr, D3DTEXF_NONE); any = true; }
         else { D3DLOCKED_RECT l; if (SUCCEEDED(r = g_dev9->GetRenderTargetData(s.Get(), o.mem.Get())) && SUCCEEDED(r = o.mem->LockRect(&l, nullptr, D3DLOCK_READONLY))) { QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&hz); wait += (t1.QuadPart - t0.QuadPart) * 1000. / hz.QuadPart; g_ctx->UpdateSubresource(o.t.Get(), 0, nullptr, l.pBits, l.Pitch, 0); o.mem->UnlockRect(); } }
-        if (FAILED(r) && !told) { told = true; Log("picture over to Direct3D 11: 0x%08lx, format %d", r, d.Format); } out[i] = o.t;
+        if (FAILED(r) && !told) { told = true; Log("picture over to Direct3D 11: 0x%08lx, format %d", r, d.Format); } if (SUCCEEDED(r)) out[i] = o.t;
     }
     if (!any) return; if (!g_q9) g_dev9->CreateQuery(D3DQUERYTYPE_EVENT, &g_q9); if (!g_q9) return;   // the other device must not read before this one is done
     g_q9->Issue(D3DISSUE_END); BOOL done = FALSE; ULONGLONG t = GetTickCount64(); while (g_q9->GetData(&done, sizeof done, D3DGETDATA_FLUSH) == S_FALSE && GetTickCount64() - t < 100) YieldProcessor();
