@@ -218,7 +218,11 @@ namespace GUVR
             for (int i = 0; i < n; i++) q[c++] = a[i].k != Kind.Object ? a[i].v : span && Span((IntPtr)a[i].v, s + 2 * i) ? (ulong)(s + 2 * i) : Obj(a[i].v); if (ret == Kind.Struct) q[c++] = (ulong)to; ulong x = Il.Raw(icall, q, c, ret == Kind.Float); if (ret == Kind.Object && Il.Direct && injected && x != 0) x = (ulong)Il.il2cpp_gchandle_get_target((IntPtr)x); return x;
         }
         static readonly A None = default(A);
-        static int Pack(A* p, A a, A b, A c, A d, A e, A f) { p[0] = a; p[1] = b; p[2] = c; p[3] = d; p[4] = e; p[5] = f; int n = 0; while (n < 6 && p[n].k != Kind.None) n++; return n; }
+        static int Pack(A* p, A a, A b, A c, A d, A e, A f) { p[0] = a; p[1] = b; p[2] = c; p[3] = d; p[4] = e; p[5] = f; int n = 0; while (n < 6 && p[n].k != Kind.None) n++;
+            // A gap is an invalid signature, even if the prefix matches a getter.
+            if (IntPtr.Size == 4) for (int i = n + 1; i < 6; i++) if (p[i].k != Kind.None) return -1;
+            return n;
+        }
         static A N(A? a) { return a.HasValue ? a.Value : None; }
         ulong Go(IntPtr self, Kind ret, void* to, int size, A? a, A? b, A? c, A? d, A? e, A? f) { A* p = stackalloc A[6]; int n = Pack(p, N(a), N(b), N(c), N(d), N(e), N(f)); return Call(self, ret, to, size, p, n); }
         public void V(GObj self = null, A? a = null, A? b = null, A? c = null, A? d = null, A? e = null, A? f = null) { Go(GObj.Live(self), Kind.Void, null, 0, a, b, c, d, e, f); GC.KeepAlive(self); }
@@ -231,6 +235,12 @@ namespace GUVR
         // Unity 2023 and later return strings and objects of engine functions in other ways: only the managed method is safe then
         public string Text(GObj self = null)
         {
+            if (IntPtr.Size == 4)
+            {
+                if (!Ok) throw new MissingMethodException(type + "." + name);
+                x86 = null;
+                throw new GameException("x86 string results are unsupported");
+            }
             if (!Ok || method != IntPtr.Zero || !Il.Direct || !injected) return Il.Str(O(self)); ulong* s = stackalloc ulong[2]; s[0] = s[1] = 0; Go(GObj.Live(self), Kind.Struct, s, 16, null, null, null, null, null, null); GC.KeepAlive(self);
             if (s[0] == 0) return null; string t = new string((char*)s[0], 0, (int)s[1]); if (free == IntPtr.Zero) free = Il.il2cpp_resolve_icall("UnityEngine.Bindings.BindingsAllocator::Free"); if (free != IntPtr.Zero && s[1] != 0) { ulong p = s[0]; Il.Raw(free, &p, 1, false); } return t;
         }

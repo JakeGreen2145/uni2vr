@@ -47,6 +47,10 @@ public sealed unsafe class AbiTests : MarshalByRefObject
         Reject(() => set.V(camera, A.I(42)), set, "int as float");
         Fn get = new Fn("Camera","get_fieldOfView",0);
         Reject(() => get.I(camera), get, "float as int");
+        Fn sparse = new Fn("Camera","get_fieldOfView",0);
+        Reject(() => sparse.F(camera, b: A.I(42)), sparse, "argument gap");
+        Fn text = new Fn("Camera","get_main",0);
+        Reject(() => text.Text(), text, "camera as text");
         Fn obj = new Fn("Camera","set_targetTexture",1);
         Reject(() => obj.V(camera, A.O(camera)), obj, "wrong reference");
         Fn rot = new Fn("Transform","get_rotation",0);
