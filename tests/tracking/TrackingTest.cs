@@ -18,15 +18,17 @@ static class TrackingTest
         v[hand + 23] = 1;
     }
 
-    static void Filter(ref HandInputGate gate, float[] v, int hand, bool blocked, bool lost)
+    static void Filter(ref HandInputGate gate, float[] v, int hand, bool blocked, bool lost, bool swapped = false)
     {
         bool interrupted;
         float[] before = (float[])v.Clone();
-        Check(gate.Filter(v, hand, out interrupted) == blocked, "Unexpected gate state");
+        int physical = swapped ? 1 - hand / 24 : hand / 24;
+        Check(gate.Filter(v, hand / 24, physical, out interrupted) == blocked, "Unexpected gate state");
         Check(interrupted == lost, "Unexpected loss edge");
         for (int i = 0; i < v.Length; i++)
         {
-            float expected = blocked && i >= hand + 15 && i <= hand + 23 ? 0 : before[i];
+            bool action = i >= hand + 15 && i <= hand + 21 || i == hand + 23 || i == physical * 24 + 22;
+            float expected = blocked && action ? 0 : before[i];
             Check(v[i] == expected, "Unexpected value at index " + i);
         }
     }
@@ -76,6 +78,27 @@ static class TrackingTest
         Filter(ref left, v, 0, true, false);
         Sample(v, 0, true, .8f, -.8f, 1);
         Filter(ref left, v, 0, false, false);
+        // Left-handed input puts the physical left pose in the second block, but Menu stays at 22.
+        Sample(v, 0, false, 1, 1, 1);
+        Sample(v, 24, true, 1, 1, 1);
+        v[22] = 1;
+        Filter(ref right, v, 0, true, true, true);
+        Check(v[22] == 1, "Physical right loss swallowed left Menu");
+        Filter(ref left, v, 24, false, false, true);
+        Sample(v, 0, true, 0, 0, 0);
+        Filter(ref right, v, 0, true, false, true);
+        Filter(ref right, v, 0, false, false, true); // Left Menu cannot block right recovery.
+        Sample(v, 24, false, 1, 1, 1);
+        Filter(ref left, v, 24, true, true, true);
+        Check(v[22] == 0, "Physical left loss leaked Menu");
+        Sample(v, 24, true, 0, 0, 0);
+        v[22] = 1;
+        Filter(ref left, v, 24, true, false, true);
+        v[22] = 1;
+        Filter(ref left, v, 24, true, false, true); // Held Menu cannot re-arm.
+        Filter(ref left, v, 24, true, false, true);
+        v[22] = 1;
+        Filter(ref left, v, 24, false, false, true);
         Console.WriteLine("Tracking gate tests passed.");
     }
 }

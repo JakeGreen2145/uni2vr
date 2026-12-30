@@ -19,20 +19,29 @@ namespace GUVR
         readonly Rig rig; readonly float[] v = new float[48]; int forced; Mode last = Mode.Pad;
         readonly HandInputGate[] handInput = new HandInputGate[2];
 
-        bool FilterHand(int hand)
+        bool rightBlocked;
+        public bool CanPoint { get { return handValid && !rightBlocked; } }
+
+        bool FilterHand(int hand, bool swapped)
         {
             bool lost;
-            bool blocked = handInput[hand].Filter(v, hand * 24, out lost);
+            int physicalHand = swapped ? 1 - hand : hand;
+            bool blocked = handInput[physicalHand].Filter(v, hand, physicalHand, out lost);
             if (!lost) return blocked;
 
             // These actions normally emit a pulse on release. Losing tracking cancels them.
             clickAt[hand] = -1;
             pulse[hand] = 0;
-            if (hand == 0)
+            if (physicalHand == 0)
             {
                 shiftSince = -1;
-                startPulse = lsPulse = 0;
-                menuLong = wasLs = false;
+                startPulse = 0;
+                menuLong = false;
+            }
+            if (hand == 0)
+            {
+                lsPulse = 0;
+                wasLs = false;
             }
             else
             {
@@ -41,7 +50,7 @@ namespace GUVR
                 heldAt = -1;
                 upAt = -1;
                 clickTwice = tryAt = pickAt = 0;
-                padClick = pickHeld = false;
+                padClick = pickHeld = cursorOn0 = wasNear = false;
                 if (menu.open) menu.CancelHandPress();
             }
             hintAt = 0;
@@ -237,7 +246,9 @@ namespace GUVR
         public void Update(bool haveWorld, Vector3 camPos, Quaternion camRot, float headYaw, float dt)
         {
             Native.guvr_input(v); RealPad();
-            bool leftBlocked = FilterHand(0), rightBlocked = FilterHand(1);
+            bool swapped = Cfg.S("MainHand", "right") == "left";
+            bool leftBlocked = FilterHand(0, swapped);
+            rightBlocked = FilterHand(1, swapped);
             if (!menu.open) WhoPlays(); bool seen = R(0) > .5f; if (seen) { handSeen = Time.unscaledTime; aimPos = Pos(v, 25); aimRot = Rot(v, 28); } handValid = seen || Time.unscaledTime - handSeen < 1; /* a hand out of sight for a moment is still there */
             bool any = handValid || L(0) > 0.5f; if (!any) desk = true; if (desk && !menu.open) { any = handValid = false; } if (!any) { steady = rayOn = false; Release(); if (!menu.open) Handless(haveWorld); Native.guvr_pad(unplugged ? 0 : 1, 0, 0, 0, 0, 0, 0, 0); /* the gamepad stays plugged in: games that look only once would never see it, others pause when it goes */ if (menu.open) { menu.Update(v, dt); return; } if (!hasView && haveWorld) { viewYaw = Rig.Yaw(camRot); hasView = true; } FollowGame(camRot); return; }
 
@@ -269,7 +280,10 @@ namespace GUVR
             if (mode == Mode.Menu)
             {
                 if (firstPerson && hasView && haveWorld) FollowTurns(camPos, camRot); else Follow(camRot, haveWorld); if (Mathf.Abs(lx) < .35f && Mathf.Abs(ly) < .35f) lx = ly = 0; /* stick drift would throw the game back into its gamepad menu */ else if (haveWorld && (firstPerson || rig.InBody) && Time.timeScale > 0) { Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y; } /* some games show their cursor while walking */
-                rayOn = handValid; bool hit = handValid && rig.PointMouse(aimPos, aimRot, (click > .3f || aClick) && cursorOn0, out cursor); cursorOn = hit; cursorOn0 = hit; bool stays = PadStays(hit, cursor, click); bool down = false; if (hit) down = Press(click, ref cursor); else { pressing = aClick = false; heldAt = -1; aWas = R(20) > .5f; } Component over = hit && !rig.cursorInWorld ? UiProbe.At(cursor) : null; bool sure = UiProbe.Reads(over); if (sure && menuPad == 2 && !keys) try { UiProbe.Pick(over); } catch (Exception) { menuPad = -1; } /* this menu marks its choice only for the gamepad */ bool picked = hit && !sure && !keys && !rig.cursorInWorld && PadMenu(down, how);
+                // A cached pose may keep aim mode alive, but must not steer a game menu.
+                rayOn = CanPoint;
+                if (rightBlocked) { rig.cursorInWorld = false; onPointer = true; } // Keep mapped clicks off while the no-hit path releases both buttons.
+                bool hit = rayOn && rig.PointMouse(aimPos, aimRot, (click > .3f || aClick) && cursorOn0, out cursor); cursorOn = hit; cursorOn0 = hit; bool stays = PadStays(hit, cursor, click); bool down = false; if (hit) down = Press(click, ref cursor); else { pressing = aClick = false; heldAt = -1; aWas = R(20) > .5f; } Component over = hit && !rig.cursorInWorld ? UiProbe.At(cursor) : null; bool sure = UiProbe.Reads(over); if (sure && menuPad == 2 && !keys) try { UiProbe.Pick(over); } catch (Exception) { menuPad = -1; } /* this menu marks its choice only for the gamepad */ bool picked = hit && !sure && !keys && !rig.cursorInWorld && PadMenu(down, how);
                 if (picked) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (padClick) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); rx = ry = 0; }
                 else if (hit && !keys && how == "auto" && Native.guvr_pad_known() == 1 && !mouseGame && Mathf.Abs(L(17)) < .35f && Mathf.Abs(L(18)) < .35f && ownCursor.Steer(cursor, dt, out lx, out ly, out atCursor)) { onPointer = true; b &= ~(all & ~Assigned(true, out lt, out rt)); if (down && atCursor) b |= A; Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); Focus2(); }
                 else if (hit && stays) { Native.guvr_mouse_button(0, 0); Native.guvr_mouse_button(1, 0); wasNear = false; }
