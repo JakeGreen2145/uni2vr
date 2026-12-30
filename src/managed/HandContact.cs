@@ -44,17 +44,17 @@ namespace GUVR
             int mask = cam.cullingMask & ~(UiLayerMask | (1 << 2));
             foreach (Vector3 direction in ContactDirections)
                 foreach (RaycastHit hit in Physics.RaycastAll(grip, direction, reach, mask))
-                    if (ContactSurface(hit, cam.transform.root)) return true;
+                    if (ContactSurface(hit, cam.transform)) return true;
             return false;
         }
 
-        bool ContactSurface(RaycastHit hit, Transform cameraRoot)
+        bool ContactSurface(RaycastHit hit, Transform cameraTransform)
         {
             Collider c = hit.collider;
             if (c == null || c.isTrigger || c is CharacterController) return false;
 
             Transform t = c.transform;
-            if (t.IsChildOf(cameraRoot) || (bodyRoot != null && t.IsChildOf(bodyRoot)) ||
+            if (t.IsChildOf(cameraTransform) || (bodyRoot != null && t.IsChildOf(bodyRoot)) ||
                 (Body.Root != null && t.IsChildOf(Body.Root))) return false;
             foreach (Transform held in extra)
                 if (held != null && t.IsChildOf(held)) return false;
