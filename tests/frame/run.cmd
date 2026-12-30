@@ -15,6 +15,8 @@ call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" x64 || goto fail
 :compile
 cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /Fobuild\frame\test.obj /Febuild\frame\test.exe tests\frame\test.cpp || goto fail
 build\frame\test.exe || goto fail
+cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Fobuild\frame\lifecycle.obj /Febuild\frame\lifecycle.exe tests\frame\lifecycle.cpp || goto fail
+build\frame\lifecycle.exe || goto fail
 popd
 exit /b 0
 :fail

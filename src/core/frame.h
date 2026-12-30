@@ -1,31 +1,16 @@
 #pragma once
 #include <openxr/openxr.h>
 #include <utility>
-#include <atomic>
+#include "lifecycle.h"
 #include <stddef.h>
 
-static bool ClaimFrame(std::atomic<int>& open, int slot) {
-    return slot >= 0 && slot < 4 && open.compare_exchange_strong(slot, -1);
-}
+using FrameIssue = uni2vr::Issue;
+using FrameCounts = uni2vr::Counts;
+using uni2vr::ClaimFrame;
 
-// One prediction, one render callback. The main thread handles a restart after the callback has finished.
-struct FrameIssue {
-    const char* stage = nullptr;
-    int result = 0;   // OpenXR result or a local diagnostic value
-    int target = -1;   // left, right, HUD, menu, FPS
-};
+struct FrameResult : uni2vr::Status, uni2vr::Layers {
+    bool dead = false, begun = false;
 
-struct FrameResult {
-    FrameIssue first, last, loss;
-    bool restart = false, dead = false, begun = false;
-    bool ready[4] = {};
-    bool Eyes() const { return ready[0] && ready[1]; }
-
-    bool Issue(const char* stage, int value, int target = -1) {
-        last = {stage, value, target};
-        if (!first.stage) first = last;
-        return false;
-    }
     bool Check(const char* stage, XrResult r, int target = -1) {
         if (r == XR_SUCCESS) return true;
         Issue(stage, r, target);
@@ -84,23 +69,14 @@ struct FrameResult {
         }
         if (r == XR_SUCCESS) {
             if (draw && ix >= count) draw = Issue("invalid image index", (int)ix, target);
-            if (draw && !write(ix)) draw = Issue("failed to draw image", (int)ix, target);
+            if (draw) {
+                try { if (!write(ix)) draw = Issue("failed to draw image", (int)ix, target); }
+                catch (...) { draw = Issue("image write exception", (int)ix, target); restart = true; }
+            }
             if (Check("xrReleaseSwapchainImage", xrReleaseSwapchainImage(chain, nullptr), target)) return draw;
         }
         if (!restart && !Check("retire swapchain", retire(), target)) restart = true;
         return false;
-    }
-};
-
-struct FrameCounts {
-    unsigned stereo = 0, simulated = 0, skipped = 0, failures = 0;
-    FrameIssue error;
-    void Add(const FrameResult& f, bool sim, bool pair) {
-        if (!pair) ++skipped;
-        else if (sim) ++simulated;
-        else ++stereo;
-        // A missing optional layer can coincide with a successful stereo submission.
-        if (f.first.stage) { ++failures; error = f.last; }
     }
 };
 

@@ -72,6 +72,9 @@ static void Ownership() {
     CHECK(!Picture(f, 0) && script.calls == "BAWWRX" && f.first.result == XR_TIMEOUT_EXPIRED && f.last.result == script.release);
     f = Start(); script.write = false;
     CHECK(!Picture(f, 0) && !Finish(f) && script.calls == "BAWDRE");
+    f = Start();
+    CHECK(!f.Image(0, XR_NULL_HANDLE, 2, [](uint32_t) -> bool { throw 1; }, [] { return XR_SUCCESS; }));
+    CHECK(!Finish(f) && f.restart && script.calls == "BAWRE" && !script.layers);
     f = Start(); script.index = 2;
     CHECK(!Picture(f, 0) && !Finish(f) && script.calls == "BAWRE");
 }
