@@ -21,7 +21,7 @@ void Session::Panels(const Ticket& ticket, const Layers& layers, Status& status)
         int target = Hud + i;
         auto& q = quad[i];
         const auto& t = target == Fps ? g_fpsT : g_tgt[target];
-        if (!layers.ready[target] || !t.simTex || !(q.size.width > 0 && q.size.height > 0)) {
+        if (!layers.ready[target] || (g_dx12 ? !t.Local12() : !t.simTex) || !(q.size.width > 0 && q.size.height > 0)) {
             Hide(i);
             continue;
         }
@@ -44,7 +44,9 @@ void Session::Panels(const Ticket& ticket, const Layers& layers, Status& status)
         bool relative = target == Fps || (target == Hud && f.live && ticket.prediction.headValid);
         float aspect = q.size.width * t.sh / (q.size.height * t.sw);
         float curve = target == Hud && f.curve > .1f ? min(.923f, q.size.width / (6.2831853f * f.curve)) : 0;
-        vr::Texture_t texture{t.simTex.Get(), vr::TextureType_DirectX, vr::ColorSpace_Gamma};
+        vr::D3D12TextureData_t data{};
+        vr::Texture_t texture = g_dx12 ? Texture12(data, t.Local12(), SteamQueue12())
+            : vr::Texture_t{t.simTex.Get(), vr::TextureType_DirectX, vr::ColorSpace_Gamma};
         shown[i] = true; // clear any partial update on failure
         if (!ok(overlays->SetOverlayFlag(handle, vr::VROverlayFlags_IsPremultiplied, true)) ||
             !ok(overlays->SetOverlaySortOrder(handle, i)) ||

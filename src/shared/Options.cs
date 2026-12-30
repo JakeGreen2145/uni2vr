@@ -98,7 +98,7 @@ namespace GUVR
             Toggle("Dynamic Resolution", "ResolutionAuto", "0", "Lowers the resolution while the GPU cannot hold the headset refresh rate, raises it again afterwards.\nGPU: helps. CPU: no help.");
             Right(); Toggle("Show FPS", "ShowFps", "0", "Small display at the top left of the view: frames per second, and how busy CPU and GPU are. Orange: this one is the limit.\nThe help text of the other options says which of the two they relieve.");
             Toggle("Skip Unseen Edge", "SkipEdge", "0", "Leaves out the part of the picture the headset never shows. Up to a third fewer pixels, no loss of sharpness. Turn it off if light, fog or shadows differ between the eyes.\nGPU: helps. CPU: no help.");
-            Toggle("Foveated Rendering", "Foveated", "0", "Draws the outer parts of the view coarser, the middle stays sharp. NVIDIA GTX 16 and RTX only.\nGPU: helps. CPU: no help.");
+            Toggle("Foveated Rendering", "Foveated", "0", "Keeps the center sharp while shading the edges at lower detail. Requires NVIDIA VRS on Direct3D 11 or Unity 6.1+ scene VRS on Direct3D 12.");
             cond = delegate { return Cfg.B("Foveated", false); };
             Toggle("Eye-Tracked Foveation", "GazeFoveation", "0", "Uses OpenXR eye tracking to keep the area you look at sharp. Falls back to the fixed center if tracking is unavailable. Enabling may require a restart.");
             Toggle("Visibility Mask", "VisibilityMask", "0", "Uses the headset's hidden areas for coarser shading. Leaves the desktop mirror eye unmasked. Enabling may require a restart.");
@@ -115,7 +115,7 @@ namespace GUVR
             Slider("Camera: X Lateral", "CamX", 0, -150, 150, .01f, 100, "cm", "Moves the view sideways from where the game puts its camera.");
             Slider("Camera: Z Distance", "CamZ", 0, -150, 150, .01f, 100, "cm", "Moves the view forward or back from where the game puts its camera.");
             Choice("D3D Compatibility", "Dx9", "1", "Forces Direct3D 11 in games made before Unity 2018. Try it if the picture stays black. Some games then draw fog, water or colors wrong. Applies at the next start.", "1|Off", "0|On");
-            Toggle("Direct3D 12 (experimental)", "Dx12", "0", "Requests Direct3D 12 at the next launch of newer games. Stereo color only. The headset HUD and menu require Direct3D 11.");
+            Toggle("Direct3D 12 (experimental)", "Dx12", "0", "Requests native Direct3D 12 at the next launch of newer games. Requires Unity graphics fences and external texture support.");
             Toggle("Aim Beam and Dot", "AimShow", "1", "Off: neither beam nor dot while the controller points at the game's menus. Clicking still works. The in-game menu of Uni2VR keeps both.");
             cond = delegate { return Cfg.B("AimShow", true); }; Toggle("Aim Beam", "AimBeam", "1", "Blue beam from the controller while it points at menus."); cond = null;
             Right(); Toggle("Stereo Portal", "StereoPortal", "0", "Play through a fixed 1.8 m window two metres ahead. Lean to look around, use the game's controls to aim. Press End to place it again. The HUD stays on the window.");

@@ -312,6 +312,14 @@ bool D3D12Graphics::ReadSnapshots(Snapshot save) {
     return true;
 }
 
+bool D3D12Graphics::SignalConsumer(Status& status) {
+    if (!gpu || !gpu->dedicated || gpu->unsignaled) return false;
+    HRESULT hr = gpu->queue->Signal(gpu->fence.Get(), ++gpu->submitted);
+    if (SUCCEEDED(hr)) return true;
+    gpu->unsignaled = true;
+    return gpu->Stop(status, "D3D12 compositor fence", hr);
+}
+
 bool D3D12Graphics::Drain() {
     if (!gpu) return true;
     if (gpu->dedicated && gpu->unsignaled) RecoverSignal(event);

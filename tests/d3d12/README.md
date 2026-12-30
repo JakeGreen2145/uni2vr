@@ -1,4 +1,4 @@
-# D3D12 color adapter
+# Native D3D12 rendering
 
 ## Production route
 
@@ -6,15 +6,22 @@ Use **Direct3D 12 (experimental)** in the **View** section of **Display / View**
 
 The managed bridge in `Direct12.cs` resolves Unity's public methods in the running player. It checks support for graphics fences and render texture copies before starting. Stripped players can lack these APIs. The provider follows these steps.
 
-1. Obtain the device from the Unity probe's [native texture](https://docs.unity3d.com/ja/current/ScriptReference/Texture.GetNativeTexturePtr.html). Enable [XR_KHR_D3D12_enable](https://registry.khronos.org/OpenXR/specs/1.1-khr/html/xrspec.html#XR_KHR_D3D12_enable), check the runtime's adapter LUID and minimum feature level, then bind a dedicated direct queue on that device. The OpenXR runtime and frame coordinator are shared with D3D11. Each eye uses a single-sample RGBA8 sRGB color attachment and transfer destination.
-2. Borrow a pair of provider-owned [external textures](https://docs.unity3d.com/ja/current/ScriptReference/Texture2D.CreateExternalTexture.html) for the exact preparing ticket. Unity blits each eye into a vertically flipped, resolved render texture at the negotiated output size and copies it into its corresponding external texture. The external backing is RGBA8 typeless. Gamma projects use UNORM views, linear projects use sRGB views. The bridge controls encoding in both cases.
-3. Poll [GraphicsFence.passed](https://docs.unity3d.com/ja/current/ScriptReference/Rendering.GraphicsFence-passed.html) at end of frame. Pending work delays the next prediction. Only after the producer finishes can the pair enter the dedicated queue. These resources use [simultaneous access and state decay](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12#state-decay-to-common). The provider never transitions a Unity-owned eye texture.
-4. Consume the same ticket, acquire and wait for each image, copy, and restore both resources before release. The [OpenXR image state contract](https://registry.khronos.org/OpenXR/specs/1.1/man/html/XR_KHR_D3D12_enable-swapchain-image-state.html) requires RENDER_TARGET on both sides. A dedicated queue fence protects command storage and prevents reuse before completion. Only a completed stereo pair can enter the projection.
-5. Invalidate before retiring the session. If Unity fails or quits with a producer fence still outstanding, keep that exposed pair alive until process exit. Retire the independent OpenXR resources after draining their queue. A stalled queue retains its resources to avoid GPU use after free.
+1. Get the D3D12 device from Unity's probe texture, check the headset adapter and create a direct queue. OpenXR uses a D3D12 graphics binding. SteamVR receives a texture and the queue for each eye.
+2. Resolve the eyes and both HUD backgrounds at source resolution into provider-owned textures. Unity signals one fence after all copies. A skipped or incomplete pair never reuses an old HUD.
+3. Use the shared frame coordinator, shader source, temporal pose math and panel layout. The D3D12 provider records native passes for eye effects, Stereo Portal, HUD, menu, FPS and desktop mirror. Only small HUD coverage and icon probes return to the CPU in normal play.
+4. Queue each draw before releasing its OpenXR image. Restore the declared resource state and fence the last consumer before reusing surfaces, descriptors or command memory. A late frame can add latency. Use the default renderer if the Unity player has stripped the required methods.
 
-The live path has no pixel readback. It submits stereo color only. The separate headset menu, HUD, FPS and D3D11 postprocessing are unavailable. The staging blit allows resolution changes without replacing the runtime swapchains. Fence polling can add latency.
+## Foveated rendering
 
-## Testing the production route
+Enable **Foveated Rendering** for a compatible Unity 6.1 or newer Mono player with image-based variable rate shading. Try **Eye-Tracked Foveation** or **Visibility Mask** with an OpenXR runtime that supports them. Restart after changing extensions.
+
+The D3D12 provider uses Unity command buffers around the built-in forward opaque pass, where shading rate can affect scene draws. It needs a single-sample target and a camera without other command buffers. Earlier Unity players, IL2CPP, custom render pipelines and missing APIs keep full-rate scene rendering. When tracking is stale the sharp area returns to the center. The mirror eye ignores the visibility mask.
+
+Run `tests\gaze\run.cmd` to check the map and command scope with simulated Unity APIs. Verify actual shading, tracking and the restore after the opaque pass on a compatible player.
+
+## Offline checks
+
+Run `tests\d3d12\screen.cmd` for managed screen capture. Use `tests\d3d12\eyes12.cmd` and `tests\d3d12\panels12.cmd` for the native shaders on Windows WARP. These check actual output pixels without a headset.
 
 Run `tests\d3d12\run.cmd warp` on Windows with MSVC and the Windows SDK. The test uses the WARP software adapter, two real D3D12 queues and a scripted runtime. It checks a wrong adapter, ticket identity, duplicate consumption, and every RGBA pixel of two asymmetric images with padded row pitch.
 

@@ -43,6 +43,8 @@ public:
     bool Complete(const Coordinator&, const Ticket&);
     bool ConsumeExternal(int token, Coordinator&);
     bool Drain();
+    // SteamVR consumes a shader-readable pair on our queue after both copies.
+    bool SignalConsumer(Status&);
     // Only simulator-owned destinations may be read back.
     bool EnableSnapshots();
     void RequestSnapshot();
