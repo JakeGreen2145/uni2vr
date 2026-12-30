@@ -97,12 +97,13 @@ struct Session {
         }
         hadFocus = focused;
     }
+    void DiscardPulse(int hand) { g_pulse[hand] = 0; }
     void Haptic(int i, vr::TrackedDeviceIndex_t id) {
         int pulse = g_pulse[i].exchange(0);
         int strength = max(int(g_rumble[i]), pulse);
         if (strength > 8) system->TriggerHapticPulse(id, 0, (unsigned short)(min(255, strength) * 3999 / 255));
     }
-    void Views(const Identity&, Prediction&, bool);
+    void Views(const Identity&, Prediction&, int);
     void* Texture(int i) { return g_tgt[i].simTex.Get(); }
     void Panels(const Ticket&, const Layers&, Status&);
     void Hide(int i) {

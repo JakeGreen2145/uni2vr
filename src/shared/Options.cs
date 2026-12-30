@@ -116,7 +116,7 @@ namespace GUVR
             Right(); Toggle("Stereo Portal", "StereoPortal", "0", "Play through a fixed 1.8 m window two metres ahead. Lean to look around, use the game's controls to aim. Press End to place it again. The HUD stays on the window.");
             Slider("World Scale", "WorldSize", 1, .1f, 10, .01f, 100, "%", "Higher: the world appears smaller and the 3D effect stronger. Changing it turns Auto World Scale off.");
             Toggle("Auto World Scale", "WorldScaleAuto", "1", "First person: measures the in-game eye height and corrects worlds that are too large or too small.");
-            Toggle("Physical Roomscale", "Roomscale", "0", "Single-player only. Walk in your room to move in first person. Requires one Player-tagged CharacterController with the main camera under it. Unsupported games keep normal leaning.");
+            Toggle("Physical Roomscale", "Roomscale", "0", "Single-player only. Adds room movement to the game's own Move call on supported 64-bit Mono games. Requires a single Player-tagged CharacterController with the first-person camera under it. Other games keep normal leaning.");
             Toggle("Lock Horizon", "LockHorizon", "1", "The game can no longer roll or pitch the view.");
             Toggle("Wide Field of View", "WideFov", "0", "Try it if things vanish at the edges of the view. In some games it shifts markers, zoom or aiming.");
             Toggle("Fix Clipping Objects", "KeepObjects", "0", "Try it if objects pop in and out when you look around: the game can no longer hide what its flat camera does not see. Takes full effect after the next loading. Costs performance.\nCPU or GPU: turn it off.");

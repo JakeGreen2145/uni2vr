@@ -40,6 +40,10 @@ static ComPtr<ID3D11Device> g_dev; static ComPtr<ID3D11Device1> g_dev1; static C
 static ComPtr<ID3DDeviceContextState> g_cs; static ComPtr<ID3D11VertexShader> g_vs; static ComPtr<ID3D11PixelShader> g_ps[4]; static ComPtr<ID3D11SamplerState> g_smp; static ComPtr<ID3D11RasterizerState> g_rs;
 struct Target { XrSwapchain sc = XR_NULL_HANDLE; int w = 0, h = 0, edge = 0, sw = 0, sh = 0; float off = 0; bool fitted = false, used = false; std::vector<ComPtr<ID3D11Texture2D>> img; ComPtr<ID3D11Texture2D> pic; ComPtr<ID3D11RenderTargetView> picV; ComPtr<ID3D11ShaderResourceView> picS; std::vector<ComPtr<ID3D11RenderTargetView>> rtv; ComPtr<ID3D11Texture2D> simTex; };
 static int g_recW = 0; static Target g_tgt[4];  // left, right, ui, menu
+// Main-thread source size for the next prediction. A resize during a pair
+// deliberately invalidates mismatched attachments until the next prediction.
+static int g_sourceW, g_sourceH;
+API void guvr_source_size(int width, int height) { g_sourceW = width; g_sourceH = height; }
 static int g_w, g_h, g_ew, g_eh, g_maxW = 8192, g_maxH = 8192; static std::atomic<float> g_out{1}; static std::atomic<int> g_sym{1}; static bool g_symOn;
 static bool g_useOpenVR;
 struct PanelData { float quad[18], curve; bool live; };
@@ -190,7 +194,7 @@ static bool WriteTarget(FrameResult& xr, Target& t, int i, Write write) {
     if (xr.restart) return false;
     if (!t.sc) {   // replace a retired chain on its next use
         DXGI_FORMAT fmt;
-        if (!MakeChain(xr, t, t.sw, t.sh, i >= 2, fmt)) { DropChain(t); return false; }
+        if (!MakeChain(xr, t, t.sw, t.sh, i >= 2, fmt)) { xr.Retired("retire partial swapchain", DropChain(t), i); return false; }
     }
     return xr.Image(i, t.sc, t.rtv.size(), [&](uint32_t ix){ t.used = true; return write(ix); }, [&]{ return DropChain(t); });
 }
@@ -322,6 +326,8 @@ static void InitInput() {
 }
 // per hand 24 floats: valid, aim pos3 quat4, grip pos3 quat4, trigger, squeeze, stick xy, click, b1, b2, menu, touch (1 = thumb rest, +2 = thumb on a button)
 static void ReadInput(XrTime time) {
+    // Consume pulses once, even on focus loss or a failed action sync.
+    const int pulse[2] = {g_pulse[0].exchange(0), g_pulse[1].exchange(0)};
     memset(g_in, 0, sizeof g_in); if (!g_set || g_sesState != XR_SESSION_STATE_FOCUSED) return;
     XrActiveActionSet as{g_set, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO}; si.countActiveActionSets = 1; si.activeActionSets = &as; if (xrSyncActions(g_ses, &si) != XR_SUCCESS) return;
     for (int i = 0; i < 2; i++) {
@@ -337,7 +343,7 @@ static void ReadInput(XrTime time) {
         o[0] = valid ? (aimTracked && gripTracked ? 2.f : 1.f) : 0.f; o[15] = fl(a_trig); o[16] = fl(a_sq);
         XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F}; gi.action = a_stick; if (XR_SUCCEEDED(xrGetActionStateVector2f(g_ses, &gi, &v)) && v.isActive) { o[17] = v.currentState.x; o[18] = v.currentState.y; }
         o[19] = bo(a_click); o[20] = bo(a_b1); o[21] = bo(a_b2); o[22] = bo(a_menu); o[23] = bo(a_rest) + 2 * bo(a_touch);
-        { BYTE m = max(g_rumble[i], (BYTE)g_pulse[i].exchange(0)); static bool on[2]; XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO}; hi.action = a_hap; hi.subactionPath = g_hand[i];
+        { BYTE m = o[0] > 1.5f ? max(g_rumble[i], (BYTE)pulse[i]) : g_rumble[i]; static bool on[2]; XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO}; hi.action = a_hap; hi.subactionPath = g_hand[i];
             if (m > 8) { XrHapticVibration hv{XR_TYPE_HAPTIC_VIBRATION}; hv.duration = 60000000; hv.amplitude = m / 255.f; hv.frequency = XR_FREQUENCY_UNSPECIFIED; xrApplyHapticFeedback(g_ses, &hi, (XrHapticBaseHeader*)&hv); on[i] = true; } else if (on[i]) { xrStopHapticFeedback(g_ses, &hi); on[i] = false; } }
     }
 }
@@ -541,8 +547,9 @@ API int guvr_create_session(void* tex, float scale, int* w, int* h) {
         DropSession(); if (!xr.restart) g_state = Failed; return 0;
     }
     for (int i = 2; i < 4; i++) if (!MakeTarget(xr, g_tgt[i], i == 2 ? 1920 : MenuW, i == 2 ? 1080 : MenuH, true)) {
-        Log("panel %d unavailable (%d)", i, xr.last.result); DropChain(g_tgt[i]);
-        if (xr.restart) { DropSession(); return 0; }
+        Log("panel %d unavailable (%d)", i, xr.last.result); xr.Retired("retire partial panel", DropChain(g_tgt[i]), i);
+        g_tgt[i] = Target();
+        if (xr.restart) { Log("%s %d", xr.last.stage, xr.last.result); DropSession(); return 0; }
     }
     if (g_sim) g_runtime = &g_simulator;
     else if (g_useOpenVR) g_runtime = &g_openvr;
@@ -558,6 +565,8 @@ API float guvr_memory() { return OwnMemory(); }
 // ---- the game stands still: what does it hang on? ----
 // Each thread says what it is about to do; if no new frame begins for a while, that goes into the log together with the modules on its stack and how much was read from the disk meanwhile.
 static char g_mark[64] = "the game", g_rmark[32] = "idle"; static volatile ULONGLONG g_alive; static volatile DWORD g_mainId, g_rendId; static int g_lastToken = -1; static int g_lost;
+static std::atomic<int> g_roomToken{-1};
+static ULONGLONG g_roomSample;
 API void guvr_mark(const char* s) { strncpy_s(g_mark, s, _TRUNCATE); }
 static void RMark(const char* s) { strncpy_s(g_rmark, s, _TRUNCATE); }
 #include "stall.h"
@@ -604,6 +613,7 @@ static uni2vr::Pose PoseOf(const XrPosef& p) {
 static XrPosef XrPoseOf(const uni2vr::Pose& p) { return {{p.qx, p.qy, p.qz, p.qw}, {p.x, p.y, p.z}}; }
 
 static void PrepareViews(uni2vr::Prediction& prediction, bool fresh) {
+    g_roomSample = GetTickCount64();
     if (fresh) for (int i = 0; i < 2; i++) { auto& a = g_view[i].fov; float t[4] = {tanf(a.angleLeft), tanf(a.angleRight), tanf(a.angleUp), tanf(a.angleDown)}; memcpy(g_fovReal[i], t, sizeof t); }   // what the headset really shows
     // Both eyes get the same, symmetric field of view. Image effects, fog, shadows and culling of most games assume that; a headset's real eye pictures are lopsided, and everything computed from them differs per eye.
     static float fx = 1, fy = 1; g_symOn = g_sym != 0; if (!g_symOn) fx = fy = 1; else if (fresh) { auto& a = g_view[0].fov; float w0 = tanf(a.angleRight) - tanf(a.angleLeft), h0 = tanf(a.angleUp) - tanf(a.angleDown); if (w0 > .1f && h0 > .1f) { float h = 0, v = 0; for (auto& e : g_view) { h = max(h, max(e.fov.angleRight, -e.fov.angleLeft)); v = max(v, max(e.fov.angleUp, -e.fov.angleDown)); } for (auto& e : g_view) e.fov = {-h, h, v, -v}; fx = 2 * tanf(h) / w0; fy = 2 * tanf(v) / h0; } }
@@ -611,7 +621,9 @@ static void PrepareViews(uni2vr::Prediction& prediction, bool fresh) {
     for (int i = 0; i < 2; ++i) {
         auto& eye = prediction.eye[i];
         eye.valid = fresh;
-        eye.image = {g_ew, g_eh, 0, 0, g_ew, g_eh};
+        const int width = g_sourceW > 0 ? g_sourceW : g_ew;
+        const int height = g_sourceH > 0 ? g_sourceH : g_eh;
+        eye.image = {width, height, 0, 0, width, height};
         if (!fresh) continue;
         eye.pose = PoseOf(g_view[i].pose);
         const auto& a = g_view[i].fov;
@@ -619,8 +631,8 @@ static void PrepareViews(uni2vr::Prediction& prediction, bool fresh) {
     }
 }
 
-void uni2vr::steam::Session::Views(const Identity&, Prediction& p, bool center) {
-    if (center) g_recenter |= 2;
+void uni2vr::steam::Session::Views(const Identity&, Prediction& p, int center) {
+    g_recenter |= center;
     if (p.render) for (int i = 0; i < 2; ++i) {
         const auto& view = p.eye[i];
         g_view[i].pose = XrPoseOf(view.pose);
@@ -681,6 +693,7 @@ bool OpenXRRuntime::Predict(const uni2vr::Identity&, uni2vr::Prediction& f, uni2
 
 // Return an opaque event ID. -2 asks Unity to retry the same callback without predicting again.
 API int guvr_begin_frame(float* out) {
+    g_roomToken = -1;
     if (g_state != Ready) return -1; ++g_updates; g_mainId = GetCurrentThreadId();
     if (WaitForSingleObject(g_done, 200) != WAIT_OBJECT_0) {
         if (++g_lost >= 5) {
@@ -700,10 +713,15 @@ API int guvr_begin_frame(float* out) {
     if (!ticket) {
         if (g_runtime->Result().first.stage) ReportFrame();
         if (g_frames.Restart()) DropSession();
+        if (g_frames.Exhausted()) {
+            g_state = Failed;
+            guvr_status("Render event IDs exhausted. Restart the game to resume VR.");
+        }
         return -1;
     }
     ResetEvent(g_done);
     g_lastToken = ticket->id.token;
+    g_roomToken = g_lastToken;
     g_alive = GetTickCount64(); guvr_mark("Uni2VR");
     const auto& f = ticket->prediction;
     for (const auto& eye : f.eye) {
@@ -726,6 +744,14 @@ API int guvr_room_tracking(int token) {
     const auto& p = t->prediction;
     return p.render && p.tracked && p.focused && !p.discontinuity;
 }
+// After Publish the render thread owns the ticket. Only check its token and
+// age here. Focus and tracking were checked while preparing this prediction.
+namespace room {
+    static bool Current(int token) {
+        return g_state == Ready && g_roomToken == token && !g_recenter && GetTickCount64() - g_roomSample <= 100;
+    }
+}
+#include "roomscale.h"
 // Producer only. -1: unavailable, 0: wait for tracking or shaders, 1: usable pair.
 API int guvr_portal_state(int token) {
     const auto* ticket = g_frames.PreparingFrame(token);
@@ -778,8 +804,8 @@ static void FitPanel(Target& t, FrameResult& xr, const uni2vr::Ticket& ticket, i
     const auto& h = prediction.headValid ? prediction.head : prediction.eye[0].pose; const float* p = f.quad + (i - 2) * 9; float x = p[0] - h.x, y = p[1] - h.y, z = p[2] - h.z, dist = sqrtf(x * x + y * y + z * z); if (!(p[7] > 0) || !(dist > .05f)) return;
     int all = t.w + 2 * t.edge, tall = t.h + 2 * t.edge; float want = p[7] / dist * (g_recW ? g_recW : g_w) / open * 1.5f * all / t.w, k = max(.2f, min(1.f, want / all)), now = (float)t.sw / all; if (k > .9f) k = 1;
     if (t.fitted && k < now * 1.18f && k > now * .8f) { t.off = 0; return; } t.off += 1; if (t.fitted && t.off < 45) return; t.off = 0; t.fitted = true; int w = k == 1 ? all : (int)(all * k) & ~3, hh = k == 1 ? tall : (int)(tall * k) & ~3; if (w == t.sw && hh == t.sh) return;
-    Target n; DXGI_FORMAT fmt; if (!MakeChain(xr, n, w, hh, true, fmt)) { Log("panel: new size not possible"); DropChain(n); return; }
-    if (!xr.Check("retire panel", DropChain(t), i)) xr.restart = true;
+    Target n; DXGI_FORMAT fmt; if (!MakeChain(xr, n, w, hh, true, fmt)) { Log("panel: new size not possible"); xr.Retired("retire partial panel", DropChain(n), i); return; }
+    xr.Retired("retire panel", DropChain(t), i);
     t.sc = n.sc; t.rtv = std::move(n.rtv); t.img = std::move(n.img); t.simTex = n.simTex; t.sw = w; t.sh = hh; Log("%s: %d x %d pixels for the headset, drawn with %d x %d", i == 2 ? "panel" : "menu", w, hh, all, tall);
 }
 static Tmp g_mid[2]; static int g_midW[2], g_midH[2];   // the shrunk panel and menu, before they are sharpened
@@ -800,9 +826,9 @@ void D3D11Graphics::Enter(const uni2vr::Ticket& ticket) {
     if (!ticket.prediction.render) { g_uiOk = false; g_hole = 0; }
 }
 
-uni2vr::Layers D3D11Graphics::Prepare(const uni2vr::Ticket& ticket, uni2vr::Status&) {
+uni2vr::Layers D3D11Graphics::Prepare(const uni2vr::Ticket& ticket, uni2vr::Status& status) {
     auto& f = sources[ticket.id.Slot()];
-    if (g_dev9) Cross9((IDirect3DTexture9* const*)f.tex9, f.tex);
+    if (g_dev9) Cross9(status, (IDirect3DTexture9* const*)f.tex9, f.tex);
     bool haveEyes = f.tex[0] && f.tex[1];
     bool ui = f.tex[2] && g_tgt[2].picS, menu = f.menu && g_tgt[3].picS;
     if (menu) { f.tex[3] = MenuPicture(); menu = f.tex[3] != nullptr; }
@@ -816,7 +842,7 @@ bool TargetRuntime::Image(const uni2vr::Ticket& ticket, int i, uni2vr::Graphics&
     if (i == uni2vr::Fps) return FpsReady(xr, write);
     const auto& p = ticket.prediction;
     if (i == uni2vr::Left && p.outputWidth && (g_tgt[0].w != p.outputWidth || g_tgt[0].h != p.outputHeight)) {
-        auto drop = [&](Target& t){ if (!xr.Check("retire eye", DropChain(t))) xr.restart = true; };
+        auto drop = [&](Target& t){ xr.Retired("retire eye", DropChain(t)); };
         if (!ResizeEyes(g_tgt, [&](Target& t){ return MakeTarget(xr, t, p.outputWidth, p.outputHeight); }, drop)) {
             Log("eye pictures: new size not possible"); g_out = 1;
         }
@@ -921,6 +947,7 @@ static void __stdcall OnRenderEvent(int slot) {   // Unity render thread
     if (slot >= 128 && slot <= 130) { FovMark(slot - 128); return; }
     if (slot >= 64 && slot <= 66) { if (slot & 2) { FillGrounds(); return; } g_scrPhase = slot & 1; g_scrAsked = true; return; }   // the window was given its ground for this frame
     if (!g_frames.Consume(slot)) return;
+    if (!g_frames.Submitted()) g_roomToken = -1;
     ReportFrame();
     RMark("the game"); SetEvent(g_done);
 }

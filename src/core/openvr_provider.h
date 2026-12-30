@@ -117,7 +117,8 @@ class Provider final : public Targets {
     Transport& io;
     Status& result;
     Fov native[2]{};
-    bool continuous = false, recenter = true;
+    bool continuous = false;
+    int recenter = 1; // 1 initial focus, 2 tracking origin changed
     uint32_t previousId = 0;
     int64_t time = 0;
 
@@ -138,7 +139,10 @@ class Provider final : public Targets {
             vr::VRControllerState_t s{};
             if (id >= vr::k_unMaxTrackedDeviceCount || !Tracked(poses[id]) ||
                 !ReadPose(poses[id].mDeviceToAbsoluteTracking, p) ||
-                !io.system->GetControllerState(id, &s, sizeof s)) continue;
+                !io.system->GetControllerState(id, &s, sizeof s)) {
+                io.DiscardPulse(i);
+                continue;
+            }
             Hand(io.input + 24*i, p, s);
             io.Haptic(i, id);
         }
@@ -149,7 +153,7 @@ public:
     void Reset() {
         time = previousId = 0;
         continuous = false;
-        recenter = true;
+        recenter = 1;
         io.ClearInput();
     }
 
@@ -165,7 +169,7 @@ public:
                 return result.Issue("OpenVR quit", event.eventType);
             }
             if (event.eventType == vr::VREvent_SeatedZeroPoseReset || event.eventType == vr::VREvent_ChaperoneUniverseHasChanged)
-                recenter = true;
+                recenter = 2;
             if (event.eventType == vr::VREvent_IpdChanged) continuous = false;
         }
         vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount]{};
@@ -201,8 +205,8 @@ public:
         continuous = p.focused;
         io.Focus(p.focused);
         if (p.focused) Input(poses);
-        io.Views(id, p, recenter && p.focused);
-        if (p.focused) recenter = false;
+        io.Views(id, p, p.focused ? recenter : 0);
+        if (p.focused) recenter = 0;
         return true;
     }
 
