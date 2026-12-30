@@ -55,7 +55,7 @@ The Unity `Managed` folders are only used as compile references and are not part
 
 ## Offline regression tests
 
-Run `tests\run.cmd` from the repository root on Windows. It uses the installed .NET Framework 4.x C# compiler and compiles the production `Bindings.cs` with an in-memory configuration fixture. It requires no downloads, game install, Unity, or headset. The application's `--sim` mode still runs a game and simulates headset input.
+Run `tests\run.cmd` from the repository root on Windows. The bindings suite uses the installed .NET Framework 4.x C# compiler to compile production `Bindings.cs` with an in-memory configuration fixture. The compatibility suite uses Visual Studio Roslyn (located through `vswhere`) to compile production `Games.cs` and test architecture, scripting backend, anti-cheat blocking, and Unity version detection with temporary synthetic files. It reports a skip when that compiler is unavailable. The suites require no downloads, game install, Unity, or headset. The application's `--sim` mode still runs a game and simulates headset input.
 
 The runner discovers `tests\<feature>\run.cmd` scripts and exits nonzero if any suite fails. Keep offline test sources under `tests\`, outside the production build's source globs.
 
