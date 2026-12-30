@@ -509,7 +509,20 @@ static void Machine() {
 }
 // Video memory of this game in MB: used, and what Windows grants it at the moment. 0: not known
 API int guvr_vram(float* o) {
-    static ComPtr<IDXGIAdapter3> a; static ID3D11Device* of; if (!g_dev) return 0; if (of != g_dev.Get()) { of = g_dev.Get(); a.Reset(); ComPtr<IDXGIDevice> d; ComPtr<IDXGIAdapter> b; if (SUCCEEDED(g_dev.As(&d)) && SUCCEEDED(d->GetAdapter(&b))) b.As(&a); }
+    static ComPtr<IDXGIAdapter3> a;
+    static ID3D11Device* of;
+    static LUID last{};
+    if (g_dx12 && g_binding12.device) {
+        LUID id = g_binding12.device->GetAdapterLuid();
+        if (!a || memcmp(&last, &id, sizeof id)) {
+            ComPtr<IDXGIFactory4> factory;
+            a.Reset();
+            if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
+                FAILED(factory->EnumAdapterByLuid(id, IID_PPV_ARGS(&a)))) return 0;
+            last = id;
+        }
+    } else if (!g_dev) return 0;
+    else if (of != g_dev.Get()) { of = g_dev.Get(); a.Reset(); ComPtr<IDXGIDevice> d; ComPtr<IDXGIAdapter> b; if (SUCCEEDED(g_dev.As(&d)) && SUCCEEDED(d->GetAdapter(&b))) b.As(&a); }
     DXGI_QUERY_VIDEO_MEMORY_INFO i = {}; if (!a || FAILED(a->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &i)) || !i.Budget) return 0; o[0] = i.CurrentUsage / 1048576.f; o[1] = i.Budget / 1048576.f; return 1;
 }
 static DWORD WINAPI StallWatch(void*);
@@ -1025,11 +1038,18 @@ bool Simulator::End(const uni2vr::Ticket& ticket, const uni2vr::Layers& layers) 
     const int slot = ticket.id.Slot();
     const auto& f = g_panels[slot];
     bool eyes = layers.Eyes(), ui = layers.ready[uni2vr::Hud], menu = layers.ready[uni2vr::Menu], fps = layers.ready[uni2vr::Fps];
+    if (g_simSeq > 0 && eyes) { static wchar_t n[40]; swprintf_s(n, L"sim_seq_%02d.bmp", 24 - g_simSeq); if (g_simSeq == 24) if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"w", _SH_DENYNO)) fclose(t); if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"a", _SH_DENYNO)) { fprintf(t, "%f %f\n", g_simPose[slot & 3][0], g_simPose[slot & 3][1]); fclose(t); } if (g_dx12) {
+            if (g_pass12.Begin()) {
+                auto image = g_tgt[0].Local12();
+                g_pass12.External(image, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                sequence12.Capture(image, n);
+                if (!g_pass12.Submit()) sequence12.pending = nullptr;
+            }
+        } else DumpBmp(g_tgt[0], n); g_simSeq--; }
     if (g_dx12) {
-        if (eyes && g_simFrames++ % 300 == 0) Log("D3D12 simulator stereo pair submitted (%d x %d)", g_w, g_h);
+        if (eyes && g_simFrames++ % 300 == 0) Log("D3D12 simulator stereo pair submitted (%d x %d)", g_tgt[0].w, g_tgt[0].h);
         return eyes;
     }
-    if (g_simSeq > 0 && eyes) { wchar_t n[40]; swprintf_s(n, L"sim_seq_%02d.bmp", 24 - g_simSeq); if (g_simSeq == 24) if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"w", _SH_DENYNO)) fclose(t); if (FILE* t = _wfsopen((g_dir + L"\\sim_seq.txt").c_str(), L"a", _SH_DENYNO)) { fprintf(t, "%f %f\n", g_simPose[slot & 3][0], g_simPose[slot & 3][1]); fclose(t); } DumpBmp(g_tgt[0], n); g_simSeq--; }
     if (g_simFrames % 300 == 0 && ui) Log("sim panel at %.2f %.2f %.2f, turn %.2f %.2f %.2f %.2f, %.2f x %.2f, curve %.2f, eye %dx%d", f.quad[0], f.quad[1], f.quad[2], f.quad[3], f.quad[4], f.quad[5], f.quad[6], f.quad[7], f.quad[8], f.curve, ticket.prediction.outputWidth, ticket.prediction.outputHeight); ++g_simFrames; if (g_simMode == 2 && eyes && g_simFrames % 300 == 285) DumpBmp(g_tgt[0], L"sim_neutral.bmp"); if (g_simFrames % 300 == 0) { if (eyes) { DumpBmp(g_tgt[0], L"sim_left.bmp"); DumpBmp(g_tgt[1], L"sim_right.bmp"); } if (ui) { DumpBmp(g_tgt[2], L"sim_ui.bmp"); Target o = g_tgt[2]; o.pic = nullptr; o.edge = 0; o.w = o.sw; o.h = o.sh; DumpBmp(o, L"sim_ui_out.bmp"); /* as the headset gets it */ } if (menu) DumpBmp(g_tgt[3], L"sim_menu.bmp"); if (fps) DumpBmp(g_fpsT, L"sim_fps.bmp"); }
     return eyes;
 }
