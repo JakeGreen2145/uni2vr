@@ -45,14 +45,19 @@ struct Snapshot12 {
         buffer->Unmap(0,&empty);
     }
 };
-static Snapshot12 snapshots12[uni2vr::TargetCount];
+static Snapshot12 snapshots12[uni2vr::TargetCount], sequence12, hud12;
 static void SaveSnapshots12() {
-    if (g_sim) for (auto& s : snapshots12) s.Save();
+    if (!g_sim) return;
+    for (auto& s : snapshots12) s.Save();
+    sequence12.Save();
+    hud12.Save();
 }
 static void Reset12() {
     g_surfaces12.End(g_surfaces12.finished);
     g_surfaces12 = {};
     for (auto& s : snapshots12) s = {};
+    sequence12 = {};
+    hud12 = {};
     eyes12 = {};
     panels12 = {};
     g_pass12 = {};
@@ -90,8 +95,12 @@ bool Compositor12::Write(const uni2vr::Ticket& t, int i, uint32_t index, uni2vr:
         }
     } else ok = panels12.Draw(g_pass12, i, dst, target.format12, target.sw, target.sh);
     if (g_sim && ok) {
-        static const wchar_t* names[] = {L"sim_left.bmp", L"sim_right.bmp", L"sim_ui.bmp", L"sim_menu.bmp", L"sim_fps.bmp"};
-        if (g_simFrames % 300 == 0) snapshots12[i].Capture(dst,names[i]);
+        static const wchar_t* names[] = {L"sim_left.bmp", L"sim_right.bmp", L"sim_ui_out.bmp", L"sim_menu.bmp", L"sim_fps.bmp"};
+        if (g_simFrames % 300 == 0) {
+            snapshots12[i].Capture(dst,names[i]);
+            if (i == uni2vr::Hud && panels12.picture[0].full)
+                hud12.Capture(panels12.picture[0].full.Get(), L"sim_ui.bmp");
+        }
         else if (i == 0 && g_simMode == 2 && g_simFrames % 300 == 284) snapshots12[i].Capture(dst,L"sim_neutral.bmp");
     }
     if (!g_pass12.Submit()) {
