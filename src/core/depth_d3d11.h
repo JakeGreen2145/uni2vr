@@ -1,6 +1,7 @@
 #pragma once
 #include "depth.h"
 #include <vector>
+#include <type_traits>
 #include <wrl/client.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -46,11 +47,13 @@ struct Capture {
     }
 };
 
-struct Chain {
+template<bool MotionTarget>
+struct ImageChain {
     XrSwapchain handle = XR_NULL_HANDLE;
     int w = 0, h = 0;
     bool used = false;
-    std::vector<ComPtr<ID3D11DepthStencilView>> images;
+    using View = std::conditional_t<MotionTarget, ID3D11RenderTargetView, ID3D11DepthStencilView>;
+    std::vector<ComPtr<View>> images;
 
     template<class Retire>
     XrResult Drop(Retire retire) {
@@ -61,30 +64,38 @@ struct Chain {
     template<class Result>
     bool Create(Result& xr, XrSession session, ID3D11Device* device, DXGI_FORMAT format, int width, int height) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
-        ci.usageFlags = XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        ci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | (MotionTarget ?
+            XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT : XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
         ci.format = format;
         ci.width = width; ci.height = height;
         ci.arraySize = ci.mipCount = ci.faceCount = ci.sampleCount = 1;
         XrSwapchain created = XR_NULL_HANDLE;
-        if (!xr.Check("create depth", xrCreateSwapchain(session, &ci, &created))) return false;
+        if (!xr.Check(MotionTarget ? "create motion" : "create depth", xrCreateSwapchain(session, &ci, &created))) return false;
         handle = created;
         uint32_t n = 0;
-        if (!xr.Check("depth images", xrEnumerateSwapchainImages(handle, 0, &n, nullptr)) || !n) return false;
+        if (!xr.Check(MotionTarget ? "motion images" : "depth images", xrEnumerateSwapchainImages(handle, 0, &n, nullptr)) || !n) return false;
         std::vector<XrSwapchainImageD3D11KHR> list(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
-        if (!xr.Check("depth images", xrEnumerateSwapchainImages(handle, n, &n,
+        if (!xr.Check(MotionTarget ? "motion images" : "depth images", xrEnumerateSwapchainImages(handle, n, &n,
             reinterpret_cast<XrSwapchainImageBaseHeader*>(list.data()))) || !n || n > list.size()) return false;
-        D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-        desc.Format = format; desc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
         images.resize(n);
         for (uint32_t i = 0; i < n; ++i) {
             if (!list[i].texture) return false;
-            HRESULT hr = device->CreateDepthStencilView(list[i].texture, &desc, &images[i]);
-            if (FAILED(hr)) return xr.Issue("depth view", hr);
+            HRESULT hr;
+            if constexpr (MotionTarget) {
+                CD3D11_RENDER_TARGET_VIEW_DESC desc(D3D11_RTV_DIMENSION_TEXTURE2D, format);
+                hr = device->CreateRenderTargetView(list[i].texture, &desc, &images[i]);
+            } else {
+                CD3D11_DEPTH_STENCIL_VIEW_DESC desc(D3D11_DSV_DIMENSION_TEXTURE2D, format);
+                hr = device->CreateDepthStencilView(list[i].texture, &desc, &images[i]);
+            }
+            if (FAILED(hr)) return xr.Issue(MotionTarget ? "motion view" : "depth view", hr);
         }
         w = width; h = height;
         return true;
     }
 };
+
+using Chain = ImageChain<false>;
 
 struct Adapter {
     ComPtr<ID3D11PixelShader> ps;
@@ -102,12 +113,12 @@ struct Adapter {
         return SUCCEEDED(hr) || xr.Issue("depth shader", hr);
     }
 
-    bool Draw(ID3D11Device* device, ID3D11DeviceContext* ctx, ID3D11VertexShader* vs,
-              ID3D11RasterizerState* rs, const Eye& e, ID3D11Texture2D* src, ID3D11DepthStencilView* dst) {
+    bool Read(ID3D11Device* device, ID3D11DeviceContext* ctx, const Eye& e, ID3D11Texture2D* src,
+              ComPtr<ID3D11ShaderResourceView>& view) {
         D3D11_TEXTURE2D_DESC d{};
         src->GetDesc(&d);
         Format fmt = SourceFormat(d, e);
-        if (!fmt.family || !rs || !vs) return false;
+        if (!fmt.family) return false;
         // Many Unity depth attachments are DSV-only. A whole-resource copy
         // to the same typeless family preserves raw depth, including reversed Z.
         if (d.Format != fmt.family || !(d.BindFlags & D3D11_BIND_SHADER_RESOURCE)) {
@@ -121,8 +132,13 @@ struct Adapter {
             src = copy.Get();
         }
         CD3D11_SHADER_RESOURCE_VIEW_DESC sd(D3D11_SRV_DIMENSION_TEXTURE2D, fmt.sample, 0, 1);
+        return SUCCEEDED(device->CreateShaderResourceView(src, &sd, &view));
+    }
+
+    bool Draw(ID3D11Device* device, ID3D11DeviceContext* ctx, ID3D11VertexShader* vs,
+              ID3D11RasterizerState* rs, const Eye& e, ID3D11Texture2D* src, ID3D11DepthStencilView* dst) {
         ComPtr<ID3D11ShaderResourceView> view;
-        if (FAILED(device->CreateShaderResourceView(src, &sd, &view))) return false;
+        if (!rs || !vs || !Read(device, ctx, e, src, view)) return false;
         D3D11_VIEWPORT vp{0, 0, float(e.width), float(e.height), 0, 1};
         ctx->OMSetRenderTargets(0, nullptr, dst);
         ctx->OMSetDepthStencilState(always.Get(), 0);
@@ -158,7 +174,7 @@ struct Adapter {
 struct Submission {
     Chain chains[2];
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-    bool disabled = false, reported = false;
+    bool disabled = false, reported = false, rgba16 = false;
     unsigned failures = 0;
 
     // A lost session or failed GPU retirement leaves remaining handles to session teardown.
@@ -186,8 +202,9 @@ struct Submission {
         std::vector<int64_t> formats(n);
         if (!xr.Check("depth formats", xrEnumerateSwapchainFormats(session, n, &n, formats.data()))) return false;
         for (auto f : formats) {
-            if (f == DXGI_FORMAT_D32_FLOAT) { format = DXGI_FORMAT_D32_FLOAT; break; }
-            if (f == DXGI_FORMAT_D24_UNORM_S8_UINT) format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+            if (f == DXGI_FORMAT_R16G16B16A16_FLOAT) rgba16 = true;
+            if (f == DXGI_FORMAT_D32_FLOAT) format = DXGI_FORMAT_D32_FLOAT;
+            if (!format && f == DXGI_FORMAT_D24_UNORM_S8_UINT) format = DXGI_FORMAT_D24_UNORM_S8_UINT;
         }
         return format != DXGI_FORMAT_UNKNOWN || xr.Issue("no D32/D24 swapchain", 0);
     }

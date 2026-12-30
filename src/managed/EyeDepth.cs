@@ -10,13 +10,20 @@ namespace GUVR
     {
         public bool recentered;
 #if UNITY4
-        public static void Enable() { }
+        public static void Enable()
+        {
+            if (Cfg.B("SubmitDepth", false)) Native.guvr_log("Depth and SpaceWarp are unavailable on Unity 4");
+        }
         public void Begin(int slot, bool reticle, bool laser) { }
         public void BeforeRender(Camera c) { }
         public void Render(Camera c, RenderTexture target, IntPtr color, int eye, float[] f, Matrix4x4 projection, float scale) { Bare.Render(c); }
 #else
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         struct Id { public ulong generation, pair; }
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        struct Pose { public float qx, qy, qz, qw, x, y, z; }
+        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] static extern void guvr_space_warp_enable();
+        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] static extern void guvr_space_warp_pose(int token, int eye, int camera, ref Pose world);
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         struct Eye
         {
@@ -57,12 +64,18 @@ namespace GUVR
 
         public static void Enable()
         {
-            if (!Entry.Dx11 || !Cfg.B("SubmitDepth", false)) return;
+            if (!Cfg.B("SubmitDepth", false)) return;
+            if (!Entry.Dx11) { Native.guvr_log("Depth and SpaceWarp require Direct3D 11"); return; }
             try
             {
-                if (hdr == null || !Available() || Marshal.SizeOf(typeof(Eye)) != (IntPtr.Size == 8 ? 84 : 76)) return;
+                if (hdr == null || !Available() || Marshal.SizeOf(typeof(Eye)) != (IntPtr.Size == 8 ? 84 : 76))
+                {
+                    Native.guvr_log("Depth and SpaceWarp unavailable. Unity camera or depth metadata is missing");
+                    return;
+                }
                 guvr_depth_enable();
                 enabled = true;
+                if (Cfg.B("ExperimentalSpaceWarp", false)) guvr_space_warp_enable();
             }
             catch (Exception e) { Disable(e); }
         }
@@ -72,7 +85,7 @@ namespace GUVR
         RenderTexture texture;
         Matrix4x4 expected, expectedView;
         int token;
-        bool active, witnessed;
+        bool active, witnessed, motion;
         public void Begin(int slot, bool reticle, bool laser)
         {
             active = false;
@@ -80,7 +93,9 @@ namespace GUVR
             try
             {
                 token = slot;
-                active = guvr_depth_ticket(slot, out data.id, recentered ? 1 : 0) != 0 && !Quality.OwnPipeline;
+                int capture = guvr_depth_ticket(slot, out data.id, recentered ? 1 : 0);
+                active = capture != 0 && !Quality.OwnPipeline;
+                motion = capture == 2;
                 recentered = false;
             }
             catch (Exception e) { Disable(e); }
@@ -143,7 +158,16 @@ namespace GUVR
                     target.GetNativeTexturePtr() != color) return;
                 data.reversed = Reversed() ? 1 : 0;
                 data.resource = Pointer(target);
-                if (data.resource != IntPtr.Zero && data.resource != color) guvr_depth_eye(token, ref data);
+                if (data.resource == IntPtr.Zero || data.resource == color) return;
+                guvr_depth_eye(token, ref data);
+                if (motion)
+                {
+                    // Handedness and units match the native OpenXR eye poses.
+                    Vector3 p = c.transform.position;
+                    Quaternion q = c.transform.rotation;
+                    Pose pose = new Pose { qx = -q.x, qy = -q.y, qz = q.z, qw = q.w, x = p.x / scale, y = p.y / scale, z = -p.z / scale };
+                    guvr_space_warp_pose(token, eye, c.GetInstanceID(), ref pose);
+                }
             }
             catch (Exception e) { active = false; Disable(e); }
         }

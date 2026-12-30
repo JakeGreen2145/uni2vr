@@ -10,11 +10,11 @@ namespace depth {
 struct Extensions {
     bool depth = false, warp = false;
     template<class Range>
-    void Select(const Range& available, bool requested, bool testedMotionProvider) {
+    void Select(const Range& available, bool requested, bool requestMotion) {
         depth = warp = false;
         for (const auto& x : available) {
             if (!strcmp(x.extensionName, XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME)) depth = requested;
-            if (!strcmp(x.extensionName, XR_FB_SPACE_WARP_EXTENSION_NAME)) warp = testedMotionProvider;
+            if (!strcmp(x.extensionName, XR_FB_SPACE_WARP_EXTENSION_NAME)) warp = requestMotion;
         }
         warp &= depth;
     }

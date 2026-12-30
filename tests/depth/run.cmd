@@ -15,6 +15,8 @@ call "%VSROOT%\VC\Auxiliary\Build\vcvarsall.bat" x64 || goto fail
 :compile
 cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /Fobuild\depth\test.obj /Febuild\depth\test.exe tests\depth\test.cpp d3dcompiler.lib || goto fail
 build\depth\test.exe || goto fail
+cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /Fobuild\depth\motion.obj /Febuild\depth\motion.exe tests\depth\motion.cpp d3dcompiler.lib d3d11.lib || goto fail
+build\depth\motion.exe || goto fail
 cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /LD /Fobuild\depth\bridge.obj /Febuild\depth\guvr_core.dll tests\depth\bridge.cpp /link /IMPLIB:build\depth\bridge.lib || goto fail
 set "ARCH=%VSCMD_ARG_TGT_ARCH%"
 if not defined ARCH set "ARCH=x64"

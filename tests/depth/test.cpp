@@ -3,7 +3,7 @@
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
 #include "../../src/core/depth_d3d11.h"
-#include "../../src/core/spacewarp.h"
+#include "../../src/core/spacewarp_d3d11.h"
 #include "../../src/core/frame.h"
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +22,7 @@ struct Script {
 } script;
 static int properties;
 XRAPI_ATTR XrResult XRAPI_CALL xrGetSystemProperties(XrInstance, XrSystemId, XrSystemProperties* p) {
+    p->graphicsProperties.maxSwapchainImageWidth = p->graphicsProperties.maxSwapchainImageHeight = 4096;
     auto w = (XrSystemSpaceWarpPropertiesFB*)p->next;
     CHECK(w && w->type == XR_TYPE_SYSTEM_SPACE_WARP_PROPERTIES_FB);
     ++properties;
@@ -365,6 +366,12 @@ static void Graphics() {
     HRESULT hr = D3DCompile(shader, sizeof(shader)-1, nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, &blob, &error);
     if (error) fprintf(stderr, "%s", (const char*)error->GetBufferPointer());
     CHECK(SUCCEEDED(hr) && blob);
+    for (auto entry : {"packEye", "warpDepth", "flow"}) {
+        blob.Reset(); error.Reset();
+        hr = D3DCompile(flowShader, sizeof(flowShader)-1, nullptr, nullptr, nullptr, entry, "ps_4_0", 0, 0, &blob, &error);
+        if (error) fprintf(stderr, "%s", (const char*)error->GetBufferPointer());
+        CHECK(SUCCEEDED(hr) && blob);
+    }
 }
 
 static void History() {
@@ -378,7 +385,7 @@ static void History() {
     Eye previous[2]{p.eye[0], p.eye[1]};
     for (int i = 0; i < 2; ++i) {
         previous[i].id = prior;
-        m.eye[i] = {p.id, prior, i, p.views[i].fov, {ChainId(5+i), {{0,0},{64,48}}, 0}, true, uint64_t(30+i)};
+        m.eye[i] = {p.id, prior, i, p.views[i].fov, {ChainId(5+i), {{0,0},{64,48}}, 0}, true, uint64_t(30+i), {ChainId(7+i), {{0,0},{64,48}}, 0}};
         auto& x = p.ticket.extras[i];
         x.motion = x.depth; x.motion.resource = m.eye[i].resource;
         x.previousPair = prior.pair; x.valid |= vr::Motion;
@@ -387,7 +394,7 @@ static void History() {
     vr::Validate(p.ticket, prior.pair);
     auto attach = [&]{ return w.Attach(p.ticket, m, p.eye, p.views, p.info, out); };
     CHECK(!attach());
-    w.Complete(true, prior, m, previous);
+    w.Complete(true, prior, m, previous, 0);
     p.ticket.prediction.discontinuity = true; CHECK(!attach()); p.ticket.prediction.discontinuity = false;
     p.ticket.extras[1].valid &= ~vr::Motion; CHECK(!attach()); p.ticket.extras[1].valid |= vr::Motion;
     ++m.eye[1].resource; CHECK(!attach()); --m.eye[1].resource;
@@ -399,15 +406,60 @@ static void History() {
     m.eye[0].current.generation++; CHECK(!attach()); m = good;
     m.eye[1].fov.angleUp += .01f; CHECK(!attach()); m = good;
     m.appSpace.orientation.w = 0; CHECK(!attach()); m = good;
-    w.Complete(false, prior, m, previous); CHECK(!attach());
-    w.Complete(true, prior, m, previous);
+    w.Complete(false, prior, m, previous, 0); CHECK(!attach());
+    w.Complete(true, prior, m, previous, 0);
     CHECK(p.views[0].next == &p.info[0] && p.views[1].next == &p.info[1]);
     m.appSpace.position.x = .25f;
     CHECK(attach() && p.views[1].next == &out[1] && out[1].next == &p.info[1]);
     CHECK(out[0].appSpaceDeltaPose.position.x == .25f && out[0].nearZ == 100 && out[1].farZ == .125f);
-    CHECK(out[0].depthSubImage.swapchain == ChainId(3) && out[0].motionVectorSubImage.swapchain == ChainId(5));
+    CHECK(out[0].depthSubImage.swapchain == ChainId(7) && out[0].motionVectorSubImage.swapchain == ChainId(5));
 }
+static void TrackingOrigin() {
+    Pair p;
+    auto& t = p.ticket;
+    t.capabilities |= vr::Motion;
+    t.prediction.focused = true;
+    t.prediction.time = 1000000000;
+    LateExtras(t,p.eye,p.colors,false,t.extras);
+    Motion m{};
+    // 90 degrees around Y and a translated origin. Each tracked eye has
+    // its own offset, while both world eyes must reconstruct the same rig.
+    float s = sqrtf(.5f);
+    for (int i = 0; i < 2; ++i) {
+        float offset = i ? .03f : -.03f;
+        t.prediction.eye[i].pose.x = offset;
+        auto& v = m.eye[i];
+        v.eye = i; v.current = p.id; v.camera = 11;
+        v.world = {{0,s,0,s},{1,2,3-offset}};
+    }
+    SpaceWarp warp;
+    auto prepare = [&] {
+        vr::EyeExtras extras[] = {t.extras[0], t.extras[1]};
+        bool ok = warp.Prepare(t,m,p.eye,extras);
+        CHECK(bool(extras[0].valid & extras[1].valid & vr::Motion) == (ok && !m.discontinuity));
+        return ok;
+    };
+    CHECK(prepare() && m.discontinuity);
+    CHECK(fabsf(m.appSpace.position.x-1) < .0001f && fabsf(m.appSpace.position.z-3) < .0001f);
+    warp.Complete(true,p.id,m,p.eye,t.prediction.time);
+    ++t.id.pair; t.prediction.time += 10000000;
+    for (int i = 0; i < 2; ++i) {
+        ++m.eye[i].current.pair; ++p.eye[i].id.pair;
+        m.eye[i].world.position.z -= .1f;
+    }
+    LateExtras(t,p.eye,p.colors,false,t.extras);
+    CHECK(prepare() && !m.discontinuity);
+    CHECK(fabsf(Difference(warp.origin,m.appSpace).position.x-.1f) < .0001f);
+    t.prediction.focused = false; CHECK(!prepare()); t.prediction.focused = true;
+    ++m.eye[1].camera; CHECK(!prepare()); --m.eye[1].camera;
+    ++m.eye[1].world.position.x; CHECK(!prepare()); --m.eye[1].world.position.x;
+    t.prediction.time += 100000000; CHECK(prepare() && m.discontinuity); t.prediction.time -= 100000000;
+    p.eye[0].metresPerUnit *= 2; CHECK(prepare() && m.discontinuity); p.eye[0].metresPerUnit /= 2;
+    for (auto& eye : m.eye) eye.world.position.x += 2;
+    CHECK(prepare() && m.discontinuity);
+}
+
 int main() {
-    Negotiation(); Stereo(); Failures(); Lifecycle(); Graphics(); History();
+    TrackingOrigin(); Negotiation(); Stereo(); Failures(); Lifecycle(); Graphics(); History();
     puts("depth: negotiation, coordinator, paired submission, failure cleanup, formats, offline shader compile and SpaceWarp history passed");
 }

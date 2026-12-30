@@ -95,6 +95,10 @@ namespace GUVR
             Choice("Anti-Aliasing", "AntiAliasing", "smaa", "SMAA: sharp and fast. SMAA Temporal: Uni2VR blends the last frames on top of SMAA, removes shimmering on stairs, fences and foliage, slightly softer. Not the game's own TAA (see Effects). SMAA Temporal Sharp: blends fewer frames and sharpens more.\nGPU: Off or FXAA helps a little. CPU: no help.", "none|Off", "fxaa|FXAA", "smaa|SMAA", "calmsharp|SMAA Temporal Sharp", "calm|SMAA Temporal");
             Slider("Sharpness", "Sharpness", .5f, 0, 1, .05f, 100, "%", "Sharpening filter for edges, textures, HUD and menus.\nHardly changes the frame rate.");
             Slider("Contrast", "Contrast", 1, .5f, 1.5f, .05f, 100, "%", "Higher: dark areas become darker, black really black. Lower: dark areas become brighter. White stays white.\nHardly changes the frame rate.");
+            Toggle("Submit Depth", "SubmitDepth", "0", "Send world depth on compatible OpenXR and Direct3D 11 games. Requires a restart. Use 100% resolution, non-temporal anti-aliasing, no crosshair or aim beam.");
+            cond = delegate { return Cfg.B("SubmitDepth", false); };
+            Toggle("SpaceWarp (Experimental)", "ExperimentalSpaceWarp", "0", "Send estimated motion to OpenXR runtimes with XR_FB_space_warp. Requires depth and a restart. Fast objects and reflections can show artifacts. Adds GPU work.");
+            cond = null;
             Toggle("Dynamic Resolution", "ResolutionAuto", "0", "Lowers the resolution while the GPU cannot hold the headset refresh rate, raises it again afterwards.\nGPU: helps. CPU: no help.");
             Right(); Toggle("Show FPS", "ShowFps", "0", "Small display at the top left of the view: frames per second, and how busy CPU and GPU are. Orange: this one is the limit.\nThe help text of the other options says which of the two they relieve.");
             Toggle("Skip Unseen Edge", "SkipEdge", "0", "Leaves out the part of the picture the headset never shows. Up to a third fewer pixels, no loss of sharpness. Turn it off if light, fog or shadows differ between the eyes.\nGPU: helps. CPU: no help.");

@@ -9,15 +9,16 @@ namespace UnityEngine
     class Effect : MonoBehaviour { void OnRenderImage() { } }
     enum RenderingPath { Forward, Deferred }
     struct Rect { public float x, y, width, height; }
-    struct Vector3 { public Vector3(int x, int y, int z) { } }
+    struct Vector3 { public float x,y,z; public Vector3(int x, int y, int z) { this.x=x; this.y=y; this.z=z; } }
+    struct Quaternion { public float x,y,z,w; }
     struct Matrix4x4
     {
         public float first;
         public float this[int i] { get { return i == 0 ? first : 0; } }
         public Matrix4x4 inverse { get { return this; } }
-        public static Matrix4x4 TRS(Vector3 p, int r, Vector3 s) { return new Matrix4x4(); }
+        public static Matrix4x4 TRS(Vector3 p, Quaternion r, Vector3 s) { return new Matrix4x4(); }
     }
-    class Transform { public Vector3 position; public int rotation; }
+    class Transform { public Vector3 position = new Vector3(2,4,6); public Quaternion rotation = new Quaternion { y=.6f, w=.8f }; }
     static class Mathf { public static float Abs(float n) { return Math.Abs(n); } }
     static class SystemInfo { public static bool usesReversedZBuffer { get { return true; } } }
     class RenderTexture
@@ -29,6 +30,7 @@ namespace UnityEngine
     }
     class Camera
     {
+        public int GetInstanceID() { return 123; }
         public RenderTexture targetTexture = new RenderTexture();
         public Matrix4x4 projectionMatrix, worldToCameraMatrix;
         public Transform transform = new Transform();
@@ -47,15 +49,16 @@ namespace GUVR
     static class Native { public static void guvr_log(string msg) { throw new Exception(msg); } }
     static class Cfg
     {
-        public static bool optIn;
-        public static bool B(string key, bool value) { return key == "SubmitDepth" && optIn || value; }
+        public static bool optIn, warp;
+        public static bool B(string key, bool value) { return key == "SubmitDepth" && optIn || key == "ExperimentalSpaceWarp" && warp || value; }
     }
-    static class Entry { public const bool Dx11 = true; }
+    static class Entry { public static bool Dx11 = true; }
     static class Ty { public static Type Of(object o) { return o.GetType(); } }
     static class Quality { public static bool OwnPipeline; }
     static class Bare
     {
         [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] static extern int test_captures();
+        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] static extern int test_poses();
         static EyeDepth pass = new EyeDepth();
         static int renders;
         static bool witness = true, change;
@@ -95,6 +98,11 @@ namespace GUVR
             Run(new Camera(), 1, laser: true);
             Run(new Camera(), 1, reticle: true, laser: true);
             Run(new Camera(), 2);
+            if (test_poses() != 0) throw new Exception("motion enabled by default");
+            Cfg.warp = true; EyeDepth.Enable();
+            Run(new Camera(), 1);
+            Run(new Camera { allowHDR = true }, 1);
+            if (test_poses() != 1) throw new Exception("motion pose mismatch");
             Console.WriteLine("depth: managed capture and " + IntPtr.Size * 8 + "-bit ABI passed");
         }
     }
