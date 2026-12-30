@@ -17,6 +17,36 @@ namespace GUVR
         public bool steady;    // third person: the hand aims while the eyes stay
         public Vector3 aimPos; public Quaternion aimRot; public bool handValid;      // right hand, tracking space, Unity axes
         readonly Rig rig; readonly float[] v = new float[48]; int forced; Mode last = Mode.Pad;
+        readonly HandInputGate[] handInput = new HandInputGate[2];
+
+        bool FilterHand(int hand)
+        {
+            bool lost;
+            bool blocked = handInput[hand].Filter(v, hand * 24, out lost);
+            if (!lost) return blocked;
+
+            // These actions normally emit a pulse on release. Losing tracking cancels them.
+            clickAt[hand] = -1;
+            pulse[hand] = 0;
+            if (hand == 0)
+            {
+                shiftSince = -1;
+                startPulse = lsPulse = 0;
+                menuLong = wasLs = false;
+            }
+            else
+            {
+                aClick = pressing = dragged = clickWas = aWas = false;
+                pressOn = null;
+                heldAt = -1;
+                upAt = -1;
+                clickTwice = tryAt = pickAt = 0;
+                padClick = pickHeld = false;
+                if (menu.open) menu.CancelHandPress();
+            }
+            hintAt = 0;
+            return blocked;
+        }
         bool shiftUsed, snapped, wheelHeld; float shiftSince = -1, startPulse; bool menuLong; readonly bool[] was = new bool[8]; float nextWheel, menuSeen = -9; bool wasKeys;
         public readonly Menu menu; public Controls(Rig r) { rig = r; menu = new Menu(r, this); }
 
@@ -206,7 +236,9 @@ namespace GUVR
 
         public void Update(bool haveWorld, Vector3 camPos, Quaternion camRot, float headYaw, float dt)
         {
-            Native.guvr_input(v); RealPad(); if (!menu.open) WhoPlays(); bool seen = R(0) > .5f; if (seen) { handSeen = Time.unscaledTime; aimPos = Pos(v, 25); aimRot = Rot(v, 28); } handValid = seen || Time.unscaledTime - handSeen < 1; /* a hand out of sight for a moment is still there */
+            Native.guvr_input(v); RealPad();
+            bool leftBlocked = FilterHand(0), rightBlocked = FilterHand(1);
+            if (!menu.open) WhoPlays(); bool seen = R(0) > .5f; if (seen) { handSeen = Time.unscaledTime; aimPos = Pos(v, 25); aimRot = Rot(v, 28); } handValid = seen || Time.unscaledTime - handSeen < 1; /* a hand out of sight for a moment is still there */
             bool any = handValid || L(0) > 0.5f; if (!any) desk = true; if (desk && !menu.open) { any = handValid = false; } if (!any) { steady = rayOn = false; Release(); if (!menu.open) Handless(haveWorld); Native.guvr_pad(unplugged ? 0 : 1, 0, 0, 0, 0, 0, 0, 0); /* the gamepad stays plugged in: games that look only once would never see it, others pause when it goes */ if (menu.open) { menu.Update(v, dt); return; } if (!hasView && haveWorld) { viewYaw = Rig.Yaw(camRot); hasView = true; } FollowGame(camRot); return; }
 
             if (NewInput.Woken) { NewInput.Woken = false; RemeasureAim(); plugState = 0; unplugged = false; if (padDeaf) { padDeaf = false; Cfg.Save("PadMoves", ""); } }
@@ -249,7 +281,7 @@ namespace GUVR
                 if (backTill > 0) ViewBack(haveWorld, camPos, camRot); aimView = viewYaw; aimCamYaw = Rig.Yaw(camRot);
                 bool raw = !Options.Turns; camBefore = camPos; if (!raw && (!km || DirX)) Turn(rx, dt); if (!km && (!raw || keys)) { if (!byStick) Wheel(ry); rx = ry = 0; } bool idle = lx * lx + ly * ly < .06f; if (rig.InBody) { if (idle) Body.Face(rig.Main, headYaw, dt); }
                 Vector2 m = Turned(lx, ly, Mathf.DeltaAngle(Rig.Yaw(camRot), headYaw)); lx = m.x; ly = m.y;   // always where the player looks
-                bool push = byStick && (raw ? Mathf.Abs(R(17)) + Mathf.Abs(R(18)) > .2f : Mathf.Abs(R(18)) > .8f); /* exercises like "look up" want the real stick, held */ if (aimHold || push) ResetLoop(); else AimLoop(camPos, camRot, dt, byStick, headYaw, lt, rt); if (push) { rx = raw ? R(17) : 0; ry = R(18); } else if (byStick) { rx = stickX; ry = stickY; } else if (how == "auto" && !steady) CheckPlug();
+                bool push = byStick && (raw ? Mathf.Abs(R(17)) + Mathf.Abs(R(18)) > .2f : Mathf.Abs(R(18)) > .8f); /* exercises like "look up" want the real stick, held */ if (aimHold || push || (rightBlocked && !headAim)) ResetLoop(); else AimLoop(camPos, camRot, dt, byStick, headYaw, lt, rt); if (push) { rx = raw ? R(17) : 0; ry = R(18); } else if (byStick) { rx = stickX; ry = stickY; } else if (how == "auto" && !steady) CheckPlug();
             }
             else { if (haveWorld && !steady && !menuOpen && view == "auto") InPlace(camPos, camRot, rx, lx * lx + ly * ly < .03f, dt); if (!steady) { if (haveWorld) Slip(camRot, lx, ly, rx, headYaw, dt); Follow(camRot, haveWorld); } if (haveWorld) Figure(ref lx, ref ly, rx, Rig.Yaw(camRot), headYaw, dt); if ((keys || (haveWorld && how == "auto" && Deaf(Rig.Yaw(camRot), rx, dt))) && !km) { Native.guvr_mouse_move((int)(rx * Mathf.Abs(rx) * 1400 * dt), (int)(-ry * Mathf.Abs(ry) * 1000 * dt), 0); } }
 
@@ -262,7 +294,7 @@ namespace GUVR
                 // Many games use another look sensitivity as soon as a gamepad stick moves. Hand aim needs the mouse, so walking and shooting go the same way.
                 if (mixed)
                 {
-                    FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); bool stick = walk == 2; float px = lx, py = ly; Move(lx, ly); Native.guvr_key(0x10, b & LS); bool ls = (b & LS) != 0; if (ls && !wasLs) lsPulse = .12f; wasLs = ls; lsPulse -= dt; bool asPad = Cfg.S("TriggerAs", "auto") == "pad"; int mb = asPad ? 0 : (rt > .5f ? 1 : 0) | (lt > .5f ? 2 : 0); Native.guvr_mouse_button(0, mb & 1); Native.guvr_mouse_button(1, mb & 2); KeepHints(mb, ref rx); if (lsPulse <= 0) b &= ~LS; if (!asPad) lt = rt = 0; lx = stick ? px : 0; ly = stick ? py : 0; }
+                    FindWalk(lx, ly, Rig.Untilt * Feet(camPos), Rig.Yaw(camRot), dt); bool stick = walk == 2; float px = lx, py = ly; Move(lx, ly); Native.guvr_key(0x10, b & LS); bool ls = (b & LS) != 0; if (ls && !wasLs) lsPulse = .12f; wasLs = ls; lsPulse -= dt; bool asPad = Cfg.S("TriggerAs", "auto") == "pad"; int mb = asPad ? 0 : (rt > .5f ? 1 : 0) | (lt > .5f ? 2 : 0); Native.guvr_mouse_button(0, mb & 1); Native.guvr_mouse_button(1, mb & 2); if (leftBlocked || rightBlocked) { lastMouse = mb; hintAt = 0; } else KeepHints(mb, ref rx); if (lsPulse <= 0) b &= ~LS; if (!asPad) lt = rt = 0; lx = stick ? px : 0; ly = stick ? py : 0; }
                 if (byStick && Cfg.S("TriggerAs", "auto") == "mouse") { Native.guvr_mouse_button(0, rt > .5f ? 1 : 0); Native.guvr_mouse_button(1, lt > .5f ? 1 : 0); lt = rt = 0; }
                 if (!mixed && how == "auto" && mode != Mode.Menu && haveWorld) StickMoves(lx, ly, lt > .5f || rt > .5f, camPos, dt); else if (!padStick) StickRest();
                 Missing(b); Triggers(ref lt, ref rt);

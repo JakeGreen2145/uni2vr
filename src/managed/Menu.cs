@@ -234,6 +234,13 @@ namespace GUVR
         }
         // pressed on the name of a row: moved up or down it pushes the list like a touch screen, let go in place it works like a press on the value
         Item press; float pressY, pressScroll; bool pushing;
+        public void CancelHandPress()
+        {
+            if (byPad || (desk && mouseRules)) return;
+            held = dragBar = pushing = false;
+            press = drag = nudge = null;
+            grabbed = false;
+        }
         void Use(float[] v, float dt)
         {
             bool before = held, down = Pressed(v), click = down && !before, up = !down && before; held = down; if (!down) { drag = null; dragBar = false; nudge = null; } else if (nudge != null && Time.unscaledTime > nudgeAt) { Nudged(nudge, nudgeDir); nudgeAt = Time.unscaledTime + .08f; } bool back = Edge(1, v[45] > .5f); hot = null;
