@@ -53,13 +53,15 @@ namespace GUVR.App
 
         static void BlocksAntiCheat(string root)
         {
+            foreach (bool il2cpp in new[] { false, true })
             foreach (string marker in new[] { "EasyAntiCheat", "BattlEye", "EasyAntiCheat_EOS" })
             {
-                string exe = Fixture(root, marker, X64);
+                string exe = Fixture(root, marker + (il2cpp ? "-il2cpp" : "-mono"), X64);
+                if (il2cpp) File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(exe), "GameAssembly.dll"), new byte[0]);
                 Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(exe), marker));
 
                 Game game = Game.FromExe(exe);
-                Check(game != null && game.AntiCheat && !game.Ok, marker + " blocks compatibility");
+                Check(game != null && game.Il2Cpp == il2cpp && game.AntiCheat && !game.Ok, marker + " blocks compatibility");
                 Check(game.State == "anti-cheat, blocked", marker + " reports blocked state");
             }
         }

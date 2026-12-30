@@ -7,10 +7,12 @@ namespace GUVR
     {
         static readonly Dictionary<string, string> values = new Dictionary<string, string>();
 
+        public static readonly Dictionary<string, string> inherited = new Dictionary<string, string>();
+
         public static string S(string key, string fallback)
         {
             string value;
-            return values.TryGetValue(key, out value) ? value : fallback;
+            return values.TryGetValue(key, out value) || inherited.TryGetValue(key, out value) ? value : fallback;
         }
 
         public static bool B(string key, bool fallback)
@@ -30,6 +32,7 @@ namespace GUVR
         public static void Clear()
         {
             values.Clear();
+            inherited.Clear();
         }
     }
 
@@ -61,6 +64,7 @@ namespace GUVR
         static void LegacyKeyboardConflictKeepsExplicitBinding()
         {
             Cfg.Put("KeyMap", "true");
+            Cfg.inherited["KeyLSUp"] = "Q";
             Cfg.Put("KeyLSUp", "sPaCe");
             Equal(true, Bind.Settle(Cfg.Put), "Legacy conflict is resolved");
             Equal(32, Bind.KeyFor(Bind.PCount), "Explicit stick binding wins case-insensitively");
