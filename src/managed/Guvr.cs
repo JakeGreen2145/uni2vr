@@ -1472,13 +1472,7 @@ namespace GUVR
         {
             aimShot = -1; if (!ReticleWanted() || ctl.mode == Controls.Mode.Menu || ctl.mode == Controls.Mode.Pad && !ctl.firstPerson && ctl.handValid && !ctl.headAim || ctl.mode == Controls.Mode.Aim && bodyOn && !ctl.HandAims && !ctl.steady && ctl.TwoHandWeight == 0) { aimDepth.Reset(); return; }   /* third person: the hand aims only while the aim trigger is held, before that a reticle would follow the camera and not the hand. Through the eyes of the figure the camera follows the head calmly until a trigger is pulled: a reticle would only lag behind the view */
             aimShot = MainShot(); if (aimShot < 0) return; Shot s = world[aimShot];
-            if (ctl.TwoHandWeight > 0)
-            {
-                Vector3 origin = ToWorld(ctl.PlayAimPos);
-                Quaternion rotation = ToWorld(ctl.PlayAimRot);
-                aimPoint = origin + rotation * Vector3.forward * aimDepth.Step(Around(origin, rotation, Cfg.F("ReticleMaxDistance", 60f)));
-                return;
-            }
+            // AimLoop already corrects the gameplay camera for the blended hand target and pitch limit.
             Quaternion look = ctl.mode == Controls.Mode.Aim && (ctl.leadYaw != 0 || ctl.leadPitch != 0) ? Tilt * Quaternion.Euler(Controls.Pitch(s.rot) + ctl.leadPitch, Yaw(s.rot) + ctl.leadYaw, 0) : s.rot; Vector3 dir = look * Vector3.forward; if (Cfg.B("Debug", false) && Time.unscaledTime > nextCast) { nextCast = Time.unscaledTime + 3; string h = ""; foreach (RaycastHit x in Physics.RaycastAll(s.real, dir, 30, -5)) { Renderer rr = x.collider.GetComponentInChildren<Renderer>(); h += " | " + x.distance.Txt("F2") + " " + Ty.Of(x.collider).Name + " " + x.collider.name + " layer " + x.collider.gameObject.layer + (x.collider.isTrigger ? " trigger" : "") + (rr == null ? " no renderer" : rr.enabled ? "" : " hidden") + " root " + x.collider.transform.root.name; } Log("aim ray:" + h); } /* behind the figure nothing can be aimed at */ float skip = !ctl.firstPerson && Body.Figure ? Mathf.Max(0, Vector3.Dot(Body.HeadAt - s.real, dir)) : 0; aimPoint = s.real + dir * aimDepth.Step(skip + Around(s.real + dir * skip, look, Cfg.F("ReticleMaxDistance", 60f)));
         }
         bool Lines()
