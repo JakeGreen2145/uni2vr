@@ -138,7 +138,10 @@ class Provider final : public Targets {
             vr::VRControllerState_t s{};
             if (id >= vr::k_unMaxTrackedDeviceCount || !Tracked(poses[id]) ||
                 !ReadPose(poses[id].mDeviceToAbsoluteTracking, p) ||
-                !io.system->GetControllerState(id, &s, sizeof s)) continue;
+                !io.system->GetControllerState(id, &s, sizeof s)) {
+                io.DiscardPulse(i);
+                continue;
+            }
             Hand(io.input + 24*i, p, s);
             io.Haptic(i, id);
         }

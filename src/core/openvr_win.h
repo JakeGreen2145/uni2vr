@@ -97,6 +97,7 @@ struct Session {
         }
         hadFocus = focused;
     }
+    void DiscardPulse(int hand) { g_pulse[hand] = 0; }
     void Haptic(int i, vr::TrackedDeviceIndex_t id) {
         int pulse = g_pulse[i].exchange(0);
         int strength = max(int(g_rumble[i]), pulse);

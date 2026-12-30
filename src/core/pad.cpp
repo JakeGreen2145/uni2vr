@@ -299,4 +299,8 @@ API void guvr_pad(int on, int buttons, float lt, float rt, float lx, float ly, f
 void NeutralizePad() {
     guvr_walk(0, 0, 0, 0, 1);
     guvr_pad(g_on, 0, 0, 0, 0, 0, 0, 0);
+    // No next managed update is guaranteed to advance the release edge.
+    EnterCriticalSection(&g_cs);
+    g_prev = g_pad;
+    LeaveCriticalSection(&g_cs);
 }
