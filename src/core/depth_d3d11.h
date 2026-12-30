@@ -5,18 +5,9 @@
 #include <wrl/client.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
-#include <openxr/openxr_platform.h>
+#include "depth_submission.h"
 
 namespace depth {
-using Microsoft::WRL::ComPtr;
-
-// Same source coordinates as the full-screen color pass, without filtering
-// across silhouettes. The single Y flip is explicit and relies on 1:1 extents.
-constexpr char shader[] =
-    "Texture2D<float> z : register(t0);"
-    "float main(float4 p:SV_Position):SV_Depth {"
-    " uint w,h; z.GetDimensions(w,h);"
-    " return z.Load(int3(uint(p.x),h-1-uint(p.y),0)); }";
 
 struct Format { DXGI_FORMAT family, sample; };
 inline Format SourceFormat(const D3D11_TEXTURE2D_DESC& d, const Eye& e) {
@@ -48,52 +39,25 @@ struct Capture {
 };
 
 template<bool MotionTarget>
-struct ImageChain {
-    XrSwapchain handle = XR_NULL_HANDLE;
-    int w = 0, h = 0;
-    bool used = false;
+struct Views11 {
+    using Device = ID3D11Device;
+    using Image = XrSwapchainImageD3D11KHR;
+    static constexpr auto type = XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR;
+    static constexpr bool color = MotionTarget;
     using View = std::conditional_t<MotionTarget, ID3D11RenderTargetView, ID3D11DepthStencilView>;
-    std::vector<ComPtr<View>> images;
-
-    template<class Retire>
-    XrResult Drop(Retire retire) {
-        images.clear();
-        return handle ? retire(handle, used) : XR_SUCCESS;
-    }
-
-    template<class Result>
-    bool Create(Result& xr, XrSession session, ID3D11Device* device, DXGI_FORMAT format, int width, int height) {
-        XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
-        ci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | (MotionTarget ?
-            XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT : XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
-        ci.format = format;
-        ci.width = width; ci.height = height;
-        ci.arraySize = ci.mipCount = ci.faceCount = ci.sampleCount = 1;
-        XrSwapchain created = XR_NULL_HANDLE;
-        if (!xr.Check(MotionTarget ? "create motion" : "create depth", xrCreateSwapchain(session, &ci, &created))) return false;
-        handle = created;
-        uint32_t n = 0;
-        if (!xr.Check(MotionTarget ? "motion images" : "depth images", xrEnumerateSwapchainImages(handle, 0, &n, nullptr)) || !n) return false;
-        std::vector<XrSwapchainImageD3D11KHR> list(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
-        if (!xr.Check(MotionTarget ? "motion images" : "depth images", xrEnumerateSwapchainImages(handle, n, &n,
-            reinterpret_cast<XrSwapchainImageBaseHeader*>(list.data()))) || !n || n > list.size()) return false;
-        images.resize(n);
-        for (uint32_t i = 0; i < n; ++i) {
-            if (!list[i].texture) return false;
-            HRESULT hr;
-            if constexpr (MotionTarget) {
-                CD3D11_RENDER_TARGET_VIEW_DESC desc(D3D11_RTV_DIMENSION_TEXTURE2D, format);
-                hr = device->CreateRenderTargetView(list[i].texture, &desc, &images[i]);
-            } else {
-                CD3D11_DEPTH_STENCIL_VIEW_DESC desc(D3D11_DSV_DIMENSION_TEXTURE2D, format);
-                hr = device->CreateDepthStencilView(list[i].texture, &desc, &images[i]);
-            }
-            if (FAILED(hr)) return xr.Issue(MotionTarget ? "motion view" : "depth view", hr);
+    static HRESULT Bind(Device* dev, const Image& image, DXGI_FORMAT format, ComPtr<View>& view, int, int) {
+        if constexpr (MotionTarget) {
+            CD3D11_RENDER_TARGET_VIEW_DESC desc(D3D11_RTV_DIMENSION_TEXTURE2D, format);
+            return dev->CreateRenderTargetView(image.texture, &desc, &view);
+        } else {
+            CD3D11_DEPTH_STENCIL_VIEW_DESC desc(D3D11_DSV_DIMENSION_TEXTURE2D, format);
+            return dev->CreateDepthStencilView(image.texture, &desc, &view);
         }
-        w = width; h = height;
-        return true;
     }
 };
+
+template<bool MotionTarget>
+using ImageChain = XrChain<Views11<MotionTarget>>;
 
 using Chain = ImageChain<false>;
 
@@ -171,72 +135,5 @@ struct Adapter {
     }
 };
 
-struct Submission {
-    Chain chains[2];
-    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-    bool disabled = false, reported = false, rgba16 = false;
-    unsigned failures = 0;
-
-    // A lost session or failed GPU retirement leaves remaining handles to session teardown.
-    template<class Result, class Retire>
-    void Disable(Result& xr, Retire retire) {
-        disabled = true;
-        for (auto& chain : chains) {
-            if (xr.restart) break;
-            if (!xr.Check("retire depth", chain.Drop(retire))) xr.restart = true;
-        }
-    }
-
-    template<class Result, class Retire>
-    bool End(Result& xr, XrSession session, XrFrameEndInfo& info, bool withDepth, Retire retire) {
-        const bool accepted = xr.End(session, info);
-        // Never retry a rejected frame. Future pairs can still use color.
-        if (withDepth && !accepted) Disable(xr, retire);
-        return accepted;
-    }
-
-    template<class Result>
-    bool Init(Result& xr, XrSession session) {
-        uint32_t n = 0;
-        if (!xr.Check("depth formats", xrEnumerateSwapchainFormats(session, 0, &n, nullptr)) || !n) return false;
-        std::vector<int64_t> formats(n);
-        if (!xr.Check("depth formats", xrEnumerateSwapchainFormats(session, n, &n, formats.data()))) return false;
-        for (auto f : formats) {
-            if (f == DXGI_FORMAT_R16G16B16A16_FLOAT) rgba16 = true;
-            if (f == DXGI_FORMAT_D32_FLOAT) format = DXGI_FORMAT_D32_FLOAT;
-            if (!format && f == DXGI_FORMAT_D24_UNORM_S8_UINT) format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-        }
-        return format != DXGI_FORMAT_UNKNOWN || xr.Issue("no D32/D24 swapchain", 0);
-    }
-
-    template<class Result, class Draw, class Retire>
-    bool Submit(Result& xr, XrSession session, ID3D11Device* device, const uni2vr::Ticket& ticket,
-                const Eye (&eyes)[2], const uintptr_t (&colors)[2], XrCompositionLayerProjectionView (&views)[2],
-                XrCompositionLayerDepthInfoKHR (&info)[2], Draw draw, Retire retire) {
-        if (disabled || xr.restart) return false;
-        const bool attached = Attach(ticket, eyes, colors, views, info, [&](int i) -> XrSwapchain {
-            if (!format && !Init(xr, session)) { Disable(xr, retire); return XR_NULL_HANDLE; }
-            Chain& t = chains[i];
-            const auto& e = eyes[i];
-            auto drop = [&] { return t.Drop(retire); };
-            if (!t.handle || t.w != e.width || t.h != e.height) {
-                if (!xr.Check("retire depth", drop())) { xr.restart = true; return XR_NULL_HANDLE; }
-                if (!t.Create(xr, session, device, format, e.width, e.height)) {
-                    Disable(xr, retire);
-                    return XR_NULL_HANDLE;
-                }
-            }
-            bool ok = xr.Image(i, t.handle, t.images.size(), [&](uint32_t ix) {
-                t.used = true;
-                return draw(i, t.images[ix].Get());
-            }, drop, {1000000, 1000000}); // Optional depth gets 1 ms each for readiness and cleanup.
-            // Attach stops on the first failed eye. Count attempted pairs only,
-            // so an ineligible frame or a successful left eye cannot mask a bad right eye.
-            if (!ok && ++failures >= 3) Disable(xr, retire);
-            return ok ? t.handle : XR_NULL_HANDLE;
-        });
-        if (attached) failures = 0;
-        return attached;
-    }
-};
+using Submission = StereoSubmission<Chain>;
 } // namespace depth

@@ -20,6 +20,23 @@ cleanup wait, retirement after three consecutive failed depth attempts, and
 single submission on runtime rejection. They also verify that session loss
 and failed retirement still require a restart.
 
+## Standalone Unity D3D12 depth check
+
+Use an empty, disposable Unity 6 built-in pipeline project on Windows. Copy
+`tests/depth/DepthPlayer.cs`, `src/managed/Depth12.cs`, `src/managed/EyeDepth.cs`
+and `src/managed/Ty.cs` into its `Assets` folder. From that project directory,
+run the Unity Editor with `-batchmode -projectPath . -executeMethod GUVR.DepthPlayer.Build -quit`.
+This creates a test scene and material and builds a Windows player. Run
+`Player\DepthTest.exe -batchmode -force-d3d12 -logFile depth.log` and check for
+`PASS D3D12 stereo raw eye depth`.
+
+The player checks both 127×67 images pixel by pixel, the depth of a plane
+four units from a forward camera, state restoration and ticket reuse.
+The production exporter first verifies a synthetic 8×8 depth pattern once
+per session. It uses Unity's built-in copy material with the depth subelement
+bound explicitly. The player test ends at the RFloat staging texture, before
+the external texture copy, queue synchronization and OpenXR submission.
+
 ## Live validation still needed
 
 Depth defaults to off. For a controlled test, set `SubmitDepth=1`,

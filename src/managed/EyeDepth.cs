@@ -44,7 +44,7 @@ namespace GUVR
             commands = new Fn("Camera", "get_commandBufferCount", 0, "-"),
             view = new Fn("Camera", "get_worldToCameraMatrix", 0, "-");
         static bool Available() { return buffer.Managed && reversed.Managed && commands.Managed && view.Managed; }
-        static IntPtr Pointer(RenderTexture t) { return buffer.P(t); }
+        internal static IntPtr Pointer(RenderTexture t) { return buffer.P(t); }
         static bool Reversed() { return reversed.B(); }
         static int Commands(Camera c) { return commands.I(c); }
         static Matrix4x4 View(Camera c) { return view.S<Matrix4x4>(c); }
@@ -53,7 +53,7 @@ namespace GUVR
         static readonly PropertyInfo reversed = typeof(SystemInfo).GetProperty("usesReversedZBuffer"),
             commands = typeof(Camera).GetProperty("commandBufferCount");
         static bool Available() { return buffer != null && buffer.ReturnType == typeof(IntPtr) && reversed != null && commands != null; }
-        static IntPtr Pointer(RenderTexture t) { return (IntPtr)buffer.Invoke(t, null); }
+        internal static IntPtr Pointer(RenderTexture t) { return (IntPtr)buffer.Invoke(t, null); }
         static bool Reversed() { return (bool)reversed.GetValue(null, null); }
         static int Commands(Camera c) { return (int)commands.GetValue(c, null); }
         static Matrix4x4 View(Camera c) { return c.worldToCameraMatrix; }
@@ -65,7 +65,7 @@ namespace GUVR
         public static void Enable()
         {
             if (!Cfg.B("SubmitDepth", false)) return;
-            if (!Entry.Dx11) { Native.guvr_log("Depth and SpaceWarp require Direct3D 11"); return; }
+            if (!Entry.Dx11 && Entry.D3D12 == null) { Native.guvr_log("Depth and SpaceWarp require Direct3D 11 or 12"); return; }
             try
             {
                 if (hdr == null || !Available() || Marshal.SizeOf(typeof(Eye)) != (IntPtr.Size == 8 ? 84 : 76))
@@ -160,6 +160,7 @@ namespace GUVR
                 data.resource = Pointer(target);
                 if (data.resource == IntPtr.Zero || data.resource == color) return;
                 guvr_depth_eye(token, ref data);
+                if (Entry.D3D12 != null) Depth12.Witness(token, eye, target, color, data.resource, data.reversed != 0);
                 if (motion)
                 {
                     // Handedness and units match the native OpenXR eye poses.

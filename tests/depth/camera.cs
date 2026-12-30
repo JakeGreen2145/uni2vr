@@ -52,7 +52,17 @@ namespace GUVR
         public static bool optIn, warp;
         public static bool B(string key, bool value) { return key == "SubmitDepth" && optIn || key == "ExperimentalSpaceWarp" && warp || value; }
     }
-    static class Entry { public static bool Dx11 = true; }
+    static class Entry { public static bool Dx11 = true; public static object D3D12; }
+    static class Depth12
+    {
+        public static int witnesses;
+        public static void Witness(int token, int eye, RenderTexture source, IntPtr color, IntPtr depth, bool reversed)
+        {
+            if (token != 267 || eye != 1 || color != source.GetNativeTexturePtr() ||
+                depth != source.GetNativeDepthBufferPtr() || !reversed) throw new Exception("bad D3D12 witness");
+            ++witnesses;
+        }
+    }
     static class Ty { public static Type Of(object o) { return o.GetType(); } }
     static class Quality { public static bool OwnPipeline; }
     static class Bare
@@ -103,6 +113,13 @@ namespace GUVR
             Run(new Camera(), 1);
             Run(new Camera { allowHDR = true }, 1);
             if (test_poses() != 1) throw new Exception("motion pose mismatch");
+            if (Depth12.witnesses != 0) throw new Exception("D3D11 routed to D3D12");
+            Entry.Dx11 = false; Entry.D3D12 = new object();
+            EyeDepth.Enable();
+            Run(new Camera(), 1);
+            Run(new Camera { targetTexture = new RenderTexture { antiAliasing = 4 } }, 1);
+            Run(new Camera(), 1, reticle: true);
+            if (Depth12.witnesses != 1 || test_poses() != 2) throw new Exception("D3D12 depth capture mismatch");
             Console.WriteLine("depth: managed capture and " + IntPtr.Size * 8 + "-bit ABI passed");
         }
     }

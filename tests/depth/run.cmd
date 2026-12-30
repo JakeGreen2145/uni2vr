@@ -17,6 +17,9 @@ cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /Fobuild
 build\depth\test.exe || goto fail
 cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /Fobuild\depth\motion.obj /Febuild\depth\motion.exe tests\depth\motion.cpp d3dcompiler.lib d3d11.lib || goto fail
 build\depth\motion.exe || goto fail
+cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /DTEST_D3D12 /Ithird_party\openxr\include /Fobuild\depth\motion12.obj /Febuild\depth\motion12.exe tests\depth\motion.cpp d3dcompiler.lib d3d12.lib dxgi.lib || goto fail
+build\depth\motion12.exe || goto fail
+build\depth\motion12.exe d24 || goto fail
 cl /nologo /std:c++17 /EHsc /W4 /WX /utf-8 /Ithird_party\openxr\include /LD /Fobuild\depth\bridge.obj /Febuild\depth\guvr_core.dll tests\depth\bridge.cpp /link /IMPLIB:build\depth\bridge.lib || goto fail
 set "ARCH=%VSCMD_ARG_TGT_ARCH%"
 if not defined ARCH set "ARCH=x64"
