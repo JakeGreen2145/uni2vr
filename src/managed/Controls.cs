@@ -32,7 +32,8 @@ namespace GUVR
         {
             bool lost;
             int physicalHand = swapped ? 1 - hand : hand;
-            bool blocked = handInput[physicalHand].Filter(v, hand, physicalHand, out lost);
+            float deadzone = hand == 0 ? Cfg.F("DeadL", .24f) : Cfg.F("DeadR", .12f);
+            bool blocked = handInput[physicalHand].Filter(v, hand, physicalHand, deadzone, out lost);
             if (!lost) return blocked;
 
             // These actions normally emit a pulse on release. Losing tracking cancels them.
