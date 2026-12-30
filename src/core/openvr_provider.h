@@ -110,8 +110,14 @@ inline void Hand(float* out, const Pose& p, const vr::VRControllerState_t& s) {
     out[23] = (s.ulButtonTouched & vr::ButtonMaskFromId(vr::k_EButton_Axis0)) ? 2.f : 0.f;
 }
 
+// OpenVR takes the address of this descriptor, even for a single-node device.
+inline vr::Texture_t Texture12(vr::D3D12TextureData_t& data, ID3D12Resource* image, ID3D12CommandQueue* queue) {
+    data = {image, queue, 0};
+    return {image && queue ? &data : nullptr, vr::TextureType_DirectX12, vr::ColorSpace_Gamma};
+}
+
 // The transport supplies the SDK interfaces, existing view sizing and borrowed
-// D3D11 targets. Tests substitute the same calls without initializing SteamVR.
+// eye targets. Tests substitute the same calls without initializing SteamVR.
 template<class Transport, class Targets>
 class Provider final : public Targets {
     Transport& io;
@@ -214,9 +220,10 @@ public:
     bool End(const Ticket& t, const Layers& layers) override {
         bool pair = layers.Eyes() && t.prediction.render && !result.restart && io.compositor->CanRenderScene();
         vr::Texture_t textures[2]{};
+        vr::D3D12TextureData_t data[2]{}; // Both descriptors must survive the two Submit calls.
         vr::VRTextureBounds_t bounds[2]{};
         for (int i = 0; pair && i < 2; ++i) {
-            textures[i] = {io.Texture(i), vr::TextureType_DirectX, vr::ColorSpace_Gamma};
+            textures[i] = io.Texture(i, data[i]);
             if (!textures[i].handle || !Bounds(t.prediction.eye[i], native[i], bounds[i]))
                 pair = result.Issue("OpenVR texture or bounds", -1, i);
         }

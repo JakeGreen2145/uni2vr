@@ -7,6 +7,10 @@ using namespace uni2vr::steam;
 static bool Near(float a, float b) { return fabsf(a - b) < .00001f; }
 static Matrix IdentityMatrix() { return {{{1,0,0,0}, {0,1,0,0}, {0,0,1,0}}}; }
 
+// Opaque pointer identities only. No graphics device or loader is needed.
+struct ID3D12Resource {};
+struct ID3D12CommandQueue {};
+
 struct Fake {
     Fake *system = this, *compositor = this;
     int lostFocus = 0, waits = 0, polls = 0, submits = 0, clears = 0, centers = 0, hides = 0, quits = 0;
@@ -16,6 +20,9 @@ struct Fake {
     bool symmetric = true, panelsVisible = false;
     float input[48]{};
     int textures[2]{};
+    bool dx12 = false, missingRight = false, missingQueue = false;
+    ID3D12Resource eyes[2];
+    ID3D12CommandQueue queue;
     vr::VRTextureBounds_t uv[2]{};
     vr::EVRCompositorError waitError{}, submitError[2]{};
     bool PollNextEvent(vr::VREvent_t* e, uint32_t) {
@@ -72,10 +79,17 @@ struct Fake {
             if (symmetric) v.fov = {-atanf(1.2f), atanf(1.2f), atanf(1.1f), -atanf(1.1f)};
         }
     }
-    void* Texture(int i) { return &textures[i]; }
+    vr::Texture_t Texture(int i, vr::D3D12TextureData_t& data) {
+        if (dx12) return Texture12(data, missingRight && i == Right ? nullptr : &eyes[i], missingQueue ? nullptr : &queue);
+        return {&textures[i], vr::TextureType_DirectX, vr::ColorSpace_Gamma};
+    }
     vr::EVRCompositorError Submit(vr::EVREye eye, const vr::Texture_t* t, const vr::VRTextureBounds_t* bounds) {
-        assert(submits % 2 == eye && t->handle == Texture(eye));
-        assert(t->eType == vr::TextureType_DirectX && t->eColorSpace == vr::ColorSpace_Gamma);
+        assert(submits % 2 == eye && t->handle && t->eColorSpace == vr::ColorSpace_Gamma);
+        if (dx12) {
+            assert(t->eType == vr::TextureType_DirectX12);
+            auto* data = static_cast<const vr::D3D12TextureData_t*>(t->handle);
+            assert(data->m_pResource == &eyes[eye] && data->m_pCommandQueue == &queue && data->m_nNodeMask == 0);
+        } else assert(t->eType == vr::TextureType_DirectX && t->handle == &textures[eye]);
         ++submits; uv[eye] = *bounds;
         return submitError[eye];
     }
@@ -106,7 +120,7 @@ struct Draw : Graphics {
     void Release(const Ticket&) noexcept override { ++releases; }
 };
 
-int main() {
+static void TestSelectionAndBounds() {
     int xr = 0, steamStarts = 0;
     for (auto choice : {L"", L"OpenXR", L"unknown", L"OpenVR"}) {
         Connect(Selected(false, choice), [&] { ++steamStarts; }, [&] { ++xr; });
@@ -124,8 +138,11 @@ int main() {
     assert(!ReadPose(corrupt, pose));
     corrupt = IdentityMatrix(); corrupt.m[2][3] = NAN;
     assert(!ReadPose(corrupt, pose));
+}
 
+static void TestSession(bool dx12) {
     Fake io;
+    io.dx12 = dx12;
     Provider<Fake, Targets> runtime(io);
     Draw graphics;
     Coordinator frames;
@@ -194,6 +211,19 @@ int main() {
     assert(io.hides == 1 && !io.input[0] && !io.panelsVisible && io.submits == 12);
     runtime.Reset();
     assert(frames.Start(runtime, graphics, 2));
+    if (dx12) {
+        // Reject an incomplete descriptor before either Submit, then recover.
+        io.missingRight = true;
+        assert(!finish(predict()) && runtime.Result().first.target == Right && !frames.Restart());
+        io.missingRight = false;
+        io.missingQueue = true;
+        assert(!finish(predict()) && runtime.Result().first.target == Left && !frames.Restart());
+        io.missingQueue = false;
+        assert(!io.panelsVisible && io.submits == 12 && finish(predict()) && io.submits == 14);
+        assert(frames.Invalidate());
+        runtime.Reset();
+        assert(frames.Start(runtime, graphics, 2));
+    }
     auto next = predict();
     assert(next.id.session != cancelled.id.session && next.prediction.time == io.periodNs);
     io.submitError[1] = vr::VRCompositorError_TextureIsOnWrongDevice;
@@ -205,5 +235,11 @@ int main() {
     assert(frames.Invalidate() && frames.Start(runtime, graphics, 4));
     io.waitError = vr::VRCompositorError_IsNotSceneApplication;
     assert(!frames.Predict() && frames.Restart() && frames.Invalidate());
-    printf("OpenVR fake compositor passed (%u-bit)\n", unsigned(sizeof(void*) * 8));
+}
+
+int main() {
+    TestSelectionAndBounds();
+    TestSession(false);
+    TestSession(true);
+    printf("OpenVR fake compositor passed for D3D11 and D3D12 (%u-bit)\n", unsigned(sizeof(void*) * 8));
 }

@@ -11,6 +11,10 @@ namespace uni2vr {
 // Internal native boundary. One instance per Unity graphics generation.
 class D3D12Graphics final : public Graphics {
 public:
+    // Managed scene drawing opts in independently of XR texture transfer.
+    void SceneFeatures(uint32_t requested) { sceneFeatures = requested & (Gaze | Visibility); }
+    uint32_t Capabilities() const override { return sceneFeatures.load(); }
+
     struct Source {
         ID3D12Resource* texture;
         // Exact producer state at handoff. COMMON is a real state, not "unknown".
@@ -39,6 +43,8 @@ public:
     bool Complete(const Coordinator&, const Ticket&);
     bool ConsumeExternal(int token, Coordinator&);
     bool Drain();
+    // SteamVR consumes a shader-readable pair on our queue after both copies.
+    bool SignalConsumer(Status&);
     // Only simulator-owned destinations may be read back.
     bool EnableSnapshots();
     void RequestSnapshot();
@@ -66,6 +72,7 @@ private:
     void Finish(const Ticket&, Layers&, Status&) override;
     void Release(const Ticket&) noexcept override;
 
+    std::atomic<uint32_t> sceneFeatures{0};
     struct State;
     std::unique_ptr<State> gpu;
     IUnityGraphicsD3D12v7* unity = nullptr;

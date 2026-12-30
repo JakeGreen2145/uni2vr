@@ -88,11 +88,11 @@ namespace GUVR
         bool active, witnessed, motion;
         public void Begin(int slot, bool reticle, bool laser)
         {
+            token = slot;
             active = false;
             if (!enabled || reticle || laser) return;
             try
             {
-                token = slot;
                 int capture = guvr_depth_ticket(slot, out data.id, recentered ? 1 : 0);
                 active = capture != 0 && !Quality.OwnPipeline;
                 motion = capture == 2;
@@ -101,9 +101,21 @@ namespace GUVR
             catch (Exception e) { Disable(e); }
         }
 
-        static bool Direct(Camera c)
+        // The only command buffers allowed in a direct depth draw are
+        // the provider's own shading-rate setup and restore on this camera.
+        internal interface Scene {
+            void Render(Camera camera, RenderTexture target, int token, int eye);
+            int Owned(Camera camera);
+        }
+        internal Scene scene { get; set; }
+        void Draw(Camera c, RenderTexture target, int eye)
         {
-            if (c.orthographic || c.actualRenderingPath != RenderingPath.Forward || Commands(c) != 0 ||
+            if (scene != null) scene.Render(c, target, token, eye);
+            else Bare.Render(c);
+        }
+        bool Direct(Camera c)
+        {
+            if (c.orthographic || c.actualRenderingPath != RenderingPath.Forward || Commands(c) != (scene == null ? 0 : scene.Owned(c)) ||
                 (bool)hdr.GetValue(c, null)) return false;
             // An image effect can redirect the camera through a temporary color/depth pair.
             const BindingFlags methods = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
@@ -136,7 +148,7 @@ namespace GUVR
 
         public void Render(Camera c, RenderTexture target, IntPtr color, int eye, float[] f, Matrix4x4 projection, float scale)
         {
-            if (!active) { Bare.Render(c); return; }
+            if (!active) { Draw(c, target, eye); return; }
             try
             {
                 int o = 14 + 4 * eye;
@@ -149,7 +161,7 @@ namespace GUVR
                 witnessed = false; current = c;
             }
             catch (Exception e) { active = false; Disable(e); }
-            try { Bare.Render(c); }
+            try { Draw(c, target, eye); }
             finally { current = null; }
             if (!active || !witnessed) return;
             try

@@ -65,6 +65,17 @@ namespace GUVR
     }
     static class Ty { public static Type Of(object o) { return o.GetType(); } }
     static class Quality { public static bool OwnPipeline; }
+    sealed class Shading : EyeDepth.Scene
+    {
+        Camera current;
+        public int Owned(Camera c) { return c == current ? 2 : 0; }
+        public void Render(Camera c, RenderTexture t, int token, int eye) {
+            current = c;
+            c.commandBufferCount += 2;
+            try { Bare.Render(c); }
+            finally { current = null; c.commandBufferCount -= 2; }
+        }
+    }
     static class Bare
     {
         [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] static extern int test_captures();
@@ -120,6 +131,10 @@ namespace GUVR
             Run(new Camera { targetTexture = new RenderTexture { antiAliasing = 4 } }, 1);
             Run(new Camera(), 1, reticle: true);
             if (Depth12.witnesses != 1 || test_poses() != 2) throw new Exception("D3D12 depth capture mismatch");
+            pass.scene = new Shading();
+            Run(new Camera(), 2);
+            Run(new Camera { commandBufferCount = 1 }, 2);
+            if (Depth12.witnesses != 2) throw new Exception("VRS depth command ownership");
             Console.WriteLine("depth: managed capture and " + IntPtr.Size * 8 + "-bit ABI passed");
         }
     }

@@ -66,7 +66,8 @@ struct Session {
         ComPtr<IDXGIDevice> device;
         ComPtr<IDXGIAdapter> adapter;
         DXGI_ADAPTER_DESC desc{};
-        if (Adapter(expected) && SUCCEEDED(g_dev.As(&device)) && SUCCEEDED(device->GetAdapter(&adapter)) &&
+        // BindExternal has already checked the D3D12 device against the headset LUID.
+        if (!g_dx12 && Adapter(expected) && SUCCEEDED(g_dev.As(&device)) && SUCCEEDED(device->GetAdapter(&adapter)) &&
             SUCCEEDED(adapter->GetDesc(&desc)) && memcmp(&expected, &desc.AdapterLuid, sizeof expected)) {
             Log("OpenVR headset and game are on different GPUs");
             guvr_status("NEED_GPU");
@@ -104,7 +105,10 @@ struct Session {
         if (strength > 8) system->TriggerHapticPulse(id, 0, (unsigned short)(min(255, strength) * 3999 / 255));
     }
     void Views(const Identity&, Prediction&, int);
-    void* Texture(int i) { return g_tgt[i].simTex.Get(); }
+    vr::Texture_t Texture(int i, vr::D3D12TextureData_t& data) {
+        if (g_dx12) return Texture12(data, SteamEye12(i), SteamQueue12());
+        return {g_tgt[i].simTex.Get(), vr::TextureType_DirectX, vr::ColorSpace_Gamma};
+    }
     void Panels(const Ticket&, const Layers&, Status&);
     void Hide(int i) {
         if (panel[i] && shown[i]) {

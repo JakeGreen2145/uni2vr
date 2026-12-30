@@ -3,8 +3,8 @@
 Run `tests\depth\run.cmd` from a Visual Studio C++ developer prompt (x86 or x64).
 Without a configured compiler the script locates Visual Studio and selects x64.
 It uses the Windows SDK shader compiler and .NET Framework C# compiler. It does
-not start Unity or load an OpenXR runtime. The motion test creates a D3D11
-WARP software device and reads back the actual motion and depth pixels.
+not start Unity or load an OpenXR runtime. The motion test creates D3D11 and D3D12
+WARP software devices and reads back the actual motion and depth pixels.
 It verifies distinct object motion per eye, changes in Z, vertical orientation,
 normal and reversed depth, tracking versus game movement, a smaller SpaceWarp
 buffer, a missing right image and runtime rejection. The OpenXR calls use
@@ -42,7 +42,7 @@ the external texture copy, queue synchronization and OpenXR submission.
 Depth defaults to off. For a controlled test, set `SubmitDepth=1`,
 `ReticleShow=never` and `AimBeam=0` in the game profile before startup.
 Pairs with a reticle or laser stay color-only because those draws leave the
-world depth unchanged. Use a D3D11 built-in forward camera with HDR off, one
+world depth unchanged. Use a D3D11 or D3D12 built-in forward camera with HDR off, one
 non-MSAA world target per eye, no command buffers or image effects, no temporal
 jitter and matching source and output dimensions. Use 100% resolution and
 fully tracked views. A custom portal projection stays color-only. The Unity build must expose
