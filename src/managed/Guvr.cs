@@ -1431,26 +1431,60 @@ namespace GUVR
         readonly List<Camera> drawnBy = new List<Camera>();
         void RenderEye(int i)
         {
-            if (film != null) { RenderTexture was = RenderTexture.active; RenderTexture.active = eye[i]; GL.Clear(true, true, Color.black); RenderTexture.active = was; return; }
-            RenderTexture to = Between(), old = RenderTexture.active; if (to == null) to = eye[i]; RenderTexture.active = to; GL.Clear(true, true, Color.black); RenderTexture.active = old;
-            Quaternion unyaw = Quaternion.Euler(0, -centerYaw, 0); Vector3 hp = unyaw * (HeadPos(i) - center) * worldScale; Quaternion hr = unyaw * HeadRot(i); HideParked(true); HideArms(true); HoldChildren(); int dome = MainShot(); if (dome >= 0) Domes.On(world[dome].pos + Anchor(world[dome]) * hp - world[dome].real); DrawTwins(i, hp, hr); bool fovea = Cfg.B("Foveated", false) && Bare.CanMark; if (fovea) { Native.guvr_foveate(to.width, to.height); Native.Submit(renderEvent, 128 + i); } DrawHelpers(i, to, hp, hr);
-            int msx = MainShot(); for (int n = 0; n < world.Count; n++)
+            RenderTexture old = RenderTexture.active;
+            bool heldChildren = false, fovea = false;
+            try
             {
-                Shot s = world[n]; if (s.over) continue; Transform t = s.cam.transform;
-                Quaternion anchor = Anchor(s); Vector3 ls = t.localScale; bool occ = Bare.Occlusion(s.cam); float near = s.cam.nearClipPlane; rendering = true; 
-                // Below a parent of size zero nothing can be moved: both eyes would see the world from the same point. Such a camera leaves its parent while the eyes are drawn.
-                Transform up = t.parent; int place = 0; bool flatParent = up != null && Squashed(up.lossyScale); if (flatParent) { place = t.GetSiblingIndex(); if (!saidSquashed) { saidSquashed = true; Log("the camera hangs below something of size zero (" + up.name + "), freed while drawing"); } }
+                RenderTexture to = film != null ? eye[i] : Between();
+                if (to == null) to = eye[i];
+                try { RenderTexture.active = to; GL.Clear(true, true, Color.black); }
+                finally { RenderTexture.active = old; }
+                if (film != null) return;
+
+                Quaternion unyaw = Quaternion.Euler(0, -centerYaw, 0); Vector3 hp = unyaw * (HeadPos(i) - center) * worldScale; Quaternion hr = unyaw * HeadRot(i);
                 try
                 {
-                    if (flatParent) { t.SetParent(null, false); t.localScale = Vector3.one; }
-                    /* uneven scale would shear the weapon as the head turns */ if ((Mathf.Abs(ls.x - ls.y) > 0.001f || Mathf.Abs(ls.x - ls.z) > 0.001f) && Fixes.On(Fix.EvenCameraScale)) t.localScale = new Vector3(ls.x, ls.x, ls.x);
-                    t.position = s.pos + anchor * hp * (msx >= 0 ? Follows(s, world[msx]) : 1); t.rotation = anchor * hr; StackedOn(i, hp, hr); PlaceChildren(t); s.cam.rect = new Rect(0, 0, 1, 1);
-                    s.cam.targetTexture = to; Lens(s.cam, i); s.cam.nearClipPlane = Near(near, s.cam.farClipPlane); Bare.Occlusion(s.cam, occ && Cfg.B("OcclusionCulling", false)); eyeProj = Projection(i, s.cam.nearClipPlane, s.cam.farClipPlane); eyeCam = s.cam; eyeNow = i; shotReal = s.real; shotRot = s.rot; Project(s.cam, eyeProj); OldGui.Pause(s.cam); Bare.Render(s.cam); if (trace && i == 1) Trace(s.cam);
+                    HideParked(true); HideArms(true); heldChildren = true; HoldChildren();
+                    int dome = MainShot(); if (dome >= 0) Domes.On(world[dome].pos + Anchor(world[dome]) * hp - world[dome].real);
+                    DrawTwins(i, hp, hr);
+                    if (Cfg.B("Foveated", false) && Bare.CanMark)
+                    {
+                        Native.guvr_foveate(to.width, to.height);
+                        Native.Submit(renderEvent, 128 + i);
+                        fovea = true;
+                    }
+                    DrawHelpers(i, to, hp, hr);
+                    int msx = MainShot(); for (int n = 0; n < world.Count; n++)
+                    {
+                        Shot s = world[n]; if (s.over) continue; Transform t = s.cam.transform;
+                        Quaternion anchor = Anchor(s); Vector3 ls = t.localScale; bool occ = Bare.Occlusion(s.cam); float near = s.cam.nearClipPlane;
+                        // Below a parent of size zero nothing can be moved: both eyes would see the world from the same point. Such a camera leaves its parent while the eyes are drawn.
+                        Transform up = t.parent; int place = 0; bool flatParent = up != null && Squashed(up.lossyScale); if (flatParent) { place = t.GetSiblingIndex(); if (!saidSquashed) { saidSquashed = true; Log("the camera hangs below something of size zero (" + up.name + "), freed while drawing"); } }
+                        try
+                        {
+                            rendering = true;
+                            if (flatParent) { t.SetParent(null, false); t.localScale = Vector3.one; }
+                            /* uneven scale would shear the weapon as the head turns */ if ((Mathf.Abs(ls.x - ls.y) > 0.001f || Mathf.Abs(ls.x - ls.z) > 0.001f) && Fixes.On(Fix.EvenCameraScale)) t.localScale = new Vector3(ls.x, ls.x, ls.x);
+                            t.position = s.pos + anchor * hp * (msx >= 0 ? Follows(s, world[msx]) : 1); t.rotation = anchor * hr; StackedOn(i, hp, hr); PlaceChildren(t); s.cam.rect = new Rect(0, 0, 1, 1);
+                            s.cam.targetTexture = to; Lens(s.cam, i); s.cam.nearClipPlane = Near(near, s.cam.farClipPlane); Bare.Occlusion(s.cam, occ && Cfg.B("OcclusionCulling", false)); eyeProj = Projection(i, s.cam.nearClipPlane, s.cam.farClipPlane); eyeCam = s.cam; eyeNow = i; shotReal = s.real; shotRot = s.rot; Project(s.cam, eyeProj); OldGui.Pause(s.cam); Bare.Render(s.cam); if (trace && i == 1) Trace(s.cam);
+                        }
+                        finally { rendering = false; FitsBack(); OldGui.Resume(); s.cam.targetTexture = s.rt; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.nearClipPlane = near; Bare.Occlusion(s.cam, occ); s.cam.rect = s.rect; if (flatParent) { t.SetParent(up, false); t.SetSiblingIndex(place); } t.localScale = ls; ReleaseChildren(); StackedOff(); t.localPosition = s.lp; t.localRotation = s.lr; }
+                        if (n == aimShot) { aimEyePos = s.pos + anchor * hp; aimEyeRot = anchor * hr; }
+                    }
                 }
-                finally { rendering = false; FitsBack(); OldGui.Resume(); s.cam.targetTexture = s.rt; s.cam.ResetProjectionMatrix(); Bare.ResetAspect(s.cam); s.cam.fieldOfView = s.fov; s.cam.nearClipPlane = near; Bare.Occlusion(s.cam, occ); s.cam.rect = s.rect; if (flatParent) { t.SetParent(up, false); t.SetSiblingIndex(place); } t.localScale = ls; ReleaseChildren(); StackedOff(); t.localPosition = s.lp; t.localRotation = s.lr; }
-                if (n == aimShot) { aimEyePos = s.pos + anchor * hp; aimEyeRot = anchor * hr; }
+                finally
+                {
+                    try { if (fovea) Native.Submit(renderEvent, 130); }
+                    finally { Domes.Off(); HideParked(false); HideArms(false); }
+                }
+                if (to != eye[i]) Bare.Blit(to, eye[i]);
             }
-            if (fovea) Native.Submit(renderEvent, 130); Domes.Off(); HideParked(false); HideArms(false); if (to != eye[i]) Bare.Blit(to, eye[i]); ReleaseScale(); if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (i == 1) trace = false;
+            finally
+            {
+                try { if (heldChildren) ReleaseScale(); }
+                finally { RenderTexture.active = old; }
+            }
+            if (aimShot >= 0) DrawReticle(i); if (ctl.menu.pointing || (ctl.rayOn && Cfg.B("AimShow", true))) if (Cfg.B("AimBeam", true)) DrawLaser(i); if (i == 1) trace = false;
         }
 
         // ---- first person aim: the untouched game camera is the aim ray, the reticle sits where it hits ----
