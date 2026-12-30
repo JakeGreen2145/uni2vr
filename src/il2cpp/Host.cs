@@ -12,6 +12,8 @@ namespace GUVR
         [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions, System.Security.SecurityCritical]
         public static int Start(string unused)
         {
+            // The x86 invocation subset has no frame host or shutdown contract yet.
+            if (IntPtr.Size != 8) return 1;
             System.Threading.Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;   // like Unity's own: numbers with a point
             // The window of some games is there before the game's own code is (Electrician Simulator): then its classes cannot be read yet. 2 = try again in a moment.
             if (tries++ < 60) try { IntPtr k = Il.Class("UnityEngine.Application"); if (k == IntPtr.Zero) throw new Exception("no classes"); Il.Method(k, "get_unityVersion", 0); Il.Method(Il.Class("UnityEngine.SystemInfo"), "get_graphicsDeviceVersion", 0); }
@@ -23,8 +25,8 @@ namespace GUVR
 
     static unsafe class Host
     {
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Moment(); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void OfCamera(IntPtr cam, int render);
-        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] static extern int guvr_il2cpp_hooks(IntPtr move, IntPtr canvases, IntPtr force, IntPtr cull, IntPtr render, IntPtr enumerator, Moment end, Moment layout, OfCamera cam, IntPtr quit, Moment leave);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Moment(); [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void OfCamera(IntPtr cam, int render);
+        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)] internal static extern int guvr_il2cpp_hooks(IntPtr move, IntPtr canvases, IntPtr force, IntPtr cull, IntPtr render, IntPtr enumerator, Moment end, Moment layout, OfCamera cam, IntPtr quit, Moment leave);
         static Moment end, layout, leave; static OfCamera cam; static GameObject home; static GObj wait; static int errors;   // held: the game's side only knows their addresses
 
         static IntPtr Code(string type, string name, int argc) { IntPtr k = Il.Class("UnityEngine." + type), m = k == IntPtr.Zero ? k : Il.Method(k, name, argc); if (m == IntPtr.Zero) { Native.guvr_log("not in this game: " + type + "." + name); return m; } return *(IntPtr*)m; }
