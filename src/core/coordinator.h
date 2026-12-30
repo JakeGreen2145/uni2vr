@@ -48,7 +48,7 @@ inline bool Coordinator::Start(Runtime& r, Graphics& g, uint64_t graphicsGenerat
 inline const Ticket* Coordinator::Predict() {
     if (state != Idle || !runtime || restart) return nullptr;
     // Preserve 64..130 for Unity's other events. Never recycle a token across a session reset.
-    if (pair >= INT32_MAX - 256) { restart = true; return nullptr; }
+    if (Exhausted()) { restart = true; return nullptr; }
     state = Preparing;
     ticket = {};
     ++pair;

@@ -110,6 +110,7 @@ public:
     bool Invalidate();
     const Counts& Totals() const { return counts; }
     bool Submitted() const { return submitted; }
+    bool Exhausted() const { return pair >= INT32_MAX - 256; }
     bool Restart() const { return restart; }
 private:
     enum { Idle = -1, Preparing = -2, Drawing = -3 };
