@@ -21,6 +21,7 @@
 #include <openxr/openxr_platform.h>
 #include "frame.h"
 #include "xr_foveation.h"
+#include "scene_rates12.h"
 #include "../shared/ipc.h"
 #include "../../third_party/minhook/include/MinHook.h"
 using Microsoft::WRL::ComPtr;
@@ -110,6 +111,19 @@ static Simulator g_simulator;
 static uni2vr::Runtime* g_runtime;
 static uni2vr::Coordinator g_frames;
 static uint64_t g_deviceGeneration;
+static foveation::SceneRates12 g_sceneRates12;
+
+// Request optional input only after a complete pair of eligible Unity draws.
+API void guvr_scene_features12(int ready) {
+    g_d3d12.SceneFeatures(g_dx12 && ready ? g_requestedFoveation.load() : 0);
+}
+API int guvr_scene_rates12(int token, int eye, int width, int height, int tile, uint32_t palette,
+                           uint8_t* rates, int count, int refresh) {
+    if (!g_dx12 || eye < 0 || eye > 1) return 0;
+    return g_sceneRates12.Read(g_frames, token, eye, g_openxr.shading.masks[eye].mesh,
+                               width, height, tile, palette, rates, count, refresh != 0);
+}
+
 static HANDLE g_done; static bool g_warned;
 static unsigned g_simFrames;
 static XrView g_view[2]; static bool g_positions;
@@ -527,6 +541,8 @@ static void DropSession() {
     if (g_useOpenVR) { g_openvr.Reset(); g_steam.Close(); }
     g_fovAvailable = false;
     if (g_dx12) {
+        g_d3d12.SceneFeatures(0);
+        g_sceneRates12 = {};
         ULONGLONG deadline = GetTickCount64() + 500;
         while (!g_d3d12.Drain() && GetTickCount64() < deadline) Sleep(1);
         if (!g_d3d12.Retire()) {

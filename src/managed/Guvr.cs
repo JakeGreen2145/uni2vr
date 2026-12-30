@@ -188,8 +188,19 @@ namespace GUVR
         public static void FoveationOptions()
         {
             bool on = Dx11 && Bare.CanMark && Cfg.B("Foveated", false);
+#if !IL2CPP && !UNITY4
+            if (D3D12 != null) {
+                if (Cfg.B("Foveated", false)) {
+                    if (Rates == null) Rates = SceneRates12.TryCreate();
+                } else if (Rates != null) { Rates.Dispose(); Rates = null; }
+                on = Rates != null;
+            }
+#endif
             Native.guvr_foveation_options(on && Cfg.B("GazeFoveation", false) ? 1 : 0, on && Cfg.B("VisibilityMask", false) ? 1 : 0);
         }
+#if !IL2CPP && !UNITY4
+        internal static SceneRates12 Rates;
+#endif
         internal static Direct12 D3D12;
         public static bool Dx11 = true, RevZ; public static void Init()
         {
@@ -479,6 +490,9 @@ namespace GUVR
             {
                 UiHome(); Body.Show(); RenderTexture.active = null;   // a texture left active crashes the game when it is released later
                 if (Entry.D3D12 != null) {
+#if !IL2CPP && !UNITY4
+                    if (Entry.Rates != null) Entry.Rates.FinishPair();
+#endif
                     Entry.D3D12.Copy(slot, l == IntPtr.Zero || r == IntPtr.Zero ? null : eye);
                     ctl.menu.OnMonitor(false);
                 } else {
@@ -554,7 +568,15 @@ namespace GUVR
             if (fp != ctl.firstPerson) { ctl.firstPerson = fp; autoScale = 1; tall = 0; heights.Clear(); steps.Clear(); Log("view: " + (fp ? "first person" : "third person" + (whyNot == "" ? "" : ", " + whyNot))); if (!fp) LogTree(main.transform); }
         }
         void OnApplicationQuit() {
-            try { ResetRoom(); if (Entry.D3D12 != null && Entry.D3D12.Finish()) Entry.D3D12.Reset(0, 0); }
+            try {
+                ResetRoom();
+                if (Entry.D3D12 != null && Entry.D3D12.Finish()) {
+#if !IL2CPP && !UNITY4
+                    if (Entry.Rates != null) { Entry.Rates.Dispose(); Entry.Rates = null; }
+#endif
+                    Entry.D3D12.Reset(0, 0);
+                }
+            }
             finally { Native.guvr_quit(); }
         }
 
@@ -1038,7 +1060,7 @@ namespace GUVR
         // Some games keep their UI camera disabled and draw it by hand, often in the middle of the main camera's image effects. Caught drawing to the screen once, it draws to the panel from then on.
         readonly List<Camera> byHand = new List<Camera>();
         static bool PureUi(Camera c) { return (c.cullingMask == 0 || c.cullingMask == UiLayerMask) && (c.clearFlags == CameraClearFlags.Depth || c.clearFlags == CameraClearFlags.Nothing); }   // others are helpers for lights, maps, reflections
-        // Some games switch their world camera off and draw it from a script into a picture of the screen's size, which an effect then lays on the screen (The Signal From Tölva).
+        // Some games switch their world camera off and draw it from a script into a picture of the screen's size, which an effect then lays on the screen (The Signal From TÃ¶lva).
         // Uni2VR only took cameras that are switched on, so the eyes stayed black. Seen drawing like that, the camera counts for the eyes as well.
         readonly Dictionary<Camera, int> scriptDrawn = new Dictionary<Camera, int>();
         void ScriptDraws(Camera c) { RenderTexture t = c.targetTexture; if (t == null || t.width < Screen.width / 2 || t.height < Screen.height / 2 || c.cullingMask == 0 || IsUi(c)) return; if (!scriptDrawn.ContainsKey(c)) Log("the game draws " + c.name + " itself while it is switched off (into " + t.width + "x" + t.height + "): the eyes draw it too"); scriptDrawn[c] = Time.frameCount; }
@@ -1631,7 +1653,14 @@ namespace GUVR
                             if (flatParent) { t.SetParent(null, false); t.localScale = Vector3.one; }
                             /* uneven scale would shear the weapon as the head turns */ if ((Mathf.Abs(ls.x - ls.y) > 0.001f || Mathf.Abs(ls.x - ls.z) > 0.001f) && Fixes.On(Fix.EvenCameraScale)) t.localScale = new Vector3(ls.x, ls.x, ls.x);
                             t.position = s.pos + anchor * hp * (msx >= 0 ? Follows(s, world[msx]) : 1); t.rotation = anchor * hr; StackedOn(i, hp, hr); PlaceChildren(t); s.cam.rect = new Rect(0, 0, 1, 1);
-                            s.cam.targetTexture = to; Lens(s.cam, i); s.cam.nearClipPlane = Near(near, s.cam.farClipPlane); Bare.Occlusion(s.cam, occ && Cfg.B("OcclusionCulling", false)); eyeProj = Projection(i, s.cam.nearClipPlane, s.cam.farClipPlane); eyeCam = s.cam; eyeNow = i; shotReal = s.real; shotRot = s.rot; Project(s.cam, eyeProj); OldGui.Pause(s.cam); Bare.Render(s.cam); if (trace && i == 1) Trace(s.cam);
+                            s.cam.targetTexture = to; Lens(s.cam, i); s.cam.nearClipPlane = Near(near, s.cam.farClipPlane); Bare.Occlusion(s.cam, occ && Cfg.B("OcclusionCulling", false)); eyeProj = Projection(i, s.cam.nearClipPlane, s.cam.farClipPlane); eyeCam = s.cam; eyeNow = i; shotReal = s.real; shotRot = s.rot; Project(s.cam, eyeProj); OldGui.Pause(s.cam);
+#if !IL2CPP && !UNITY4
+                            if (Entry.Rates != null && !InPortal && msx == n && to == eye[i])
+                                Entry.Rates.Render(s.cam, to, lastSlot, i);
+                            else
+#endif
+                                Bare.Render(s.cam);
+                            if (trace && i == 1) Trace(s.cam);
                         }
                         finally
                         {

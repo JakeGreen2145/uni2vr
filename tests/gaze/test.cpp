@@ -3,6 +3,7 @@
 #include <limits>
 #include <thread>
 #include "../../src/core/xr_foveation.h"
+#include "../../src/core/scene_rates12.h"
 
 using namespace foveation;
 static const XrInstance instance = (XrInstance)(uintptr_t)1;
@@ -363,6 +364,20 @@ static void EarlyDraws() {
     assert(ticket && ticket->capabilities == (Gaze | Visibility));
     const int token = ticket->id.token;
     assert(frames.PreparingFrame(token) == ticket && located == before+1);
+    SceneRates12 scene;
+    std::vector<uint8_t> upload(1024);
+    auto render = [&](int id, int eye, int tile, int count, uint32_t palette = 0x0a0500u, bool refresh = false) {
+        return scene.Read(frames, id, eye, xr.masks[eye].mesh, 256, 256, tile, palette, upload.data(), count, refresh);
+    };
+    assert(!render(token-4, 1, 16, 256) && !render(token, 1, 0, 256) && !render(token, 1, 8, 256));
+    assert(render(token, 0, 16, 256) == 2 && upload[17] == 5); // mirror
+    assert(render(token, 1, 16, 256) == 2 && upload[17] == 10 && upload[14*16+8] == 0);
+    assert(render(token, 1, 16, 256) == 1);
+    assert(render(token, 1, 16, 256, 0x050500u) == 2 && upload[17] == 5);
+    assert(render(token, 1, 16, 256, 0x050500u, true) == 2);
+    assert(render(token, 1, 8, 1024) == 2 && upload[2*32+2] == 10 && upload[28*32+16] == 0);
+    assert(render(token, 1, 32, 64) == 2 && upload[7*8+4] == 0);
+    assert(scene.Read(frames, token, 1, xr.masks[1].mesh, 321, 257, 32, 0x0a0500u, upload.data(), 11*9, false) == 2);
     RateMap maps[2];
     auto draw = [&](const uni2vr::Ticket& t) {
         assert(&t == ticket && !graphics.releases);
@@ -379,6 +394,7 @@ static void EarlyDraws() {
     });
     early.join();
     assert(frames.Publish(token) && frames.WithFrame(token, draw));
+    assert(!render(token, 1, 16, 256));
     assert(frames.Consume(token) && !frames.WithFrame(token, draw));
     assert(source.predictions == 1 && graphics.releases == 1 && located == before+1);
 
