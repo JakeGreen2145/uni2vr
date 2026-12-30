@@ -3,8 +3,10 @@
 #include <wrl/client.h>
 #include <utility>
 #include <vector>
+#ifdef UNI2VR_UNITY_PLUGIN
 #include <IUnityGraphics.h>
 #include <IUnityGraphicsD3D12.h>
+#endif
 
 namespace uni2vr {
 using Microsoft::WRL::ComPtr;
@@ -80,7 +82,14 @@ struct D3D12Graphics::State {
         UINT height;
         std::vector<ComPtr<ID3D12Resource>> images;
     } targets[2]{};
-    Identity capture{};
+    ComPtr<ID3D12Resource> external[2];
+    Identity borrowed{}, capture{};
+    bool dedicated = false;
+    struct SnapshotBuffer {
+        ComPtr<ID3D12Resource> buffer;
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
+    } snapshots[2];
+    bool snapshotReady = false, snapshotRequested = false;
     ComPtr<ID3D12Resource> sources[2];
     D3D12_RESOURCE_STATES states[2]{};
 
@@ -130,9 +139,10 @@ struct D3D12Graphics::State {
 D3D12Graphics::D3D12Graphics() = default;
 D3D12Graphics::~D3D12Graphics() {
     // Host contract violation: never free storage still referenced by the GPU.
-    if (gpu && !gpu->Collect()) (void)gpu.release();
+    if (gpu && (gpu->borrowed.pair || !gpu->Collect())) (void)gpu.release();
 }
 
+#ifdef UNI2VR_UNITY_PLUGIN
 int D3D12Graphics::Configure(IUnityInterfaces* interfaces) {
     if (unity || !interfaces || !interfaces->GetInterface) return -1;
     auto graphics = interfaces->Get<IUnityGraphics>();
@@ -152,8 +162,27 @@ int D3D12Graphics::Configure(IUnityInterfaces* interfaces) {
 
 D3D12Graphics::Binding D3D12Graphics::Bind(int id, uint64_t generation, LUID adapter, D3D_FEATURE_LEVEL minimum) {
     if (!unity || id != event || gpu || !generation || minimum < D3D_FEATURE_LEVEL_11_0) return {};
-    auto device = unity->GetDevice();
-    auto queue = unity->GetCommandQueue();
+    return BindQueue(unity->GetDevice(), unity->GetCommandQueue(), generation, adapter, minimum);
+}
+#endif
+
+D3D12Graphics::Binding D3D12Graphics::BindExternal(IUnknown* probe, uint64_t generation, const LUID* adapter, D3D_FEATURE_LEVEL minimum) {
+    if (!probe || gpu || unity || !generation || minimum < D3D_FEATURE_LEVEL_11_0) return {};
+    ComPtr<ID3D12Resource> resource;
+    ComPtr<ID3D12Device> device;
+    if (FAILED(probe->QueryInterface(IID_PPV_ARGS(&resource))) ||
+        FAILED(resource->GetDevice(IID_PPV_ARGS(&device)))) return {};
+    D3D12_COMMAND_QUEUE_DESC desc{};
+    desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    ComPtr<ID3D12CommandQueue> queue;
+    if (FAILED(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)))) return {};
+    auto binding = BindQueue(device.Get(), queue.Get(), generation, adapter ? *adapter : device->GetAdapterLuid(), minimum);
+    if (gpu) gpu->dedicated = true;
+    return binding;
+}
+
+D3D12Graphics::Binding D3D12Graphics::BindQueue(ID3D12Device* device, ID3D12CommandQueue* queue,
+                                               uint64_t generation, LUID adapter, D3D_FEATURE_LEVEL minimum) {
     if (!device || !Owned(device, queue) || queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT ||
         device->GetNodeCount() != 1 || FAILED(device->GetDeviceRemovedReason())) return {};
     auto luid = device->GetAdapterLuid();
@@ -171,8 +200,122 @@ D3D12Graphics::Binding D3D12Graphics::Bind(int id, uint64_t generation, LUID ada
 }
 
 bool D3D12Graphics::InEvent(int id) const {
+    if (gpu && gpu->dedicated) return id == event;
+#ifdef UNI2VR_UNITY_PLUGIN
     return unity && id == event && gpu && Same(unity->GetDevice(), gpu->device.Get()) &&
         Same(unity->GetCommandQueue(), gpu->queue.Get());
+#else
+    return false;
+#endif
+}
+
+bool D3D12Graphics::CreateExternal() {
+    if (!gpu || !gpu->dedicated || gpu->external[0]) return false;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+    ComPtr<ID3D12Resource> next[2];
+    for (int i = 0; i < 2; ++i) {
+        const auto& target = gpu->targets[i];
+        if (target.images.empty() || target.format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) return false;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = target.width;
+        desc.Height = target.height;
+        desc.DepthOrArraySize = desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        // We own the encoding. Unity creates a UNORM view in gamma projects
+        // and an sRGB view in linear projects, both carrying sRGB output bytes.
+        desc.Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+        if (FAILED(gpu->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&next[i])))) return false;
+    }
+    for (int i = 0; i < 2; ++i) gpu->external[i] = std::move(next[i]);
+    return true;
+}
+
+bool D3D12Graphics::Borrow(const Coordinator& owner, const Ticket& t, ID3D12Resource* (&textures)[2], Status& status) {
+    if (!gpu || !gpu->external[0] || gpu->borrowed.pair || gpu->capture.pair ||
+        !t.prediction.render || !t.id.pair || t.id.graphics != gpu->generation ||
+        owner.PreparingFrame(t.id.token) != &t || !gpu->Collect(&status) || gpu->stopped) return false;
+    for (int i = 0; i < 2; ++i) textures[i] = gpu->external[i].Get();
+    gpu->borrowed = t.id;
+    return true;
+}
+
+bool D3D12Graphics::Complete(const Coordinator& owner, const Ticket& t) {
+    if (!gpu || !gpu->borrowed.pair || !Same(t.id, gpu->borrowed) || owner.PreparingFrame(t.id.token) != &t)
+        return false;
+    gpu->borrowed = {};
+    for (int i = 0; i < 2; ++i) {
+        const auto& target = gpu->targets[i];
+        const auto& image = t.prediction.eye[i].image;
+        if (image.width != t.prediction.outputWidth || image.height != t.prediction.outputHeight ||
+            image.width <= 0 || UINT64(image.width) != target.width || UINT(image.height) != target.height ||
+            image.x || image.y || image.w != image.width || image.h != image.height) return false;
+    }
+    gpu->capture = t.id;
+    for (int i = 0; i < 2; ++i) {
+        gpu->sources[i] = gpu->external[i];
+        // ALLOW_SIMULTANEOUS_ACCESS textures decay to COMMON when ExecuteCommandLists
+        // finishes. The Unity fence covers both producer copies before this handoff.
+        gpu->states[i] = D3D12_RESOURCE_STATE_COMMON;
+    }
+    return true;
+}
+
+bool D3D12Graphics::ConsumeExternal(int token, Coordinator& owner) {
+    if (!gpu || !gpu->dedicated || callback) return false;
+    struct Reset { ~Reset() { callback = nullptr; } } reset;
+    callback = this;
+    return owner.Consume(token);
+}
+
+bool D3D12Graphics::EnableSnapshots() {
+    if (!gpu || !gpu->dedicated || !gpu->external[0] || gpu->snapshots[0].buffer) return false;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+    State::SnapshotBuffer next[2];
+    for (int i = 0; i < 2; ++i) {
+        auto desc = gpu->targets[i].images[0]->GetDesc();
+        D3D12_RESOURCE_DESC buffer{};
+        buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        buffer.Height = buffer.DepthOrArraySize = buffer.MipLevels = 1;
+        buffer.SampleDesc.Count = 1;
+        buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        gpu->device->GetCopyableFootprints(&desc, 0, 1, 0, &next[i].layout, nullptr, nullptr, &buffer.Width);
+        if (FAILED(gpu->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
+                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&next[i].buffer)))) return false;
+    }
+    for (int i = 0; i < 2; ++i) gpu->snapshots[i] = std::move(next[i]);
+    gpu->snapshotRequested = true;
+    return true;
+}
+
+void D3D12Graphics::RequestSnapshot() {
+    if (gpu && gpu->snapshots[0].buffer) gpu->snapshotRequested = true;
+}
+
+bool D3D12Graphics::ReadSnapshots(Snapshot save) {
+    if (!gpu || !gpu->snapshotReady || !gpu->Collect() || gpu->stopped) return false;
+    for (int i = 0; i < 2; ++i) {
+        auto& s = gpu->snapshots[i];
+        void* bytes = nullptr;
+        if (FAILED(s.buffer->Map(0, nullptr, &bytes))) return false;
+        save(i, static_cast<const BYTE*>(bytes), s.layout.Footprint.RowPitch);
+        D3D12_RANGE none{};
+        s.buffer->Unmap(0, &none);
+    }
+    gpu->snapshotReady = false;
+    return true;
+}
+
+bool D3D12Graphics::Drain() {
+    if (!gpu) return true;
+    if (gpu->dedicated && gpu->unsignaled) RecoverSignal(event);
+    return gpu->Collect();
 }
 
 bool D3D12Graphics::Consume(int id, int token, Coordinator& owner) {
@@ -184,7 +327,7 @@ bool D3D12Graphics::Consume(int id, int token, Coordinator& owner) {
 }
 
 bool D3D12Graphics::Resize(const Chain (&chains)[2], Status* result) {
-    if (!gpu || gpu->capture.pair || !gpu->Collect(result) || gpu->stopped) return false;
+    if (!gpu || gpu->external[0] || gpu->capture.pair || !gpu->Collect(result) || gpu->stopped) return false;
     State::Target next[2]{};
     for (int i = 0; i < 2; ++i) {
         const auto& chain = chains[i];
@@ -211,7 +354,7 @@ bool D3D12Graphics::Resize(const Chain (&chains)[2], Status* result) {
 }
 
 bool D3D12Graphics::Capture(const Coordinator& owner, const Ticket& t, const Source (&inputs)[2]) {
-    if (!gpu || gpu->stopped || gpu->capture.pair || owner.PreparingFrame(t.id.token) != &t ||
+    if (!gpu || gpu->dedicated || gpu->stopped || gpu->capture.pair || owner.PreparingFrame(t.id.token) != &t ||
         !t.id.pair || t.id.graphics != gpu->generation || !t.prediction.render) return false;
     for (int i = 0; i < 2; ++i) {
         auto texture = inputs[i].texture;
@@ -286,7 +429,18 @@ bool D3D12Graphics::Write(const Ticket& t, int eye, uint32_t index, Status& resu
     Transition(list.Get(), src, g.states[eye], D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list.Get(), dst, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
     list->CopyResource(dst, src);
-    Transition(list.Get(), dst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    auto& snap = g.snapshots[eye];
+    if (g.snapshotRequested) {
+        Transition(list.Get(), dst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        D3D12_TEXTURE_COPY_LOCATION read{}, image{};
+        read.pResource = snap.buffer.Get();
+        read.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        read.PlacedFootprint = snap.layout;
+        image.pResource = dst;
+        image.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        list->CopyTextureRegion(&read, 0, 0, 0, &image, nullptr);
+        Transition(list.Get(), dst, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    } else Transition(list.Get(), dst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
     Transition(list.Get(), src, D3D12_RESOURCE_STATE_COPY_SOURCE, g.states[eye]);
     hr = list->Close();
     if (FAILED(hr)) return g.Stop(result, "D3D12 close", hr, eye);
@@ -309,11 +463,21 @@ void D3D12Graphics::Finish(const Ticket& t, Layers& layers, Status& result) {
     if (gpu && !gpu->stopped) gpu->Collect(&result);
     if (!gpu || !gpu->active || !Same(t.id, gpu->capture) || gpu->written != 2 || !layers.Eyes() || result.restart)
         layers = {};
+    else if (gpu->snapshotRequested) { gpu->snapshotReady = true; gpu->snapshotRequested = false; }
 }
 
 void D3D12Graphics::Release(const Ticket& t) noexcept {
     // The coordinator never recycles tokens.
-    if (!gpu || gpu->capture.token != t.id.token) return;
+    if (!gpu) return;
+    if (gpu->borrowed.token == t.id.token && gpu->borrowed.pair) {
+        // Shutdown or a producer exception before Unity reported completion. Only
+        // the pair exposed to Unity must survive until process exit. The XR queue,
+        // swapchains and session can still retire normally.
+        for (auto& texture : gpu->external) (void)texture.Detach();
+        gpu->borrowed = {};
+        gpu->stopped = true;
+    }
+    if (gpu->capture.token != t.id.token) return;
     if (gpu->active && !gpu->active->point) *gpu->active = {};
     gpu->active = nullptr;
     gpu->capture = {};
@@ -329,7 +493,7 @@ bool D3D12Graphics::RecoverSignal(int id) {
 
 bool D3D12Graphics::Retire() {
     if (gpu) {
-        if (gpu->capture.pair) return false;
+        if (gpu->capture.pair || gpu->borrowed.pair) return false;
         gpu->stopped = true;
         if (!gpu->Collect()) return false;
         gpu.reset();
