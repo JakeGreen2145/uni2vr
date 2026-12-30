@@ -1,7 +1,9 @@
 // Exercise the same coordinator used by Unity, with no platform, graphics or XR headers.
 #include "../../src/core/lifecycle.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <thread>
 
 using namespace uni2vr;
@@ -128,6 +130,7 @@ static void InFlight() {
     CHECK(!c.Invalidate() && !c.Predict() && !c.Consume(id.token) && !g.releases);
     h.hold = false;
     callback.join();
+    CHECK(!c.Invalidate(true)); // the render callback owns the completion signal
     CHECK(c.Invalidate() && g.releases == 1 && h.ends == 1 && !h.cancellations);
 }
 
@@ -139,20 +142,23 @@ static void EarlyBorrow() {
     const auto* frame = c.Predict();
     CHECK(frame);
     const int token = frame->id.token;
-    std::atomic<bool> reading{false}, cancelling{false};
+    std::promise<void> reading, resume;
+    auto stalled = resume.get_future();
     std::thread callback([&] {
         CHECK(c.WithFrame(token, [&](const Ticket& t) {
             CHECK(&t == frame && t.extras[0].valid == (all & ~Motion));
-            reading = true;
-            while (!cancelling) std::this_thread::yield();
+            reading.set_value();
+            CHECK(stalled.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
             CHECK(!g.releases && !h.cancellations);
         }));
     });
-    while (!reading) std::this_thread::yield();
-    CHECK(c.Publish(token));
-    cancelling = true;
-    CHECK(c.Invalidate());
+    reading.get_future().wait();
+    CHECK(!c.Invalidate() && c.PreparingToken(token));
+    CHECK(c.Publish(token) && !c.Invalidate(true) && c.Pending());
+    CHECK(!g.releases && !h.cancellations && !c.Predict());
+    resume.set_value();
     callback.join();
+    CHECK(c.Invalidate(true));
     CHECK(g.releases == 1 && h.cancellations == 1);
     CHECK(!c.WithFrame(token, [](const Ticket&) { CHECK(false); }));
     CHECK(!c.Publish(token) && !c.Consume(token));

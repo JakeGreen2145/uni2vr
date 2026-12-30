@@ -1,4 +1,6 @@
 using System;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace GUVR
@@ -6,19 +8,54 @@ namespace GUVR
     public partial class Rig
     {
         readonly RoomscaleMotion roomscale = new RoomscaleMotion();
-        bool roomscaleFailed;
+#if IL2CPP || UNITY4
+        void WalkRoom(int ms, int slot) { }
+        void ResetRoom() { roomscale.Reset(); }
+#else
+        bool roomscaleFailed, roomPaused, roomUnfocused;
+
+        void OnApplicationPause(bool paused) { roomPaused = paused; if (paused) ResetRoom(); }
+        void OnApplicationFocus(bool focus) { roomUnfocused = !focus; if (!focus) ResetRoom(); }
+
+        CharacterController queuedMotor;
+        IntPtr moveMethod, moveCallback;
+
+        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)]
+        static extern int guvr_room_arm(int slot, IntPtr method, IntPtr callback);
+        [DllImport("guvr_core", CallingConvention = CallingConvention.Cdecl)]
+        static extern void guvr_room_stop();
+
+        void ResetRoom()
+        {
+            roomscale.Reset();
+            if (ReferenceEquals(queuedMotor, null)) return;
+            queuedMotor = null;
+            guvr_room_stop();
+        }
+
+        void RoomFailure(string reason)
+        {
+            ResetRoom();
+            roomscaleFailed = true;
+            Log("Physical roomscale unavailable, keeping normal leaning: " + reason);
+        }
 
         // A spectator camera can follow a network player. There is no general ownership API for these motors.
         Type[] networkTypes;
+        int networkAssemblies;
         bool NetworkedCamera()
         {
-            if (networkTypes == null) networkTypes = new Type[] {
+            int count = AppDomain.CurrentDomain.GetAssemblies().Length;
+            if (networkTypes == null || count != networkAssemblies) networkTypes = new Type[] {
                 Ty.Find("UnityEngine.Networking.NetworkIdentity"), Ty.Find("Mirror.NetworkIdentity"),
                 Ty.Find("Unity.Netcode.NetworkObject"), Ty.Find("FishNet.Object.NetworkObject"),
                 Ty.Find("Photon.Pun.PhotonView"), Ty.Find("PhotonView"), Ty.Find("Fusion.NetworkObject")
             };
+            networkAssemblies = count;
+            // Spectator rigs may put ownership on a sibling or a child. Without
+            // a local-authority API, even an inactive network layer is ambiguous.
             foreach (Type type in networkTypes)
-                if (type != null && Ty.Is(typeof(Component), type) && Plain.Above(main, type) != null) return true;
+                if (type != null) return true;
             return false;
         }
 
@@ -60,69 +97,90 @@ namespace GUVR
             return floor;
         }
 
+        bool CanWalk()
+        {
+            return !roomscaleFailed && !roomPaused && !roomUnfocused && I == this && ready && enabled &&
+                !rendering && Cfg.B("Roomscale", false) &&
+                !InPortal && haveCenter && centerAt <= 0 && !ctl.menu.open &&
+                ctl.menu.frame != Time.frameCount && ctl.mode != Controls.Mode.Menu && !UiProbe.menu &&
+                Time.timeScale > 0 && ctl.hasView && (lockHorizon || ctl.mode == Controls.Mode.Aim);
+        }
+
+        bool Snapshot(CharacterController motor, out RoomscaleMotion.Sample sample)
+        {
+            sample = new RoomscaleMotion.Sample();
+            if (motor == null || !ReferenceEquals(motor, LocalMotor())) return false;
+            Transform floor = Floor(motor, worldScale);
+            if (floor == null) return false;
+            Transform body = motor.transform;
+            sample = new RoomscaleMotion.Sample {
+                frame = Time.frameCount, camera = main.GetInstanceID(), motor = motor.GetInstanceID(),
+                dt = Time.unscaledDeltaTime, scale = worldScale, levelTime = Time.timeSinceLevelLoad,
+                body = body.position, parent = Support(body.parent), floor = Support(floor)
+            };
+            return true;
+        }
+
         void WalkRoom(int ms, int slot)
         {
-            if (roomscaleFailed || !Cfg.B("Roomscale", false) || InPortal || ms < 0 || !haveCenter || centerAt > 0 ||
-                ctl.menu.open || ctl.menu.frame == Time.frameCount || ctl.mode == Controls.Mode.Menu ||
-                UiProbe.menu || Time.timeScale <= 0 || !ctl.hasView || (!lockHorizon && ctl.mode != Controls.Mode.Aim))
-            {
-                roomscale.Reset();
-                return;
-            }
-
-            // Keep optional Unity calls behind the exception boundary even when Mono resolves them at JIT time.
-            try { MoveInRoom(ms, slot); }
-            catch (Exception e)
-            {
-                roomscale.Reset();
-                roomscaleFailed = true;
-                Log("Physical roomscale unavailable, keeping normal leaning: " + e.Message);
-            }
+            if (roomscaleFailed || !Cfg.B("Roomscale", false)) { ResetRoom(); return; }
+            try { QueueRoom(ms, slot); }
+            catch (Exception e) { RoomFailure(e.Message); }
         }
 
-        void MoveInRoom(int ms, int slot)
+        void QueueRoom(int ms, int slot)
         {
-            if (Native.guvr_room_tracking(slot) == 0) { roomscale.Reset(); return; }
-            CharacterController motor = LocalMotor();
-            if (motor == null) { roomscale.Reset(); return; }
-            Transform floor = Floor(motor, worldScale);
-            if (floor == null) { roomscale.Reset(); return; }
-
-            Transform body = motor.transform;
-            RoomscaleMotion.Sample sample = new RoomscaleMotion.Sample {
-                frame = Time.frameCount, camera = main.GetInstanceID(), motor = motor.GetInstanceID(),
-                dt = Time.unscaledDeltaTime, scale = worldScale, levelTime = UnityEngine.Time.timeSinceLevelLoad,
-                head = Head(), body = body.position, parent = Support(body.parent), floor = Support(floor),
-                room = Quaternion.Euler(0, Yaw(Anchor(world[ms])) - centerYaw, 0)
-            };
-            Vector3 motion;
-            if (!roomscale.Begin(sample, out motion)) return;
-            motor.Move(motion);
-            Vector3 after = body.position;
-            Vector3 accepted = roomscale.Finish(after);
-            if (!roomscale.Active || motor == null || !motor.enabled || main == null || !main.transform.IsChildOf(body))
+            // A missed game call expires here. Never carry it into a later frame.
+            if (!ReferenceEquals(queuedMotor, null)) ResetRoom();
+            RoomscaleMotion.Sample sample;
+            if (ms < 0 || !CanWalk() || Native.guvr_room_tracking(slot) == 0 || !Snapshot(who, out sample))
             {
-                roomscale.Reset();
+                ResetRoom();
                 return;
             }
-
-            // Collect already sampled the game cameras. Move their cached anchors now, before either eye,
-            // keeping local restoration poses and the existing lean and wall correction intact.
-            Vector3 moved = after - sample.body;
-            if (moved == Vector3.zero) return;
-            for (int i = 0; i < world.Count; i++)
+            if (moveMethod == IntPtr.Zero)
             {
-                Shot shot = world[i];
-                if (shot.cam == null || !shot.cam.transform.IsChildOf(body)) continue;
-                shot.real += moved;
-                shot.pos += moved;
-                world[i] = shot;
+                MethodInfo method = RoomscaleBinding.Find(typeof(CharacterController), typeof(CollisionFlags));
+                if (IntPtr.Size != 8 || method == null) { RoomFailure("no supported Mono Move binding"); return; }
+                moveMethod = method.MethodHandle.Value;
+                moveCallback = typeof(Rig).GetMethod("RoomMove", BindingFlags.NonPublic | BindingFlags.Static).MethodHandle.Value;
             }
-            center += accepted;  // The panel anchored in the physical room stays at uiCenter.
-            // The game camera filters should see only the game's part of the next step.
-            paceA += moved; paceB += moved; paceLast += moved;
-            shRaw += moved; shPos += moved;
-            bobAt += moved; swayAt += moved;
+            sample.head = Head();
+            sample.room = Quaternion.Euler(0, Yaw(Anchor(world[ms])) - centerYaw, 0);
+            if (!roomscale.Begin(sample)) return;
+            if (guvr_room_arm(slot, moveMethod, moveCallback) == 0) { RoomFailure("Mono Move adapter unavailable"); return; }
+            queuedMotor = who;
         }
+
+        // Called by Mono on the game thread. phase 0 offers a copy of the argument.
+        // Set 1 only after all checks. Phase 2 reports the game's original return flags.
+        static void RoomMove(CharacterController motor, ref Vector3 motion, ref int phase, int flags)
+        {
+            Rig rig = I;
+            if (rig == null || !ReferenceEquals(rig.queuedMotor, motor)) return;
+            try
+            {
+                if (!rig.CanWalk() || phase < 0) { rig.ResetRoom(); return; }
+                if (phase == 0)
+                {
+                    RoomscaleMotion.Sample live;
+                    if (!rig.Snapshot(motor, out live)) { rig.ResetRoom(); return; }
+                    if (rig.roomscale.Add(live, ref motion)) phase = 1;
+                    return;
+                }
+                rig.queuedMotor = null;
+                if (motor == null || !ReferenceEquals(motor, rig.LocalMotor())) { rig.ResetRoom(); return; }
+                Vector3 moved;
+                Vector3 accepted = rig.roomscale.Finish(motor.transform.position, (flags & (int)CollisionFlags.Sides) != 0, out moved);
+                // Collect will sample the new camera positions. Only compensate for
+                // the physical part in the room origin and game camera filters.
+                rig.center += accepted;
+                rig.paceA += moved; rig.paceB += moved; rig.paceLast += moved;
+                rig.shRaw += moved; rig.shPos += moved;
+                rig.bobAt += moved; rig.swayAt += moved;
+            }
+            catch (Exception e) { rig.RoomFailure(e.Message); }
+        }
+#endif
     }
 }

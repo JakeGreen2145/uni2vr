@@ -160,16 +160,10 @@ namespace UnityEngine
     public unsafe class CanvasRenderer : Component { static readonly Fn g = new Fn("CanvasRenderer", "GetColor", 0), s = new Fn("CanvasRenderer", "SetColor", 1); public float GetAlpha() { return g.S<Color>(this).a; } public void SetAlpha(float a) { Color c = g.S<Color>(this); c.a = a; s.V(this, A.S(&c)); } }
     public class Collider : Component { static Fn N(string n) { return new Fn("Collider", n, 0); } static readonly Fn e = N("get_enabled"), t = N("get_isTrigger"), b = N("get_bounds"), body = N("get_attachedRigidbody"); public Rigidbody attachedRigidbody { get { return Wrap.As<Rigidbody>(body.O(this)); } } public bool enabled { get { return e.B(this); } } public bool isTrigger { get { return t.B(this); } } public Bounds bounds { get { return b.S<Bounds>(this); } } }
     public class CapsuleCollider : Collider { } public class TerrainCollider : Collider { }
-    public unsafe class CharacterController : Collider
+    public class CharacterController : Collider
     {
         static readonly Fn g = new Fn("CharacterController", "get_isGrounded", 0);
         public bool isGrounded { get { return g.B(this); } }
-
-        // Only invoke the exact managed method. Never guess a native movement signature in a stripped game.
-        static readonly Fn move = new Fn("CharacterController", "Move(Vector3)", 1, "-");
-        static readonly Fn collisions = new Fn("CharacterController", "get_detectCollisions", 0, "-");
-        public bool detectCollisions { get { return move.Managed && collisions.Managed && collisions.B(this); } }
-        public int Move(Vector3 delta) { return move.I(this, A.S(&delta)); }
     }
     public unsafe class Rigidbody : Component { static readonly Fn u = new Fn("Rigidbody", "get_useGravity", 0); public bool useGravity { get { return !u.Ok || u.B(this); } } static readonly Fn s = new Fn("Rigidbody", "set_rotation", 1), k = new Fn("Rigidbody", "get_isKinematic", 0); public bool isKinematic { get { return k.B(this); } } static readonly Fn ip = new Fn("Rigidbody", "get_interpolation", 0); public int interpolation { get { return ip.I(this); } } public Quaternion rotation { set { s.V(this, A.S(&value)); } } }
     public class Renderer : Component

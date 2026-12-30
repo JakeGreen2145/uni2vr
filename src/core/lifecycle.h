@@ -96,8 +96,8 @@ struct Runtime {
 };
 
 // One producer, one outstanding frame. Main thread Predict -> Publish, render thread Consume.
-// Pass the returned token unchanged. Invalidate before dropping providers. If already
-// drawing, wait for the existing completion event and retry. Counts are read after completion.
+// Pass the returned token unchanged. Invalidate before dropping providers. Retry
+// while borrowed, or wait for completion if drawing. Read counts after completion.
 class Coordinator {
 public:
     bool Start(Runtime&, Graphics&, uint64_t graphicsGeneration);
@@ -117,9 +117,11 @@ public:
     bool Publish(int token, const EyeExtras* extras = nullptr); // optional two late eye records
     bool Pending() const { return state.load() >= 0; }
     bool Consume(int token);
-    bool Invalidate();
+    // While waiting for render completion, only cancel an unclaimed ticket.
+    bool Invalidate(bool pendingOnly = false);
     const Counts& Totals() const { return counts; }
     bool Submitted() const { return submitted; }
+    bool Exhausted() const { return pair >= INT32_MAX - 256; }
     bool Restart() const { return restart; }
 private:
     enum { Idle = -1, Preparing = -2, Drawing = -3, Predicting = -4 };

@@ -48,7 +48,7 @@ inline bool Coordinator::Start(Runtime& r, Graphics& g, uint64_t graphicsGenerat
 inline const Ticket* Coordinator::Predict() {
     if (state != Idle || !runtime || restart) return nullptr;
     // Preserve 64..130 for Unity's other events. Never recycle a token across a session reset.
-    if (pair >= INT32_MAX - 256) { restart = true; return nullptr; }
+    if (Exhausted()) { restart = true; return nullptr; }
     state = Predicting;
     ticket = {};
     ++pair;
@@ -135,18 +135,19 @@ inline bool Coordinator::Consume(int token) {
     return true; // callback consumed, even for an empty or failed frame
 }
 
-inline bool Coordinator::Invalidate() {
-    int s;
-    {
-        std::lock_guard<std::mutex> lock(early);
-        s = state.load();
-        if (s == Drawing || s == Predicting) return false;
-        if (s != Idle) state = Drawing;
-    }
-    if (s != Idle) {
+inline bool Coordinator::Invalidate(bool pendingOnly) {
+    // Idle has no outstanding borrow. Otherwise a driver call in WithFrame
+    // may be stalled indefinitely, so leave ownership intact and retry later.
+    if (state != Idle) {
+        std::unique_lock<std::mutex> lock(early, std::try_to_lock);
+        if (!lock) return false;
+        const int s = state.load();
+        if (s != Preparing && s < 0) return false;
+        state = Drawing;
+        lock.unlock();
         runtime->Cancel(ticket);
         Complete(false);
-    }
+    } else if (pendingOnly) return false; // render callback may still be reporting
     runtime = nullptr;
     graphics = nullptr;
     previous = 0;

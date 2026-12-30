@@ -13,21 +13,27 @@ namespace GUVR
         Quaternion rotation;
 
         public float Weight { get; private set; }
-        public void Reset() { engaged = false; held = Weight = 0; }
+        public bool GripReserved { get; private set; }
+        void ClearPose() { engaged = false; held = Weight = 0; }
+        public void Reset() { GripReserved = false; ClearPose(); }
 
         public Vector3 Position(Vector3 raw) { return Weight > 0 ? Vector3.Lerp(raw, pivot, Weight) : raw; }
         public Quaternion Rotation(Quaternion raw) { return Weight > 0 ? Quaternion.Slerp(raw, rotation, Weight) : raw; }
 
         public void Update(bool fresh, float grip, Vector3 dominant, Vector3 support, Quaternion raw, float dt)
         {
-            if (!fresh || !(dt >= 0 && dt <= .2f)) { Reset(); return; }
+            // A held support grip must not become a game button if the dominant pose drops out.
+            if (grip <= .1f) GripReserved = false;
+            if (!fresh || !(dt >= 0 && dt <= .2f)) { ClearPose(); return; }
 
             Vector3 line = support - dominant;
             float distance = line.sqrMagnitude;
             float rotationLength = raw.x * raw.x + raw.y * raw.y + raw.z * raw.z + raw.w * raw.w;
-            if (float.IsNaN(distance) || float.IsInfinity(distance) || !(rotationLength > .99f && rotationLength < 1.01f)) { Reset(); return; }
+            if (float.IsNaN(distance) || float.IsInfinity(distance) || !(rotationLength > .99f && rotationLength < 1.01f)) { ClearPose(); return; }
             float near = engaged ? NearExit : NearEnter, far = engaged ? FarExit : FarEnter;
             bool plausible = distance >= near * near && distance <= far * far;
+            // Key bindings and LB trigger below GripEnter, before the deliberate hold completes.
+            if (plausible && grip > .1f) GripReserved = true;
             held = plausible && grip >= (engaged ? GripExit : GripEnter) ? Mathf.Min(HoldTime, held + dt) : 0;
             engaged = held >= HoldTime;
             pivot = dominant;

@@ -21,6 +21,11 @@ struct FrameResult : uni2vr::Status, uni2vr::Layers {
         return false;
     }
 
+    // A failed retirement leaves the handle to session teardown, even for a partial allocation.
+    void Retired(const char* stage, XrResult r, int target = -1) {
+        if (!Check(stage, r, target)) restart = true;
+    }
+
     // A fresh orientation can use the last known eye positions. Never borrow a missing view or orientation.
     bool Views(XrResult r, uint32_t n, XrViewStateFlags flags, XrView v[2], XrView cache[2], bool& positions) {
         if (!Check("xrLocateViews", r)) return false;
@@ -75,7 +80,7 @@ struct FrameResult : uni2vr::Status, uni2vr::Layers {
             }
             if (Check("xrReleaseSwapchainImage", xrReleaseSwapchainImage(chain, nullptr), target)) return draw;
         }
-        if (!restart && !Check("retire swapchain", retire(), target)) restart = true;
+        if (!restart) Retired("retire swapchain", retire(), target);
         return false;
     }
 };

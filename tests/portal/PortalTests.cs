@@ -66,7 +66,7 @@ namespace GUVR
 
             Check(Controls.SuspendGameplay(true, Controls.Mode.Pad), "no simulated gamepad in portal");
             Check(Controls.SuspendGameplay(true, Controls.Mode.Aim), "no immersive aim in portal");
-            Check(!Controls.SuspendGameplay(true, Controls.Mode.Menu), "raw pointer available in portal");
+            Check(Controls.SuspendGameplay(true, Controls.Mode.Menu), "portal pointer cannot forward gamepad mappings");
             Check(!Controls.SuspendGameplay(false, Controls.Mode.Pad), "restore gamepad on exit");
             Check(!Controls.SuspendGameplay(false, Controls.Mode.Aim), "restore immersive aim on exit");
 

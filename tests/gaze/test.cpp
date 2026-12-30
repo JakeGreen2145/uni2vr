@@ -11,10 +11,15 @@ static const XrActionSet controllers = (XrActionSet)(uintptr_t)3;
 static const XrAction action = (XrAction)(uintptr_t)4;
 static const XrSpace base = (XrSpace)(uintptr_t)5;
 static const XrSpace space = (XrSpace)(uintptr_t)6;
+static const XrActionSet gazeSet = (XrActionSet)(uintptr_t)7;
 static constexpr XrTime predicted = 1000000000;
 static XrTime sample = predicted - MaxAge;
 static bool supported, active;
 static int actions, located, destroyed, fetched[2];
+static int attachments, syncs, poseReads, setsCreated, setsDestroyed;
+static uint32_t attachedSets, syncedSets;
+static bool rejectGaze, rejectSpace, spaceLive;
+static XrResult syncResult = XR_SUCCESS;
 static XrSpaceLocationFlags flags = 15;
 static XrResult locateResult = XR_SUCCESS;
 static XrQuaternionf direction{0,0,0,1};
@@ -49,8 +54,16 @@ XRAPI_ATTR XrResult XRAPI_CALL xrStringToPath(XrInstance, const char* path, XrPa
     else { assert(!strcmp(path, "/user/eyes_ext/input/gaze_ext/pose")); *out = 12; }
     return XR_SUCCESS;
 }
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateActionSet(XrInstance i, const XrActionSetCreateInfo* info, XrActionSet* out) {
+    assert(i == instance && strcmp(info->actionSetName, "guvr") && setsCreated == setsDestroyed);
+    ++setsCreated; *out = gazeSet; return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL xrDestroyActionSet(XrActionSet set) {
+    assert(set == gazeSet && !spaceLive && setsCreated == setsDestroyed + 1);
+    ++setsDestroyed; return XR_SUCCESS;
+}
 XRAPI_ATTR XrResult XRAPI_CALL xrCreateAction(XrActionSet set, const XrActionCreateInfo* info, XrAction* out) {
-    assert(set == controllers && info->actionType == XR_ACTION_TYPE_POSE_INPUT && !info->countSubactionPaths);
+    assert(set == gazeSet && info->actionType == XR_ACTION_TYPE_POSE_INPUT && !info->countSubactionPaths);
     ++actions; *out = action; return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrSuggestInteractionProfileBindings(XrInstance, const XrInteractionProfileSuggestedBinding* b) {
@@ -58,15 +71,39 @@ XRAPI_ATTR XrResult XRAPI_CALL xrSuggestInteractionProfileBindings(XrInstance, c
         b->suggestedBindings->action == action && b->suggestedBindings->binding == 12);
     return XR_SUCCESS;
 }
+XRAPI_ATTR XrResult XRAPI_CALL xrAttachSessionActionSets(XrSession s, const XrSessionActionSetsAttachInfo* info) {
+    ++attachments;
+    assert(s == session && info->actionSets[0] == controllers);
+    if (info->countActionSets == 2) {
+        assert(info->actionSets[1] == gazeSet);
+        if (rejectGaze) return XR_ERROR_RUNTIME_FAILURE;
+    } else assert(info->countActionSets == 1);
+    attachedSets = info->countActionSets;
+    return XR_SUCCESS;
+}
+XRAPI_ATTR XrResult XRAPI_CALL xrSyncActions(XrSession s, const XrActionsSyncInfo* info) {
+    ++syncs;
+    syncedSets = info->countActiveActionSets;
+    assert(s == session && syncedSets <= attachedSets);
+    assert(info->activeActionSets[0].actionSet == controllers && !info->activeActionSets[0].subactionPath);
+    if (syncedSets == 2)
+        assert(spaceLive && info->activeActionSets[1].actionSet == gazeSet && !info->activeActionSets[1].subactionPath);
+    else assert(syncedSets == 1);
+    return syncResult;
+}
 XRAPI_ATTR XrResult XRAPI_CALL xrCreateActionSpace(XrSession s, const XrActionSpaceCreateInfo* info, XrSpace* out) {
     assert(s == session && info->action == action && !info->subactionPath && info->poseInActionSpace.orientation.w == 1);
+    assert(attachedSets == 2 && !spaceLive);
+    if (rejectSpace) return XR_ERROR_RUNTIME_FAILURE;
+    spaceLive = true;
     *out = space; return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrDestroySpace(XrSpace s) {
-    assert(s == space); ++destroyed; return XR_SUCCESS;
+    assert(s == space && spaceLive); spaceLive = false; ++destroyed; return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrGetActionStatePose(XrSession s, const XrActionStateGetInfo* info, XrActionStatePose* state) {
-    assert(s == session && info->action == action && !info->subactionPath);
+    ++poseReads;
+    assert(s == session && info->action == action && !info->subactionPath && syncedSets == 2 && syncResult == XR_SUCCESS);
     state->isActive = active;
     return XR_SUCCESS;
 }
@@ -81,7 +118,7 @@ XRAPI_ATTR XrResult XRAPI_CALL xrLocateSpace(XrSpace s, XrSpace b, XrTime time, 
     return locateResult;
 }
 
-enum Fault { Good, Empty, Oversized, BadCount, Shrunk, BadIndex, Nonfinite, Degenerate, Reversed, Error };
+enum Fault { Good, Empty, Oversized, BadCount, Shrunk, BadIndex, Nonfinite, Degenerate, Reversed, Error, FillError };
 static Fault fault;
 static XrResult XRAPI_CALL Fetch(XrSession s, XrViewConfigurationType type, uint32_t eye, XrVisibilityMaskTypeKHR kind, XrVisibilityMaskKHR* m) {
     assert(s == session && type == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO &&
@@ -91,6 +128,7 @@ static XrResult XRAPI_CALL Fetch(XrSession s, XrViewConfigurationType type, uint
     m->vertexCountOutput = fault == Empty ? 0 : fault == Oversized ? UINT32_MAX : 3;
     m->indexCountOutput = fault == BadCount ? 4 : 3;
     if (m->vertexCapacityInput) {
+        if (fault == FillError) return XR_ERROR_SIZE_INSUFFICIENT;
         assert(m->vertexCapacityInput == 3 && m->indexCapacityInput == 3);
         m->vertices[0] = {-1,-1}; m->vertices[1] = {0,-1}; m->vertices[2] = {-1,0};
         m->indices[0] = 0; m->indices[1] = 1; m->indices[2] = 2;
@@ -109,12 +147,12 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance i, const char* n
 }
 
 static void GazeCases(OpenXRFoveation& xr) {
-    xr.Bind(instance, 1, controllers);
-    assert(!actions); // unsupported system
+    xr.Bind(instance, 1);
+    assert(!actions && !setsCreated); // unsupported system
     supported = true;
-    xr.Bind(instance, 1, controllers);
+    xr.Bind(instance, 1);
     assert(actions == 1);
-    xr.Attached(session);
+    assert(xr.Attach(session, controllers) == XR_SUCCESS && attachedSets == 2 && attachments == 1);
     assert(xr.Capabilities() == Gaze);
     auto ticket = Frame();
     auto& p = ticket.prediction;
@@ -123,18 +161,24 @@ static void GazeCases(OpenXRFoveation& xr) {
     p.eye[0].realFov.left = atanf(-.5f);
     p.eye[1].fov.right = atanf(2);
     auto& eyes = ticket.extras;
-    auto read = [&] {
-        eyes[0] = eyes[1] = {};
-        xr.Locate(session, base, p, eyes);
+    auto read = [&](uint32_t expectedSets = 2, uint32_t features = Gaze, XrSpace reference = base) {
+        const int before = syncs, poses = poseReads;
+        bool ok = xr.Sync(session, controllers, reference, features, p, eyes);
+        assert(ok == (expectedSets > 0 && syncResult == XR_SUCCESS));
+        assert(syncs == before + (expectedSets > 0) && (!expectedSets || syncedSets == expectedSets));
+        assert(poseReads == poses + (ok && expectedSets == 2));
         uni2vr::Validate(ticket, 0);
         assert(!!(eyes[0].valid & Gaze) == !!(eyes[1].valid & Gaze));
         return !!(eyes[0].valid & Gaze);
     };
     assert(!read() && !located);
     active = true;
-    p.focused = false; assert(!read() && !located); p.focused = true;
-    p.tracked = false; assert(!read() && !located); p.tracked = true;
-    p.render = false; assert(!read() && !located); p.render = true;
+    p.focused = false; assert(!read(0) && !located); p.focused = true;
+    p.tracked = false; assert(!read(1) && !located); p.tracked = true;
+    p.render = false; assert(!read(1) && !located); p.render = true;
+    p.eye[1].valid = false; assert(!read(1) && !located); p.eye[1].valid = true;
+    assert(!read(1, Gaze, XR_NULL_HANDLE) && !read(1, Visibility) && !read(1, 0) && !located);
+    syncResult = XR_SESSION_NOT_FOCUSED; assert(!read() && !located); syncResult = XR_SUCCESS;
     assert(read() && located == 1);
     assert(eyes[0].u == .5f && eyes[0].v == .5f && eyes[0].sampleTime == sample);
     assert(std::fabs(eyes[1].u - (1+tanf(.2f))/3) < .00001f);
@@ -164,11 +208,40 @@ static void GazeCases(OpenXRFoveation& xr) {
     assert(rates.Update(ticket, 0, none, false, 256, 256));
     active = false;
     eyes[0].valid |= Visibility;
-    xr.Locate(session, base, p, eyes);
+    assert(xr.Sync(session, controllers, base, Gaze, p, eyes));
     assert(eyes[0].valid == Visibility && eyes[0].sampleTime == 0 && !eyes[1].valid);
     assert(!read());
     assert(rates.Update(ticket, 0, none, false, 256, 256));
     assert(rates.rates[8*16+8] == 0);
+}
+
+static void ControllerFallback() {
+    enum Failure { Unsupported, Attach, Space, Sync };
+    for (Failure failure : {Unsupported, Attach, Space, Sync}) {
+        OpenXRFoveation xr;
+        xr.enabled = Gaze;
+        supported = failure != Unsupported;
+        rejectGaze = failure == Attach;
+        rejectSpace = failure == Space;
+        int attempts = attachments, before = syncs, poses = poseReads;
+        xr.Bind(instance, 1);
+        assert(xr.Attach(session, controllers) == XR_SUCCESS);
+        assert(attachments == attempts + 1 + rejectGaze && attachedSets == (failure >= Space ? 2u : 1u));
+        auto t = Frame();
+        if (failure == Sync) {
+            syncResult = XR_ERROR_RUNTIME_FAILURE;
+            assert(!xr.Sync(session, controllers, base, Gaze, t.prediction, t.extras));
+            syncResult = XR_SUCCESS;
+            ++before;
+            assert(syncs == before && syncedSets == 2);
+        }
+        assert(!xr.Capabilities());
+        assert(xr.Sync(session, controllers, base, Gaze, t.prediction, t.extras));
+        assert(syncs == before+1 && syncedSets == 1 && poseReads == poses);
+        xr.Drop();
+        assert(!xr.gazeSet && !xr.action && !xr.space && setsCreated == setsDestroyed);
+    }
+    rejectGaze = rejectSpace = false;
 }
 
 static void MaskCases(OpenXRFoveation& xr) {
@@ -210,11 +283,27 @@ static void MaskCases(OpenXRFoveation& xr) {
     changed.viewIndex = 1; xr.Changed(session, changed);
     assert(update(false) && rates.rates[17] == 1); // stale attachment
     assert(read(unit, unit) && fetched[1] == 10);
-    for (Fault bad : {Empty, Oversized, BadCount, Shrunk, BadIndex, Nonfinite, Degenerate, Reversed, Error}) {
+    for (Fault bad : {Empty, Oversized, BadCount, Shrunk, BadIndex, Nonfinite, Degenerate, Reversed}) {
         fault = bad; xr.Changed(session, changed); assert(!read(unit, unit));
-        int calls = fetched[1]; assert(!read(unit, unit) && fetched[1] == calls);
+        int calls = fetched[1];
+        fault = Good;
+        for (int i = 0; i < 100; ++i) assert(!read(unit, unit) && fetched[1] == calls);
     }
-    fault = Good;
+    for (Fault transient : {Error, FillError}) {
+        fault = transient;
+        xr.Changed(session, changed);
+        int calls = fetched[1];
+        for (int skip : {1, 2, 4, 8, 16, 32, 64, 64}) {
+            calls += transient == Error ? 1 : 2;
+            assert(!read(unit, unit) && !e.visibility.resource && fetched[1] == calls);
+            for (int i = 0; i < skip; ++i) assert(!read(unit, unit) && fetched[1] == calls);
+        }
+        fault = Good;
+        assert(read(unit, unit) && fetched[1] == calls+2 && e.visibility.resource);
+        assert(read(unit, unit) && fetched[1] == calls+2);
+    }
+    fault = Error; xr.Changed(session, changed); assert(!read(unit, unit));
+    fault = Good; xr.Changed(session, changed); assert(read(unit, unit));
     xr.ResetMasks(); assert(read(unit, unit));
     auto previous = e.visibility.resource;
     xr.Drop(); assert(!xr.Capabilities()); assert(destroyed == 1 && !xr.space && !xr.action && !xr.getMask && !cache.mesh.revision);
@@ -241,7 +330,7 @@ struct Source final : uni2vr::Runtime {
         if (features & Visibility)
             for (uint32_t i = 0; i < 2; ++i)
                 xr.masks[i].Read(xr.getMask, session, id, i, p.eye[i], eyes[i]);
-        if (features & Gaze) xr.Locate(session, base, p, eyes);
+        xr.Sync(session, controllers, base, features, p, eyes);
         return true;
     }
     bool Begin(const uni2vr::Ticket&) override { return true; }
@@ -264,8 +353,8 @@ static void EarlyDraws() {
     Renderer graphics;
     auto& xr = source.xr;
     xr.enabled = Gaze | Visibility;
-    xr.Bind(instance, 1, controllers);
-    xr.Attached(session);
+    xr.Bind(instance, 1);
+    assert(xr.Attach(session, controllers) == XR_SUCCESS);
     xr.InitMasks(instance);
     active = true;
     const int before = located;
@@ -310,7 +399,7 @@ static void EarlyDraws() {
 
     graphics.features = Visibility;
     ticket = frames.Predict();
-    assert(ticket && ticket->extras[1].valid == Visibility && located == before+2);
+    assert(ticket && ticket->extras[1].valid == Visibility && located == before+2 && syncedSets == 1);
     const int cancelled = ticket->id.token;
     assert(frames.Invalidate() && !frames.WithFrame(cancelled, draw) && graphics.releases == 3);
     xr.Drop();
@@ -334,6 +423,8 @@ int main() {
     assert(count == 4 && xr.enabled == (Gaze | Visibility));
     GazeCases(xr);
     MaskCases(xr);
+    ControllerFallback();
     EarlyDraws();
+    assert(setsCreated == setsDestroyed && !spaceLive);
     puts("Gaze, visibility and VRS map tests passed.");
 }

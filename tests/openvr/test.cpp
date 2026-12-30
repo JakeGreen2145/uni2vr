@@ -62,8 +62,10 @@ struct Fake {
     }
     void ClearInput() { memset(input, 0, sizeof input); }
     void Focus(bool now) { if (hadFocus && !now) ++lostFocus; hadFocus = now; }
+    int discarded[2]{};
+    void DiscardPulse(int index) { ++discarded[index]; }
     void Haptic(int, uint32_t) {}
-    void Views(const Identity&, Prediction& p, bool center) {
+    void Views(const Identity&, Prediction& p, int center) {
         centers += center;
         for (auto& v : p.eye) {
             v.image = {1000, 800, 0, 0, 1000, 800};
@@ -146,6 +148,7 @@ int main() {
     assert(p.time == io.periodNs && p.discontinuity && p.headValid && p.render && p.tracked && p.focused);
     assert(Near(p.head.qy, .70710678f) && Near(p.eye[0].pose.z, -2.968f) && Near(p.eye[1].pose.z, -3.032f));
     assert(Near(fabsf(p.eye[1].pose.qx), .70710678f) && Near(p.eye[1].pose.qw, 0));
+    assert(io.discarded[0] == 0 && io.discarded[1] == 1);
     assert(io.waits == 1 && io.polls == 1 && io.centers == 1 && io.input[0] == 2 && !io.input[24]);
     assert(io.input[3] == -3 && io.input[10] == -3 && io.input[15] == .65f && io.input[16] == 1);
     assert(finish(t) && io.submits == 2 && io.panelsVisible);
@@ -173,7 +176,7 @@ int main() {
     assert(!finish(predict()) && io.submits == 6);
     io.badView = false; io.event = vr::VREvent_SeatedZeroPoseReset;
     auto recovered = predict();
-    assert(recovered.prediction.discontinuity && io.centers == 2 && io.input[0]);
+    assert(recovered.prediction.discontinuity && io.centers == 3 && io.input[0]);
     io.focused = false;
     assert(!finish(recovered) && io.submits == 6 && !io.input[0]);
     io.focused = true; graphics.fail = Right;
