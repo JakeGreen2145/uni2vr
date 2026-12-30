@@ -43,6 +43,8 @@ Settings, profiles and logs live in `%LOCALAPPDATA%\Uni2VR`. The `bin` folder th
 
 Uni2VR stays out of games with anti-cheat protection and of games with their own VR support.
 
+Linux and SteamOS users can try the separate [experimental Steam / Proton launcher](linux/README.md). Use the matching Windows build with `--same-prefix` support. It preselects the game's EXE and starts it directly in the game's prefix. Only offline launcher tests have run. Headset output and Steam Frame compatibility are unverified.
+
 ## Direct3D 12 preview
 
 1. Close the game. Select its profile in Uni2VR and enable **Direct3D 12 (experimental)** in the **View** section of **Display / View**. You can also set `Dx12=1` in the game profile.
