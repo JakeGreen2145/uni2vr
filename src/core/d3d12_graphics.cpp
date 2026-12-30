@@ -1,6 +1,7 @@
 #include "d3d12_graphics.h"
 #include <dxgi.h>
 #include <wrl/client.h>
+#include <utility>
 #include <vector>
 #include <IUnityGraphics.h>
 #include <IUnityGraphicsD3D12.h>
@@ -25,17 +26,25 @@ bool Same(const Identity& a, const Identity& b) {
     return a.session == b.session && a.pair == b.pair && a.graphics == b.graphics && a.token == b.token;
 }
 
-bool Color(const D3D12_RESOURCE_DESC& d) {
+bool ColorTexture(const D3D12_RESOURCE_DESC& d) {
     return d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.Width && d.Height &&
         d.DepthOrArraySize == 1 && d.MipLevels == 1 && d.SampleDesc.Count == 1 && !d.SampleDesc.Quality &&
-        !(d.Flags & (D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS)) &&
-        (d.Format == DXGI_FORMAT_R8G8B8A8_UNORM || d.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
-         d.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ||
-         d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT);
+        !(d.Flags & (D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS));
 }
 
-bool Compatible(const D3D12_RESOURCE_DESC& a, const D3D12_RESOURCE_DESC& b) {
-    return a.Width == b.Width && a.Height == b.Height && a.Format == b.Format;
+bool ColorBacking(DXGI_FORMAT format, DXGI_FORMAT backing) {
+    switch (format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+        return backing == format || backing == DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+        return backing == format || backing == DXGI_FORMAT_B8G8R8A8_TYPELESS;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        return backing == format || backing == DXGI_FORMAT_R16G16B16A16_TYPELESS;
+    default:
+        return false;
+    }
 }
 
 bool ValidSource(const D3D12_RESOURCE_DESC& d, D3D12_RESOURCE_STATES state, const ImageRect& r) {
@@ -43,7 +52,7 @@ bool ValidSource(const D3D12_RESOURCE_DESC& d, D3D12_RESOURCE_STATES state, cons
     const bool known = state == D3D12_RESOURCE_STATE_COMMON || state == D3D12_RESOURCE_STATE_COPY_SOURCE ||
         (state == D3D12_RESOURCE_STATE_RENDER_TARGET && (d.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) ||
         (!(state & ~shaders) && !(d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE));
-    return known && Color(d) && r.width > 0 && r.height > 0 &&
+    return known && ColorTexture(d) && r.width > 0 && r.height > 0 &&
         d.Width == UINT(r.width) && d.Height == UINT(r.height) && r.x >= 0 && r.y >= 0 &&
         r.w > 0 && r.h > 0 && r.x <= r.width - r.w && r.y <= r.height - r.h;
 }
@@ -64,7 +73,13 @@ struct D3D12Graphics::State {
     ComPtr<ID3D12Fence> fence;
     uint64_t generation = 0, submitted = 0;
     bool stopped = false, unsignaled = false;
-    std::vector<ComPtr<ID3D12Resource>> targets[2];
+    HRESULT removal = S_OK;
+    struct Target {
+        DXGI_FORMAT format;
+        UINT64 width;
+        UINT height;
+        std::vector<ComPtr<ID3D12Resource>> images;
+    } targets[2]{};
     Identity capture{};
     ComPtr<ID3D12Resource> sources[2];
     D3D12_RESOURCE_STATES states[2]{};
@@ -78,16 +93,24 @@ struct D3D12Graphics::State {
     Batch* active = nullptr;
     int written = 0;
 
+    void ReportLoss(Status& result) const {
+        result.restart = true;
+        result.Issue("D3D12 device lost", removal);
+        result.loss = result.last;
+    }
+
     bool Collect(Status* result = nullptr) {
-        auto done = fence->GetCompletedValue();
-        HRESULT reason = device->GetDeviceRemovedReason();
+        // Resize can observe loss between tickets, before a frame has a Status.
+        if (FAILED(removal)) {
+            if (result) ReportLoss(*result);
+            return true;
+        }
+        const auto done = fence->GetCompletedValue();
+        const HRESULT reason = device->GetDeviceRemovedReason();
         if (FAILED(reason) || done == UINT64_MAX) {
             stopped = true;
-            if (result) {
-                result->restart = true;
-                result->Issue("D3D12 device lost", FAILED(reason) ? reason : DXGI_ERROR_DEVICE_REMOVED);
-                result->loss = result->last;
-            }
+            removal = FAILED(reason) ? reason : DXGI_ERROR_DEVICE_REMOVED;
+            if (result) ReportLoss(*result);
             return true; // removed device can no longer access the allocations
         }
         if (unsignaled) return false;
@@ -160,41 +183,49 @@ bool D3D12Graphics::Consume(int id, int token, Coordinator& owner) {
     return owner.Consume(token);
 }
 
-bool D3D12Graphics::Resize(const Chain (&chains)[2]) {
-    if (!gpu || gpu->capture.pair || !gpu->Collect() || gpu->stopped) return false;
-    std::vector<ComPtr<ID3D12Resource>> next[2];
+bool D3D12Graphics::Resize(const Chain (&chains)[2], Status* result) {
+    if (!gpu || gpu->capture.pair || !gpu->Collect(result) || gpu->stopped) return false;
+    State::Target next[2]{};
     for (int i = 0; i < 2; ++i) {
         const auto& chain = chains[i];
         if (!chain.images || !chain.count) return false;
+        auto& target = next[i];
+        target.format = chain.format;
         for (uint32_t j = 0; j < chain.count; ++j) {
             auto image = chain.images[j];
             if (!Owned(gpu->device.Get(), image)) return false;
             auto desc = image->GetDesc();
-            if (!Color(desc) || !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) ||
-                (j && !Compatible(desc, next[i][0]->GetDesc()))) return false;
+            if (!ColorTexture(desc) || !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) ||
+                !ColorBacking(target.format, desc.Format)) return false;
+            if (!j) {
+                target.width = desc.Width;
+                target.height = desc.Height;
+            } else if (desc.Width != target.width || desc.Height != target.height) return false;
             for (auto& eye : next)
-                for (auto& other : eye) if (Same(image, other.Get())) return false;
-            next[i].emplace_back(image);
+                for (auto& other : eye.images) if (Same(image, other.Get())) return false;
+            target.images.emplace_back(image);
         }
     }
-    for (int i = 0; i < 2; ++i) gpu->targets[i].swap(next[i]);
+    for (int i = 0; i < 2; ++i) gpu->targets[i] = std::move(next[i]);
     return true;
 }
 
 bool D3D12Graphics::Capture(const Coordinator& owner, const Ticket& t, const Source (&inputs)[2]) {
-    if (!gpu || gpu->stopped || gpu->capture.pair || !t.id.pair || t.id.graphics != gpu->generation ||
-        !owner.PreparingToken(t.id.token) || !t.prediction.render) return false;
+    if (!gpu || gpu->stopped || gpu->capture.pair || owner.PreparingFrame(t.id.token) != &t ||
+        !t.id.pair || t.id.graphics != gpu->generation || !t.prediction.render) return false;
     for (int i = 0; i < 2; ++i) {
         auto texture = inputs[i].texture;
-        if (!inputs[i].state || !Owned(gpu->device.Get(), texture) || gpu->targets[i].empty()) return false;
+        const auto& target = gpu->targets[i];
+        if (!inputs[i].state || !Owned(gpu->device.Get(), texture) || target.images.empty()) return false;
         const auto desc = texture->GetDesc();
         const auto& rect = t.prediction.eye[i].image;
-        if (!ValidSource(desc, *inputs[i].state, rect) ||
+        // CopyResource preserves bits. Only the exact negotiated source encoding is safe.
+        if (desc.Format != target.format || desc.Width != target.width || desc.Height != target.height ||
+            !ValidSource(desc, *inputs[i].state, rect) ||
             ((t.prediction.outputWidth || t.prediction.outputHeight) &&
-                (t.prediction.outputWidth != rect.width || t.prediction.outputHeight != rect.height)) ||
-            !Compatible(desc, gpu->targets[i][0]->GetDesc())) return false;
+                (t.prediction.outputWidth != rect.width || t.prediction.outputHeight != rect.height))) return false;
         for (auto& eye : gpu->targets)
-            for (auto& image : eye) if (Same(texture, image.Get())) return false;
+            for (auto& image : eye.images) if (Same(texture, image.Get())) return false;
     }
     if (Same(inputs[0].texture, inputs[1].texture)) return false;
     gpu->capture = t.id;
@@ -207,6 +238,10 @@ bool D3D12Graphics::Capture(const Coordinator& owner, const Ticket& t, const Sou
 
 Layers D3D12Graphics::Prepare(const Ticket& t, Status& result) {
     Layers layers;
+    if (gpu && FAILED(gpu->removal)) {
+        gpu->ReportLoss(result);
+        return layers;
+    }
     if (callback != this || !InEvent(event) || gpu->stopped) {
         result.restart = true;
         result.Issue("D3D12 queue ownership", E_ACCESSDENIED);
@@ -237,7 +272,7 @@ Layers D3D12Graphics::Prepare(const Ticket& t, Status& result) {
 
 bool D3D12Graphics::Write(const Ticket& t, int eye, uint32_t index, Status& result) {
     if (callback != this || !gpu || !gpu->active || gpu->stopped || !Same(t.id, gpu->capture) ||
-        eye < Left || eye > Right || eye != gpu->written || index >= gpu->targets[eye].size())
+        eye < Left || eye > Right || eye != gpu->written || index >= gpu->targets[eye].images.size())
         return result.Issue("D3D12 image", E_INVALIDARG, eye);
     auto& g = *gpu;
     auto& batch = *g.active;
@@ -246,7 +281,7 @@ bool D3D12Graphics::Write(const Ticket& t, int eye, uint32_t index, Status& resu
         nullptr, IID_PPV_ARGS(&list));
     if (FAILED(hr)) return g.Stop(result, "D3D12 command list", hr, eye);
     auto src = g.sources[eye].Get();
-    auto dst = g.targets[eye][index].Get();
+    auto dst = g.targets[eye].images[index].Get();
     // XR_KHR_D3D12_enable requires RENDER_TARGET at both wait and release.
     Transition(list.Get(), src, g.states[eye], D3D12_RESOURCE_STATE_COPY_SOURCE);
     Transition(list.Get(), dst, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -277,8 +312,7 @@ void D3D12Graphics::Finish(const Ticket& t, Layers& layers, Status& result) {
 }
 
 void D3D12Graphics::Release(const Ticket& t) noexcept {
-    // The coordinator never recycles tokens. Also discard a malformed capture
-    // that failed full identity validation in Prepare.
+    // The coordinator never recycles tokens.
     if (!gpu || gpu->capture.token != t.id.token) return;
     if (gpu->active && !gpu->active->point) *gpu->active = {};
     gpu->active = nullptr;

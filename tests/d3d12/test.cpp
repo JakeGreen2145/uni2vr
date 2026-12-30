@@ -10,6 +10,7 @@ namespace {
 constexpr int eventId = 1200;
 constexpr LUID adapter{42, 2};
 constexpr uint64_t generation = 17;
+constexpr DXGI_FORMAT rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
 IUnityInterfaces registry{};
 IUnityGraphics graphics{};
 IUnityGraphicsD3D12v7 api{};
@@ -37,17 +38,17 @@ struct RuntimeScript : Runtime {
     Status result;
     bool begin = true, failRight = false;
     int releases = 0, cancelled = 0, ended = 0;
-    int width = 100;
+    int width = 100, requestedWidth = 0, cropX = 1;
     uint32_t index = 0;
     Status& Result() override { return result; }
     bool Predict(const Identity&, Prediction& p, EyeExtras (&)[2]) override {
         result = {};
         p.render = true;
-        p.outputWidth = width;
+        p.outputWidth = requestedWidth ? requestedWidth : width;
         p.outputHeight = 80;
         for (auto& e : p.eye) {
             e.valid = true;
-            e.image = {width, 80, 1, 0, width - 1, 80};
+            e.image = {width, 80, cropX, 0, width - 1, 80};
         }
         return true;
     }
@@ -73,7 +74,7 @@ struct Fixture {
     D3D12Graphics provider;
     Coordinator owner;
     RuntimeScript runtime;
-    D3D12Graphics::Chain targets[2]{{&script.textures[2], 1}, {&script.textures[3], 1}};
+    D3D12Graphics::Chain targets[2]{{&script.textures[2], 1, rgba}, {&script.textures[3], 1, rgba}};
     D3D12Graphics::Source inputs[2]{};
     Fixture() {
         Init();
@@ -93,6 +94,11 @@ struct Fixture {
         return t->id.token;
     }
     void Draw() { int token = Publish(); assert(provider.Consume(eventId, token, owner)); }
+    void ConsumeEmpty(const Ticket* t) {
+        assert(t && !provider.Capture(owner, *t, inputs));
+        assert(owner.Publish(t->id.token));
+        assert(provider.Consume(eventId, t->id.token, owner) && !owner.Submitted());
+    }
     ~Fixture() {
         assert(owner.Invalidate());
         script.done = script.signaled;
@@ -171,19 +177,10 @@ void ValidateAndResize() {
     in.texture = script.textures[2];
     assert(!f.provider.Capture(f.owner, *t, f.inputs));
     in.texture = script.textures[0];
-    Ticket wrong = *t;
-    wrong.prediction.outputWidth++;
-    assert(!f.provider.Capture(f.owner, wrong, f.inputs));
-    wrong = *t;
-    wrong.prediction.eye[1].image.x = 2;
-    assert(!f.provider.Capture(f.owner, wrong, f.inputs));
-    wrong = *t;
-    wrong.id.graphics++;
-    assert(!f.provider.Capture(f.owner, wrong, f.inputs));
     assert(f.provider.Capture(f.owner, *t, f.inputs));
     assert(f.owner.Invalidate() && !script.refs[0] && f.runtime.cancelled == 1);
     assert(f.owner.Start(f.runtime, f.provider, generation));
-    D3D12Graphics::Chain next[] = {{&script.textures[4], 1}, {&script.textures[5], 1}};
+    D3D12Graphics::Chain next[] = {{&script.textures[4], 1, rgba}, {&script.textures[5], 1, rgba}};
     script.desc[4].Width = script.desc[5].Width = 300;
     script.foreignIndex = 5;
     assert(!f.provider.Resize(next) && !script.refs[4] && script.refs[2]);
@@ -198,19 +195,106 @@ void ValidateAndResize() {
     assert(f.owner.Submitted() && script.copies[5] == script.textures[4]);
 }
 
-void Failures() {
-    {
+void CapturePrediction() {
+    Fixture f;
+    f.runtime.width = 300;
+    auto t = f.owner.Predict();
+    assert(t);
+    // A self-consistent copy matches the resources but disagrees with the actual prediction.
+    auto copy = *t;
+    copy.prediction.outputWidth = 100;
+    for (auto& e : copy.prediction.eye) e.image = {100, 80, 1, 0, 99, 80};
+    assert(!f.provider.Capture(f.owner, copy, f.inputs));
+    f.ConsumeEmpty(t);
+    f.runtime.width = 100;
+    f.runtime.requestedWidth = 300;
+    f.ConsumeEmpty(f.owner.Predict());
+    f.runtime.requestedWidth = 100;
+    f.runtime.cropX = 2;
+    f.ConsumeEmpty(f.owner.Predict());
+    assert(!script.executed && !script.refs[0] && !script.refs[1]);
+    f.runtime.cropX = 1;
+    t = f.owner.Predict();
+    assert(t && f.owner.Publish(t->id.token));
+    assert(!f.provider.Capture(f.owner, *t, f.inputs));
+    assert(f.provider.Consume(eventId, t->id.token, f.owner) && !f.owner.Submitted());
+    t = f.owner.Predict();
+    assert(t);
+    copy = *t;
+    assert(!f.provider.Capture(f.owner, copy, f.inputs));
+    ++copy.id.session;
+    assert(!f.provider.Capture(f.owner, copy, f.inputs));
+    assert(f.provider.Capture(f.owner, *t, f.inputs));
+    assert(f.owner.Publish(t->id.token) && f.provider.Consume(eventId, t->id.token, f.owner));
+    assert(f.owner.Submitted());
+}
+
+void Formats() {
+    const struct { DXGI_FORMAT typed, typeless; } formats[] = {
+        {rgba, DXGI_FORMAT_R8G8B8A8_TYPELESS},
+        {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_TYPELESS},
+        {DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_TYPELESS},
+        {DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_B8G8R8A8_TYPELESS},
+        {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_TYPELESS}
+    };
+    for (auto format : formats) {
         Fixture f;
-        auto t = f.owner.Predict();
-        auto wrong = *t;
-        ++wrong.id.session;
-        assert(f.provider.Capture(f.owner, wrong, f.inputs));
-        assert(f.owner.Publish(t->id.token));
-        assert(f.provider.Consume(eventId, t->id.token, f.owner));
-        assert(!f.owner.Submitted() && !script.executed && !script.refs[0]);
-        f.Draw();
-        assert(f.owner.Submitted());
+        D3D12Graphics::Chain next[] = {{&script.textures[4], 2, format.typed}, {&script.textures[6], 2, rgba}};
+        script.desc[0].Format = script.desc[4].Format = format.typed;
+        script.desc[5].Format = format.typeless;
+        script.desc[6].Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+        assert(f.provider.Resize(next));
+        next[0].format = DXGI_FORMAT_UNKNOWN; // provider owns the negotiated format
+        for (uint32_t i = 0; i < 2; ++i) {
+            f.runtime.index = i;
+            f.Draw();
+            assert(f.owner.Submitted() && script.copies[4 * i + 1] == script.textures[4 + i]);
+            assert(script.copies[4 * i + 3] == script.textures[6 + i]);
+        }
     }
+}
+
+void RejectFormats() {
+    Fixture f;
+    constexpr auto srgb = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    D3D12Graphics::Chain next[] = {{&script.textures[4], 1, srgb}, {&script.textures[5], 2, rgba}};
+    script.desc[4].Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    for (auto format : {DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UINT}) {
+        next[1].format = script.desc[5].Format = script.desc[6].Format = format;
+        assert(!f.provider.Resize(next));
+    }
+    next[1].format = rgba;
+    script.desc[5].Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    for (auto backing : {srgb, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_R16G16B16A16_TYPELESS,
+                         DXGI_FORMAT_R8G8B8A8_UINT, DXGI_FORMAT_UNKNOWN}) {
+        script.desc[6].Format = backing;
+        assert(!f.provider.Resize(next));
+        assert(!script.refs[4] && !script.refs[5] && !script.refs[6]);
+    }
+    script.desc[6].Format = rgba;
+    ++script.desc[6].Height;
+    assert(!f.provider.Resize(next));
+    --script.desc[6].Height;
+    f.Draw(); // failed replacements preserve the old format and images
+    assert(f.owner.Submitted() && script.copies[1] == script.textures[2]);
+    script.done = script.signaled;
+    assert(f.provider.Resize(next));
+    auto t = f.owner.Predict();
+    assert(t);
+    for (auto source : {rgba, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_TYPELESS,
+                        DXGI_FORMAT_R16G16B16A16_FLOAT}) {
+        script.desc[0].Format = source;
+        assert(!f.provider.Capture(f.owner, *t, f.inputs));
+    }
+    script.desc[0].Format = script.desc[1].Format = srgb;
+    f.ConsumeEmpty(t);
+    assert(script.executed == 2 && !script.refs[0] && !script.refs[1]);
+    script.desc[1].Format = rgba;
+    f.Draw();
+    assert(f.owner.Submitted() && script.copies[5] == script.textures[4]);
+}
+
+void Failures() {
     {
         Fixture f;
         int token = f.Publish();
@@ -269,9 +353,32 @@ void Failures() {
         Fixture f;
         f.Draw();
         if (mode) script.done = UINT64_MAX;
-        else script.removed = DXGI_ERROR_DEVICE_REMOVED;
+        else script.removed = DXGI_ERROR_DEVICE_RESET;
         f.Draw();
         assert(f.owner.Restart() && f.runtime.result.loss.stage && script.executed == 2);
+        assert(f.runtime.result.loss.result == (mode ? DXGI_ERROR_DEVICE_REMOVED : DXGI_ERROR_DEVICE_RESET));
+        assert(f.owner.Invalidate() && f.provider.Retire() && !script.objects);
+    }
+}
+
+void ResizeLoss() {
+    for (auto reason : {S_OK, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_RESET}) {
+        Fixture f;
+        f.Draw();
+        script.removed = reason;
+        if (reason != DXGI_ERROR_DEVICE_RESET) script.done = UINT64_MAX;
+        const HRESULT expected = FAILED(reason) ? reason : DXGI_ERROR_DEVICE_REMOVED;
+        Status result;
+        assert(!f.provider.Resize(f.targets, reason == S_OK ? &result : nullptr));
+        if (reason == S_OK) assert(result.restart && result.loss.stage && result.loss.result == expected);
+        // Later readings cannot turn the first loss into queue denial or a pending fence.
+        script.removed = S_OK;
+        script.done = 0;
+        assert(!f.provider.Resize(f.targets, &result));
+        assert(result.restart && result.loss.stage && result.loss.result == expected);
+        f.ConsumeEmpty(f.owner.Predict());
+        assert(f.owner.Restart() && f.runtime.result.loss.stage && f.runtime.result.loss.result == expected);
+        assert(f.runtime.result.first.result == expected && script.executed == 2);
         assert(f.owner.Invalidate() && f.provider.Retire() && !script.objects);
     }
 }
@@ -281,6 +388,10 @@ int main() {
     Binding();
     Pair();
     ValidateAndResize();
+    CapturePrediction();
+    Formats();
+    RejectFormats();
     Failures();
+    ResizeLoss();
     std::printf("D3D12 scripted coordinator and COM tests passed (%zu-bit)\n", sizeof(void*) * 8);
 }
