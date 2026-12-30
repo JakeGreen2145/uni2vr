@@ -34,7 +34,7 @@ set RES=%RES% /resource:"%ROOT%third_party\openvr\LICENSE",licenses/Valve-OpenVR
 set RES=%RES% /resource:"%OUT%\x86\Uni2VR.Attach32.exe",bin/x86/Uni2VR.Attach32.exe
 set RES=%RES% /resource:"%ROOT%LICENSE",licenses/Uni2VR.txt /resource:"%ROOT%third_party\LICENSES.txt",licenses/Third-party.txt
 for %%F in ("%ROOT%rules\*.ini") do call set RES=%%RES%% /resource:"%%F",rules/%%~nxF
-%CSC% /target:winexe /platform:x64 /win32manifest:"%ROOT%src\app\app.manifest" /r:"%NET%\System.Windows.Forms.dll" /r:"%NET%\System.Drawing.dll" /r:"%NET%\System.Management.dll" %RES% /out:"%OUT%\%EXE%" "%ROOT%src\app\*.cs" "%ROOT%src\shared\Options.cs" "%ROOT%src\shared\Diagnosis.cs" "%ROOT%src\shared\Formats.cs" "%ROOT%src\shared\Lang*.cs" "%ROOT%src\managed\Bindings.cs" || exit /b 1
+%CSC% /target:winexe /platform:x64 /win32manifest:"%ROOT%src\app\app.manifest" /win32icon:"%ROOT%src\app\app.ico" /resource:"%ROOT%src\app\app.ico",app.ico /r:"%NET%\System.Windows.Forms.dll" /r:"%NET%\System.Drawing.dll" /r:"%NET%\System.Management.dll" %RES% /out:"%OUT%\%EXE%" "%ROOT%src\app\*.cs" "%ROOT%src\shared\Options.cs" "%ROOT%src\shared\Diagnosis.cs" "%ROOT%src\shared\Formats.cs" "%ROOT%src\shared\Lang*.cs" "%ROOT%src\managed\Bindings.cs" || exit /b 1
 echo BUILD OK
 exit /b 0
 
