@@ -121,7 +121,7 @@ namespace GUVR
         }
         void Open()
         {
-            open = true; byPad = false; padWas = -1; list = null; drag = null; seen = null; resetAsked = quitAsked = byTrigger = grabbed = dragBar = false; Native.guvr_menu_open(); Layout(); toast = null; held = true; for (int i = 0; i < was.Length; i++) was[i] = true;
+            ctl.ResetTwoHand(); open = true; byPad = false; padWas = -1; list = null; drag = null; seen = null; resetAsked = quitAsked = byTrigger = grabbed = dragBar = false; Native.guvr_menu_open(); Layout(); toast = null; held = true; for (int i = 0; i < was.Length; i++) was[i] = true;
             Place(); Pause(Cfg.B("PauseInMenu", false)); Native.guvr_log("menu open");
         }
         public void Close() { if (!open) return; open = pointing = false; if (desk) { desk = mouseRules = false; Mouse.Desk = false; Native.guvr_desk(0); Mouse.Restore(); } list = null; Pause(false); Cfg.Flush(); ctl.Mute(); Native.guvr_log("menu closed"); }
