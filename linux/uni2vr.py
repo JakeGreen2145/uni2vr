@@ -3,7 +3,7 @@
 
 import argparse
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 import shlex
 import struct
@@ -31,7 +31,7 @@ def windows_arch(exe):
 def desktop(files, env):
     binaries = files / "bin"
     wow = files / "bin-wow64"
-    if wow.is_dir() and (env.get("PROTON_USE_WOW64") == "1" or not (binaries / "wine").is_file()):
+    if env.get("PROTON_USE_WOW64") == "1" or not (binaries / "wine").is_file():
         binaries = wow
     return "Linux / SteamOS x86-64", binaries, 62  # EM_X86_64
 
@@ -53,8 +53,9 @@ def host_route(machine, proton, env):
     # Check Steam's chosen tool. Never launch Wine directly or guess a translator.
     host, binaries, expected = provider(proton.parent / "files", env)
     server = binaries / "wineserver"
-    if not server.is_file() or not os.access(server, os.X_OK):
-        raise ValueError(f"Missing executable {server}")
+    for binary in (binaries / "wine", server):
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise ValueError(f"Missing executable {binary}")
     with server.open("rb") as stream:
         elf = stream.read(20)
     if len(elf) != 20 or elf[:6] != b"\x7fELF\x02\x01":
@@ -91,12 +92,35 @@ def check_game(game, env):
     if blocked.intersection(files) or (install != game.parent and
                                        any(p.name.lower() in blocked for p in install.iterdir())):
         raise ValueError("Protected game detected. Remove the Uni2VR launch option")
-    if not any((game.parent / d).is_dir() for d in (game.stem + "_Data", "Data")):
-        raise ValueError("Expected a Unity player with a matching data folder")
+    data = game.parent / (game.stem + "_Data")
+    if not data.is_dir():
+        data = game.parent / "Data"
+    if not any((data / name).is_file() for name in ("globalgamemanagers", "mainData", "data.unity3d")):
+        raise ValueError("Expected a Unity player with a data file in its matching data folder")
     arch = windows_arch(game)
     if arch not in ("x64", "x86") or (arch == "x86" and "gameassembly.dll" in files):
         raise ValueError(f"Unsupported Windows game architecture or backend ({arch})")
     return install, arch, "IL2CPP" if "gameassembly.dll" in files else "Mono candidate"
+
+
+def wine_drives(prefix):
+    for drive in (prefix / "dosdevices").glob("[a-zA-Z]:"):
+        if drive.is_symlink() and drive.is_dir():
+            yield drive.name.upper(), drive.resolve(strict=True)
+
+
+def windows_path(prefix, game):
+    # Use the most specific mapping in this prefix. Z: need not point at /.
+    drives = sorted(wine_drives(prefix), key=lambda pair: (-len(pair[1].parts), pair[0]))
+    for letter, root in drives:
+        if root not in game.parents:
+            continue
+        parts = game.relative_to(root).parts
+        if any(part.endswith((" ", ".")) or any(c in '\\:*?"<>|' or ord(c) < 32 for c in part)
+               for part in parts):
+            raise ValueError("Game path cannot be represented as a Windows path")
+        return str(PureWindowsPath(letter + "\\", *parts))
+    raise ValueError("No Wine drive in this prefix maps to the game EXE")
 
 
 def plan(command, payload, env, machine):
@@ -127,13 +151,14 @@ def plan(command, payload, env, machine):
             raise ValueError("Keep Uni2VR and the Proton prefix outside the game directory")
     if windows_arch(payload) != "x64":
         raise ValueError("Use the x64 Windows Uni2VR.exe release")
+    target = windows_path(prefix, game)
     bridge = prefix / "drive_c/windows/system32/wineopenxr.dll"
     print(f"Host: {host}\nProton: {proton}\nBinaries: {binaries}\nPrefix: {prefix}\n"
           f"Prefix wineopenxr.dll: {'found' if bridge.is_file() else 'not found'}\n"
-          f"Windows payload: {payload} (x64)\nChoose EXE: {game} ({arch}, {backend})\n"
+          f"Windows payload: {payload} (x64)\nGame: {game} -> {target} ({arch}, {backend})\n"
           "Discovery only. Windows execution, graphics, translation and OpenXR are unverified.",
           flush=True)
-    return command[:-1] + [str(payload)]
+    return command[:-1] + [str(payload), "--same-prefix", target]
 
 
 def main(argv):

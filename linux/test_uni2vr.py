@@ -4,7 +4,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shlex
 import struct
 import subprocess
@@ -44,14 +44,33 @@ class SteamLaunch(unittest.TestCase):
                     "WINEPREFIX": str(self.prefix), "SteamAppId": "421",
                     "XR_RUNTIME_JSON": "keep this value", "CUSTOM": "private-value"}
         self.game = self.root / "Game/Play Me.exe"
-        (self.game.parent / "Play Me_Data").mkdir(parents=True)
+        self.data = self.game.parent / "Play Me_Data"
+        self.data.mkdir(parents=True)
+        (self.data / "globalgamemanagers").write_bytes(b"2022.3.1f1")
+        # Windows cannot create Wine drive names. Exercise real links on Linux.
+        if os.name == "nt":
+            mapping = patch.object(uni2vr, "wine_drives", return_value=[("D:", self.root)])
+            mapping.start()
+            self.addCleanup(mapping.stop)
+        else:
+            devices = self.prefix / "dosdevices"
+            devices.mkdir()
+            (devices / "d:").symlink_to(self.root, target_is_directory=True)
+            (devices / "z:").symlink_to("/", target_is_directory=True)
         self.payload = self.root / "My launcher's $files & tools" / "Uni2VR.exe"
         self.payload.parent.mkdir()
         write_pe(self.payload)
         write_pe(self.game)
         self.command = [str(self.proton), "waitforexitandrun", str(self.game)]
 
+    @property
+    def gui(self):
+        return [str(self.payload), "--same-prefix", r"D:\Game\Play Me.exe"]
+
     def write_server(self, cpu):
+        wine = self.server.with_name("wine")
+        wine.touch()
+        wine.chmod(0o755)
         self.server.write_bytes(struct.pack("<6s12xH", b"\x7fELF\x02\x01", cpu))
         self.server.chmod(0o755)
 
@@ -80,7 +99,7 @@ class SteamLaunch(unittest.TestCase):
             status, output, execute = self.invoke(mode)
             self.assertEqual(status, 0, output)
             execute.assert_not_called()
-            self.assertEqual(shlex.split(output.splitlines()[-1]), self.command[:-1] + [str(self.payload)])
+            self.assertEqual(shlex.split(output.splitlines()[-1]), self.command[:-1] + self.gui)
             self.assertIn("x64, Mono candidate", output)
             self.assertIn("OpenXR are unverified", output)
             self.assertNotIn("private-value", output)
@@ -102,11 +121,11 @@ class SteamLaunch(unittest.TestCase):
             self.assertEqual(path, sys.executable)
             child = subprocess.run(argv, env={**original, **os.environ}, capture_output=True, text=True)
             self.assertEqual(child.returncode, 23, child.stderr)
-            self.assertEqual(json.loads(child.stdout), [self.command[4:-1] + [str(self.payload)],
+            self.assertEqual(json.loads(child.stdout), [self.command[4:-1] + self.gui,
                              "421", "keep this value", str(self.prefix), os.getcwd()])
 
         _, _, execute = self.invoke(runner=run)
-        execute.assert_called_once_with(sys.executable, self.command[:-1] + [str(self.payload)])
+        execute.assert_called_once_with(sys.executable, self.command[:-1] + self.gui)
 
     def test_frame_uses_windows_x64_with_arm64_server(self):
         self.write_server(183)
@@ -122,7 +141,6 @@ class SteamLaunch(unittest.TestCase):
 
     def test_combined_proton_selects_the_host_binaries(self):
         files = self.proton.parent / "files"
-        (files / "bin/wine").touch()
         self.server = files / "bin-arm64/wineserver"
         self.server.parent.mkdir()
         self.write_server(183)
@@ -136,11 +154,71 @@ class SteamLaunch(unittest.TestCase):
         self.env["PROTON_USE_WOW64"] = "1"
         self.assertIn("bin-wow64", self.invoke("--inspect")[1])
 
+    def test_wow64_selection_never_falls_back(self):
+        self.env["PROTON_USE_WOW64"] = "1"
+        self.refused("bin-wow64")
+        del self.env["PROTON_USE_WOW64"]
+        self.server.with_name("wine").unlink()
+        self.refused("bin-wow64")
+        self.server = self.proton.parent / "files/bin-wow64/wineserver"
+        self.server.parent.mkdir()
+        self.write_server(62)
+        status, output, _ = self.invoke("--inspect")
+        self.assertEqual(status, 0, output)
+        self.assertIn("bin-wow64", output)
+        self.server.with_name("wine").unlink()
+        self.refused("wine")
+
+    def test_frame_requires_its_own_wine(self):
+        self.server = self.proton.parent / "files/bin-arm64/wineserver"
+        self.server.parent.mkdir()
+        self.write_server(183)
+        self.server.with_name("wine").unlink()
+        self.refused("bin-arm64", machine="arm64")
+
+    def test_prefix_specific_mapping(self):
+        drives = [("Z:", self.root / "Elsewhere"), ("S:", self.root), ("G:", self.game.parent)]
+        with patch.object(uni2vr, "wine_drives", return_value=drives):
+            status, output, _ = self.invoke("--inspect")
+            self.assertEqual(status, 0, output)
+            self.assertEqual(shlex.split(output.splitlines()[-1])[-2:], ["--same-prefix", r"G:\Play Me.exe"])
+            drives.pop()
+            self.assertEqual(uni2vr.windows_path(self.prefix, self.game), r"S:\Game\Play Me.exe")
+            drives.pop()
+            self.refused("No Wine drive")
+
+    def test_linux_path_as_one_windows_argument(self):
+        root = PurePosixPath("/mnt/Steam Library")
+        game = root / "steamapps/common/O'Brien & Co/Play Me.exe"
+        with patch.object(uni2vr, "wine_drives", return_value=[("S:", root), ("Z:", PurePosixPath("/"))]):
+            self.assertEqual(uni2vr.windows_path(self.prefix, game), r"S:\steamapps\common\O'Brien & Co\Play Me.exe")
+            for folder in ("alias:stream", "trailing.", r"one\two"):
+                with self.assertRaisesRegex(ValueError, "Windows path"):
+                    uni2vr.windows_path(self.prefix, root / folder / "Play Me.exe")
+
+    def test_data_follows_windows_precedence(self):
+        (self.data / "globalgamemanagers").unlink()
+        self.refused("Unity player")
+        generic = self.game.parent / "Data"
+        generic.mkdir()
+        (generic / "mainData").touch()
+        self.refused("Unity player")
+        self.data.rmdir()
+        for name in ("mainData", "data.unity3d", "globalgamemanagers"):
+            head = generic / name
+            head.touch()
+            status, output, _ = self.invoke("--inspect")
+            self.assertEqual(status, 0, output)
+            head.unlink()
+        (generic / "data.unity3d").mkdir()
+        self.refused("Unity player")
+
     def test_wrong_game(self):
         self.env["STEAM_COMPAT_INSTALL_PATH"] = str(self.root / "Elsewhere")
         self.refused("outside STEAM_COMPAT_INSTALL_PATH")
         del self.env["STEAM_COMPAT_INSTALL_PATH"]
-        (self.game.parent / "Play Me_Data").rmdir()
+        (self.data / "globalgamemanagers").unlink()
+        self.data.rmdir()
         self.refused("Unity player")
 
     def test_prefix_inside_game_is_refused(self):
@@ -184,6 +262,11 @@ class SteamLaunch(unittest.TestCase):
         self.payload = self.game.parent / "Uni2VR.exe"
         write_pe(self.payload)
         self.refused("outside the game")
+
+    def test_protected_install_above_player(self):
+        self.env["STEAM_COMPAT_INSTALL_PATH"] = str(self.root)
+        (self.root / "EasyAntiCheat").mkdir()
+        self.refused("Protected game")
 
     def test_guest_architecture_is_independent(self):
         write_pe(self.game, 0x14C)
