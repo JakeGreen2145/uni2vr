@@ -33,6 +33,14 @@ In-game menu:
 ![In-game menu: weapon and crosshair](images/menu-weapon.png)
 ![In-game menu: controls](images/menu-controls.png)
 
+## 32-bit IL2CPP
+
+Use **Choose EXE** or **Start in VR** as usual. Uni2VR automatically selects the 32-bit runtime for Windows players built with Unity 2019.4 or 6000.0 (final and patch releases). Use Direct3D 11 and an OpenXR runtime with 32-bit support.
+
+The game must expose the IL2CPP runtime API and retain the required camera, rendering, UI and coroutine methods. If startup fails, the per-game log under `%LOCALAPPDATA%\Uni2VR\logs` identifies the missing method or failed check. Games that strip these methods cannot use this path. Direct Unity input, cursor and culling hooks are unavailable on 32-bit IL2CPP. Windows input and XInput remain available.
+
+The [player test](tests/il2cpp/README.md) covers a Unity 6000.0 Win32 player in headset simulation. Physical headset operation and the Unity 2019.4 player path still need testing.
+
 ## Use
 
 1. Download `Uni2VR.exe` from the [latest release](https://github.com/eiseneuter/uni2vr/releases/latest). No installation.

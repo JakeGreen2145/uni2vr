@@ -197,7 +197,7 @@ namespace GUVR.App
                 if (error != null) { Failed(now); return; }
                 if (now.AntiCheat) { Show(Warn, now.Name, Lang.T("The game has anti-cheat protection. Uni2VR stays out so your account does not get banned."), null, null); return; }
                 if (now.StoreApp != "" && Store.Boxed(now.Pid)) { Show(Warn, now.Name, Lang.T("This Store app runs sealed off by Windows (UWP). Uni2VR cannot get in. The Steam or Epic version of the game works."), null, null); return; }
-                if (now.Il2Cpp && !now.X64) { Show(Warn, now.Name, Lang.T("The game is a 32-bit IL2CPP program. Uni2VR does not support that."), null, null); return; }
+                if (!now.Ok) { Show(Warn, now.Name, Lang.T(Game.Unsupported32), null, null); return; }
                 if (askPid == now.Pid) return; /* the question whether it may restart stays until it is answered */
                 if (flatPid == now.Pid) { Show(Fg, now.Name, Lang.T("Running flat, without VR."), Lang.T("Inject Now"), async () => { flatPid = 0; await Attach(true); }); return; }
                 bool asked = wanted == now.Key; if (now.Vr && !asked) { Show(Warn, now.Name, Lang.T("The game seems to have its own VR support, so Uni2VR does not attach on its own."), Lang.T("Inject Anyway"), async () => await Attach(true)); return; }
